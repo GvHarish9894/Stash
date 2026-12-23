@@ -33,8 +33,8 @@ import kotlin.time.Instant
  *  "items":[{"id":"…","url":"…","title":"…",…},…]}
  * ```
  *
- * - Instants are ISO-8601 in UTC with the milliseconds the database keeps; dates are local dates as stored. A member
- *   that is null is left out.
+ * - Instants are ISO-8601 in UTC, those of items and streak days with the milliseconds the database keeps; dates are
+ *   local dates as stored. A member that is null is left out.
  * - `items` holds every item on the shelf and in the archive, and those deleted in the last 30 days (`deletedAt` set),
  *   so a merge can remove them elsewhere too; older ones stay out, since the file leaves the app. `normalizedUrl` is not
  *   written: it follows from `url`, and import derives it again.
