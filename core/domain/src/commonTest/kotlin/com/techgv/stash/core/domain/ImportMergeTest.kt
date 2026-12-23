@@ -14,6 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 class ImportMergeTest {
     private val device = item("device", addedAt = T0 - 5.days).copy(title = "Device copy", updatedAt = T0 - 2.days)
@@ -69,7 +70,7 @@ class ImportMergeTest {
 
     @Test
     fun aFullItemIsAddedAsItIs() {
-        assertSame(older, ImportMerge.newItem(ImportLink.Full(older), SequentialIds(), T0))
+        assertEquals(older, ImportMerge.newItem(ImportLink.Full(older), SequentialIds(), T0))
     }
 
     @Test
@@ -88,6 +89,26 @@ class ImportMergeTest {
         assertEquals("YouTube", item.sourceKey)
         assertEquals(ContentType.Video, item.contentType)
         assertEquals(FetchStatus.Pending, item.fetchStatus)
+    }
+
+    @Test
+    fun aTimeInTheFutureCountsAsNow() {
+        val later = T0 + 400.days
+        val item = older.copy(addedAt = later, readAt = later, archivedAt = later, deletedAt = later, updatedAt = later)
+        assertEquals(
+            older.copy(addedAt = T0, readAt = T0, archivedAt = T0, deletedAt = T0, updatedAt = T0),
+            ImportMerge.newItem(ImportLink.Full(item), SequentialIds(), T0),
+        )
+        val partial = assertNotNull(ImportMerge.newItem(ImportLink.Partial(older.url, addedAt = later, archived = true), SequentialIds(), T0))
+        assertEquals(listOf<Instant?>(T0, T0, T0, T0), listOf(partial.addedAt, partial.readAt, partial.archivedAt, partial.updatedAt))
+    }
+
+    @Test
+    fun anArchivedPartialLinkIsArchivedWhenItWasAdded() {
+        val added = T0 - 400.days
+        val item = assertNotNull(ImportMerge.newItem(ImportLink.Partial(older.url, addedAt = added, archived = true), SequentialIds(), T0))
+        assertEquals(listOf<Instant?>(added, added, added), listOf(item.addedAt, item.readAt, item.archivedAt))
+        assertEquals(T0, item.updatedAt)
     }
 
     @Test
@@ -115,7 +136,15 @@ class ImportMergeTest {
         val file = listOf(StreakDay(day(2), T0 - 1.days), StreakDay(day(3), T0 - 2.days), StreakDay(day(1), null), StreakDay(day(5), null))
         assertEquals(
             listOf(StreakDay(day(1), T0), StreakDay(day(2), T0 - 1.days), StreakDay(day(3), T0), StreakDay(day(4), null), StreakDay(day(5), null)),
-            ImportMerge.streakDays(here, file).sortedBy { it.date },
+            ImportMerge.streakDays(here, file, today = day(6)).sortedBy { it.date },
         )
+    }
+
+    @Test
+    fun streakDaysOfTheFileThatHaveNotComeYetAreDropped() {
+        val today = LocalDate(2026, 11, 12)
+        val file = (11..15).map { StreakDay(LocalDate(2026, 11, it), T0) }
+        // Tomorrow can be a read made before travelling west, as in StreakEngine.
+        assertEquals(file.take(3), ImportMerge.streakDays(emptyList(), file, today))
     }
 }

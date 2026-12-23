@@ -11,9 +11,9 @@ import kotlin.time.Instant
 /** Writes the whole shelf to a file and merges links from a file into it ([ImportMerge] has the rules). */
 interface ShelfTransfer {
     /**
-     * Streams a Stash export to [write], piece by piece: every item (archived and deleted ones too), the streak, recent
-     * searches and the settings that are not tied to this device. Returns how many links it holds, not counting deleted
-     * ones. Throws when the shelf cannot be read or [write] throws.
+     * Streams a Stash export to [write], piece by piece: every item (archived ones too, and those deleted in the last 30
+     * days), the streak, recent searches and the settings that are not tied to this device. Returns how many links it
+     * holds, not counting deleted ones. Throws when the shelf cannot be read or [write] throws.
      */
     suspend fun export(appVersion: String, write: suspend (ByteArray) -> Unit): Int
 
@@ -72,7 +72,7 @@ sealed interface ImportLink {
     /**
      * A link from another app's file. The rest is derived from [url] as a save does; a [url] that is not http(s) is
      * skipped. A missing [title] shows the URL until the metadata arrives, a missing [addedAt] means now, and [archived]
-     * means read and archived instead of unread on the shelf.
+     * means read and archived (at [addedAt]) instead of unread on the shelf.
      */
     data class Partial(
         val url: String,

@@ -34,4 +34,11 @@ class RecentSearchesTest {
         assertEquals(listOf("Room", "compose", "paging", "ktor", "swift"), RecentSearches.merge(here, file).map { it.query })
         assertEquals(here, RecentSearches.merge(here, here))
     }
+
+    @Test
+    fun aFilesOverlongSearchIsDroppedAndTheDevicesOwnStays() {
+        val own = RecentSearch("x".repeat(300), T0 - 5.minutes)
+        val file = listOf(RecentSearch("y".repeat(201), T0), RecentSearch("z".repeat(200), T0))
+        assertEquals(listOf(file[1], own), RecentSearches.merge(listOf(own), file))
+    }
 }

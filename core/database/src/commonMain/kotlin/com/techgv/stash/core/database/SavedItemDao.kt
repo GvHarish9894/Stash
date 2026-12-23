@@ -85,9 +85,15 @@ abstract class SavedItemDao {
     @Query("SELECT id FROM saved_item WHERE id IN (:ids)")
     abstract suspend fun existingIds(ids: List<String>): List<String>
 
-    /** Every item, deleted ones included, after [afterId] in id order; pass "" first, then the last id of the previous page. */
-    @Query("SELECT * FROM saved_item WHERE id > :afterId ORDER BY id LIMIT :limit")
-    abstract suspend fun pageById(afterId: String, limit: Int): List<SavedItemEntity>
+    /**
+     * What an export holds: every item except those deleted before [deletedSince], after [afterId] in id order; pass ""
+     * first, then the last id of the previous page. The unary `+` keeps the walk on the id, like the candidates below.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE id > :afterId AND (+deleted_at IS NULL OR +deleted_at >= :deletedSince) " +
+            "ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun exportPage(afterId: String, deletedSince: Instant, limit: Int): List<SavedItemEntity>
 
     /** Whether the shelf or the archive holds anything. */
     @Query("SELECT EXISTS(SELECT 1 FROM saved_item WHERE deleted_at IS NULL)")

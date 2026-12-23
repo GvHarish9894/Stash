@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /** Export and import of the whole shelf: [StashExportFormat] is the file, [LinkImporter] the bulk write path. */
@@ -62,7 +63,7 @@ internal class StashShelfTransfer(
             var links = 0
             var after = ""
             while (true) {
-                val page = items.pageById(after, PAGE).map { it.toModel() }
+                val page = items.exportPage(after, deletedSince = now - DELETED_KEPT, PAGE).map { it.toModel() }
                 if (page.isEmpty()) break
                 write(StashExportFormat.items(page, first = after.isEmpty()).encodeToByteArray())
                 links += page.count { it.deletedAt == null }
@@ -90,7 +91,7 @@ internal class StashShelfTransfer(
                 when (name) {
                     "format" -> format = StashExportFormat.decode<String>(value)
                     "version" -> version = StashExportFormat.decode<Int>(value)
-                    "exportedAt" -> exportedAt = StashExportFormat.decode<Instant>(value)
+                    "exportedAt" -> exportedAt = StashExportFormat.decode<Instant>(value).coerceIn(OLDEST, clock.now())
                     "settings" -> preferences = StashExportFormat.decode<JsonObject>(value)
                     "streak" -> streak = StashExportFormat.decode<ExportStreak>(value)
                     "recentSearches" -> searches = StashExportFormat.decode<List<ExportSearch>>(value)
@@ -138,11 +139,12 @@ internal class StashShelfTransfer(
      * the streak and searches, then the links in chunks.
      */
     override suspend fun import(content: ImportContent): ImportResult = withContext(Dispatchers.Default + NonCancellable) {
+        val now = clock.now()
         try {
             content.settings?.let { if (!items.hasItems()) settings.update(it) }
             database.writeTransaction {
                 val days = database.streakDayDao()
-                days.upsert(ImportMerge.streakDays(days.all(), content.streakDays).map { it.toEntity() })
+                days.upsert(ImportMerge.streakDays(days.all(), content.streakDays, StreakEngine.dayOf(now, zones.zone())).map { it.toEntity() })
                 val searches = database.recentSearchDao()
                 val merged = RecentSearches.merge(searches.all().map { it.toModel() }, content.recentSearches)
                 searches.deleteAll()
@@ -152,7 +154,7 @@ internal class StashShelfTransfer(
             database.writeTransaction {
                 // Null with nothing unread only on a shelf that never had an unread link: the file's empty shelf goes on.
                 val state = database.appStateDao()
-                if (state.unreadZeroSince() == null && items.unreadCount() == 0) state.setUnreadZeroSince(content.unreadZeroSince.cappedAt(clock.now()))
+                if (state.unreadZeroSince() == null && items.unreadCount() == 0) state.setUnreadZeroSince(content.unreadZeroSince?.coerceIn(OLDEST, now))
             }
             done
         } catch (e: Exception) {
@@ -165,5 +167,14 @@ internal class StashShelfTransfer(
 
     private companion object {
         const val PAGE = 500
+
+        /** The architecture plan's age limit for deleted links in a backup. */
+        val DELETED_KEPT = 30.days
+
+        /**
+         * No time in a file is older. The extremes an instant can hold have no calendar date, and the streak walks every
+         * day since `unreadZeroSince`.
+         */
+        val OLDEST = Instant.fromEpochMilliseconds(0)
     }
 }

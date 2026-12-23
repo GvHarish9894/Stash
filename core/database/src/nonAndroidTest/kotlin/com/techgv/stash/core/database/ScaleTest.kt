@@ -209,7 +209,7 @@ class ScaleTest {
             }
             put("get by normalized url (save, re-share)") { dao.getByNormalizedUrl(onShelf.normalizedUrl) }
             put("upsert one item (every command)") { dao.upsert(listOf(onShelf)) }
-            put("page of every item (export)") { dao.pageById("", 500) }
+            put("page of items (export)") { dao.exportPage("", cutoff, 500) }
             put("by normalized urls (import chunk)") { dao.getByNormalizedUrls(listOf(onShelf.normalizedUrl, "x")) }
             put("taken ids (import chunk)") { dao.existingIds(listOf(onShelf.id, "x")) }
             put("anything on the shelf (import)") { dao.hasItems() }
@@ -308,6 +308,7 @@ class ScaleTest {
             for (name in listOf("shelf All BySource", "shelf Unread BySource", "shelf All BySource + search")) {
                 put(name, listOf("USING INDEX $SOURCE_INDEX", "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"))
             }
+            put("page of items (export)", listOf("SEARCH saved_item USING INDEX sqlite_autoindex_saved_item_1 (id>?)"))
             put("shelf counts", listOf("USING COVERING INDEX $READ_INDEX"))
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
@@ -317,7 +318,7 @@ class ScaleTest {
         /** Lists the index serves in order: the page and Room's COUNT(*) around it never sort. */
         val unsorted = setOf(
             "shelf All Newest", "shelf All Oldest", "shelf Unread Newest", "shelf Unread Oldest", "shelf Source Newest",
-            "shelf Source Oldest", "newest unread (widget)",
+            "shelf Source Oldest", "newest unread (widget)", "page of items (export)",
         )
 
         val SMALL_TABLES = setOf("planned_notification", "recent_search", "article_content", "operation")

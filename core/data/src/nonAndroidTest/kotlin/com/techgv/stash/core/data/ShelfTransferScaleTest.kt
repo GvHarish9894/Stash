@@ -6,6 +6,7 @@ import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.UuidV7Generator
 import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.SavedItem
+import com.techgv.stash.core.testing.TestClock
 import com.techgv.stash.core.testing.scaleItems
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -20,7 +21,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import kotlin.time.measureTimedValue
 
 /**
@@ -58,7 +61,9 @@ class ShelfTransferScaleTest {
     fun fiftyThousandItemsGoOutAndComeBack() = runTest(timeout = 15.minutes) {
         val items = scaleItems()
         val links = items.count { it.deletedAt == null }
-        val old = TestData(this)
+        // Some of the items were archived or deleted after the fixture's "now": this is after all of them.
+        val now = items.maxOf { it.updatedAt }
+        val old = TestData(this, clock = TestClock(now))
         items.chunked(500).forEach { old.insert(*it.toTypedArray()) }
 
         var largestPiece = 0
@@ -75,12 +80,14 @@ class ShelfTransferScaleTest {
         report.appendLine("  ${size / 1024} KB file, largest piece ${largestPiece / 1024} KB")
         assertTrue(largestPiece < size / 50, "written page by page")
 
-        val new = TestData(this)
+        val new = TestData(this, clock = TestClock(now))
         val content = assertIs<ImportCheck.Ready>(timed("check") { new.transfer.check(ExportedFile()) }).content
         assertEquals(links, content.linkCount)
         assertEquals(ImportResult.Done(links, alreadyThere = 0), timed("import into an empty shelf") { new.transfer.import(content) })
         new.settle()
-        assertEquals(items.sortedBy { it.id.value }, new.everyItem())
+        val kept = items.filter { item -> item.deletedAt.let { it == null || it >= now - 30.days } }
+        assertTrue(kept.size in links + 1..<items.size, "some deleted links are recent enough for the file, some are not")
+        assertEquals(kept.sortedBy { it.id.value }, new.everyItem())
         assertEquals(old.items.observeSearchChips("zebracorn").first(), new.items.observeSearchChips("zebracorn").first())
         assertEquals(1, new.scheduler.applyCount)
 
@@ -91,7 +98,7 @@ class ShelfTransferScaleTest {
 
     private suspend fun TestData.everyItem(): List<SavedItem> = buildList {
         while (true) {
-            val page = database.savedItemDao().pageById(lastOrNull()?.id?.value.orEmpty(), 5_000)
+            val page = database.savedItemDao().exportPage(lastOrNull()?.id?.value.orEmpty(), Instant.fromEpochMilliseconds(0), 5_000)
             if (page.isEmpty()) break
             addAll(page.map { it.toModel() })
         }

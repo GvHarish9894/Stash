@@ -9,7 +9,10 @@ import com.techgv.stash.core.domain.ImportContent
 import com.techgv.stash.core.domain.ImportLink
 import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.ImportSource
+import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.SearchFilter
+import com.techgv.stash.core.domain.ShelfRow
+import com.techgv.stash.core.domain.StreakEngine
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.ContentType
@@ -41,6 +44,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 /** Export, check and import against the real database, settings file and side effects. */
 class StashShelfTransferTest {
@@ -370,6 +374,111 @@ class StashShelfTransferTest {
             override suspend fun read(onBytes: suspend (ByteArray) -> Unit) = throw IOException("the provider is gone")
         }
         assertEquals(ImportCheck.Unreadable, TestData(this).transfer.check(broken))
+    }
+
+    // ---- files that are not to be trusted ------------------------------------------------------------------------
+
+    /** An export with these members; the clock of the phone that wrote it need not be right. */
+    private fun exportText(items: String = "", streak: String = """{"days":[]}""", exportedAt: String = "2026-11-11T00:00:00Z") =
+        """{"format":"stash-export","version":1,"exportedAt":"$exportedAt","streak":$streak,"items":[$items]}"""
+
+    private fun itemText(id: String = "a", more: String = "", title: String = "A", name: String = "s") =
+        """{"id":"$id","url":"https://example.com/a","title":"$title","siteName":"$name","domain":"$name","sourceKey":"$name",""" +
+            """"addedAt":"2026-11-10T00:00:00Z","updatedAt":"2026-11-10T00:00:00Z"$more}"""
+
+    @Test
+    fun anItemCarriesNoMoreThanASaveWouldStore() = runTest {
+        val here = TestData(this)
+        val long = "x".repeat(100_000)
+        val file = exportText(
+            itemText(title = long, name = long, more = ""","description":"$long","sourceApp":"$long","imageUrl":"https://$long","faviconUrl":"http://f/1.ico","readingMinutes":-3"""),
+        )
+        assertEquals(ImportResult.Done(1, 0), here.import(file.encodeToByteArray()))
+
+        val item = here.allItems().single()
+        val byASave = checkNotNull(LinkCapturePolicy.captureUrl("https://example.com/a", long)).title
+        assertEquals(byASave, item.title)
+        assertEquals(300, item.description?.length)
+        assertEquals(listOf(255, 255, 255, 255), listOf(item.siteName, item.domain, item.sourceKey, item.sourceApp.orEmpty()).map { it.length })
+        assertNull(item.imageUrl, "too long")
+        assertNull(item.faviconUrl, "not https")
+        assertNull(item.readingMinutes)
+    }
+
+    @Test
+    fun whatFitsIsKeptAsItIs() = runTest {
+        val here = TestData(this)
+        val image = "https://img.example/" + "x".repeat(2_048 - 20)
+        here.import(exportText(itemText(title = "t".repeat(500), more = ""","imageUrl":"$image","faviconUrl":"$image","readingMinutes":0""")).encodeToByteArray())
+        val item = here.allItems().single()
+        assertEquals(500, item.title.length)
+        assertEquals(listOf<String?>(image, image), listOf(item.imageUrl, item.faviconUrl))
+        assertEquals(0, item.readingMinutes)
+    }
+
+    @Test
+    fun anIdTheAppDoesNotMakeIsRefused() = runTest {
+        val here = TestData(this)
+        for (id in listOf("", "a/b", "../x", "a b", "a?b", "é", "x".repeat(65))) assertEquals(ImportCheck.Unreadable, here.check(exportText(itemText(id))), id)
+        for (id in listOf("a", "id-1", "0192f0c1-7a3e-7cc0-b1f2-3d4e5f60718a", "x".repeat(64))) assertIs<ImportCheck.Ready>(here.check(exportText(itemText(id))), id)
+    }
+
+    @Test
+    fun aFileFromAPhoneWithAWrongClockHoldsNothingInTheFuture() = runTest {
+        val old = TestData(this)
+        old.clock.now = FIXTURE_NOW + 400.days
+        old.insert(savedItem("a", addedAt = FIXTURE_NOW + 399.days))
+        old.markRead("a")
+
+        val here = TestData(this)
+        val content = assertIs<ImportCheck.Ready>(here.transfer.check(FakePickedFile(old.export()))).content
+        assertEquals(FIXTURE_NOW, content.exportedAt)
+        here.transfer.import(content)
+
+        val item = here.item("a")!!
+        assertEquals(listOf<Instant?>(FIXTURE_NOW, FIXTURE_NOW, FIXTURE_NOW), listOf(item.addedAt, item.readAt, item.updatedAt))
+        assertEquals(emptyList(), here.database.streakDayDao().all())
+        assertEquals(FIXTURE_NOW, here.database.appStateDao().unreadZeroSince())
+    }
+
+    @Test
+    fun theOldestInstantsNeitherCrashNorMakeTheStreakWalkMillionsOfDays() = runTest {
+        val here = TestData(this)
+        for (time in listOf("-1000000000-01-01T00:00:00Z", "+1000000000-12-31T23:59:59Z")) {
+            val file = exportText(streak = """{"days":[],"unreadZeroSince":"$time"}""", exportedAt = time)
+            val content = assertIs<ImportCheck.Ready>(here.check(file), time).content
+            StreakEngine.dayOf(content.exportedAt!!, here.zone) // what the confirmation shows
+        }
+        here.import(exportText(streak = """{"days":[],"unreadZeroSince":"-1000000000-01-01T00:00:00Z"}""").encodeToByteArray())
+        assertEquals(Instant.fromEpochMilliseconds(0), here.database.appStateDao().unreadZeroSince())
+        assertEquals(0, here.streak.observeStreak().first().count)
+    }
+
+    // ---- what the file tells about the user ----------------------------------------------------------------------
+
+    @Test
+    fun onlyLinksDeletedInTheLastThirtyDaysAreInTheFile() = runTest {
+        val old = TestData(this)
+        // More than a page of old ones first, so an export page can hold nothing but them.
+        old.insert(*Array(600) { savedItem("a$it", ItemLifecycle.Deleted, addedAt = FIXTURE_NOW - 90.days) })
+        old.insert(
+            savedItem("edge", addedAt = FIXTURE_NOW - 60.days, deletedAt = FIXTURE_NOW - 30.days),
+            savedItem("gone", addedAt = FIXTURE_NOW - 60.days, deletedAt = FIXTURE_NOW - 30.days - 1.hours),
+            savedItem("here", addedAt = FIXTURE_NOW - 60.days),
+        )
+        val new = TestData(this)
+        assertEquals(ImportResult.Done(1, 0), new.import(old.export()))
+        assertEquals(listOf("edge", "here"), new.itemIds())
+    }
+
+    @Test
+    fun anotherAppsArchiveKeepsItsOrderAndAges() = runTest {
+        val here = TestData(this)
+        val added = mapOf("old" to 900.days, "newest" to 3.days, "middle" to 40.days)
+        here.import(*added.map { (name, ago) -> ImportLink.Partial("https://example.com/$name", name, FIXTURE_NOW - ago, archived = true) }.toTypedArray())
+        val archive = here.items.observeArchive("").asSnapshot().filterIsInstance<ShelfRow.Card>().map { it.item }
+        assertEquals(listOf("newest", "middle", "old"), archive.map { it.title })
+        assertEquals(listOf<Instant?>(FIXTURE_NOW - 3.days, FIXTURE_NOW - 40.days, FIXTURE_NOW - 900.days), archive.map { it.archivedAt })
     }
 
     // ---- failures ------------------------------------------------------------------------------------------------
