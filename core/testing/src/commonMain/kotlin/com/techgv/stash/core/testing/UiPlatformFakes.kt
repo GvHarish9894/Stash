@@ -7,9 +7,11 @@ import com.techgv.stash.core.platform.AppLocale
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.ClipboardLink
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.LanguageSwitching
 import com.techgv.stash.core.platform.ShareSheet
 import com.techgv.stash.core.platform.WidgetPinner
+import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.WidgetSize
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
@@ -126,5 +128,39 @@ class FakeNotificationPermission(var granted: Boolean = false, var grantsOnReque
 
     override fun openSettings() {
         settingsOpened++
+    }
+}
+
+/** A picked file with this [content], handed over in small pieces so readers meet values split between two. */
+class FakePickedFile(private val content: ByteArray, override val name: String? = "stash-2026-11-12.json") : PickedFile {
+    override suspend fun read(onBytes: suspend (ByteArray) -> Unit) {
+        for (start in content.indices step PIECE) onBytes(content.copyOfRange(start, minOf(start + PIECE, content.size)))
+    }
+
+    private companion object {
+        const val PIECE = 1_000
+    }
+}
+
+/** [save] keeps the bytes in [saved] under the suggested name; [open] returns [picked], by default the last saved file. */
+class FakeFilePicker : FilePicker {
+    val saved = LinkedHashMap<String, ByteArray>()
+    var picked: () -> PickedFile? = { saved.entries.lastOrNull()?.let { (name, bytes) -> FakePickedFile(bytes, name) } }
+
+    /** The user closes the save dialog. */
+    var cancelsSave = false
+    val requestedTypes = mutableListOf<List<String>>()
+
+    override suspend fun open(mimeTypes: List<String>): PickedFile? {
+        requestedTypes += mimeTypes
+        return picked()
+    }
+
+    override suspend fun save(name: String, mimeType: String, write: suspend (sink: suspend (ByteArray) -> Unit) -> Unit): Boolean {
+        if (cancelsSave) return false
+        val pieces = mutableListOf<ByteArray>()
+        write { pieces += it }
+        saved[name] = pieces.fold(ByteArray(0), ByteArray::plus)
+        return true
     }
 }
