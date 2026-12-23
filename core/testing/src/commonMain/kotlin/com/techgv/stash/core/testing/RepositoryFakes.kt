@@ -11,6 +11,7 @@ import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.PlannedNotification
+import com.techgv.stash.core.model.ReaderArticle
 import com.techgv.stash.core.model.RecentSearch
 import com.techgv.stash.core.model.UserPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,15 +45,21 @@ class RecordingCommandBus(
     }
 }
 
-/** [results] scripts the answer per item, [default] the rest; [requested] records every call. */
+/**
+ * [results] scripts the answer per item, [default] the rest; [requested] records every [article] call. [saved] holds the
+ * copies [savedArticle] finds.
+ */
 class FakeReaderRepository(var default: ReaderResult = ReaderResult.Unavailable) : ReaderRepository {
     val results = mutableMapOf<ItemId, ReaderResult>()
+    val saved = mutableMapOf<ItemId, ReaderArticle>()
     val requested = mutableListOf<ItemId>()
 
     override suspend fun article(id: ItemId): ReaderResult {
         requested += id
         return results[id] ?: default
     }
+
+    override suspend fun savedArticle(id: ItemId): ReaderArticle? = saved[id]
 }
 
 /** [plan] scripts what [replan] returns; [replanCount] counts calls. */

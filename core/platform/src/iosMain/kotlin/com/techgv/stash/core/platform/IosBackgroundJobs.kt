@@ -23,13 +23,14 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
  * [BackgroundJob.DailyMaintenance] submits one `BGAppRefreshTask` ([REFRESH_TASK_ID], listed in the app's
  * `BGTaskSchedulerPermittedIdentifiers`) unless one is already pending (keep); its handler, registered at launch by
  * `shared`, runs `StashSync.onForeground()`. A refused request (no permission, simulator) is logged in debug builds
- * with its error code and otherwise dropped.
+ * with its error code and otherwise dropped. [BackgroundJob.DownloadArticles] asks for the same task: the catch-up it
+ * runs downloads articles, like the one on every foreground.
  */
 class IosBackgroundJobs(private val fetchMetadata: (ItemId) -> Unit) : BackgroundJobs {
     override fun schedule(job: BackgroundJob) {
         when (job) {
             is BackgroundJob.FetchMetadata -> fetchMetadata(job.itemId)
-            BackgroundJob.DailyMaintenance -> submitRefreshTask()
+            BackgroundJob.DownloadArticles, BackgroundJob.DailyMaintenance -> submitRefreshTask()
         }
     }
 

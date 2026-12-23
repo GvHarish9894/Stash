@@ -227,6 +227,9 @@ class ScaleTest {
             put("operation by id (undo)") { database.operationDao().get("op-1") }
             put("prune operations (catch-up)") { database.operationDao().prune(FIXTURE_NOW - 1.days) }
             put("article by item (reader)") { database.articleContentDao().get(onShelf.id) }
+            put("saved articles of the newest unread (downloads)") {
+                database.articleContentDao().settledIds(List(50) { "item-$it" }, 1, FIXTURE_NOW - 7.days)
+            }
             put("touch article (reader)") { database.articleContentDao().touch(onShelf.id, FIXTURE_NOW) }
             put("evict articles (catch-up)") { database.articleContentDao().evictBeyond(Long.MAX_VALUE) }
             put("planned notifications") { database.plannedNotificationDao().all() }
@@ -308,6 +311,7 @@ class ScaleTest {
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
             put("shortest unread (nudge, reminders)", listOf("USING INDEX $READ_INDEX"))
+            put("saved articles of the newest unread (downloads)", listOf("SEARCH article_content USING INDEX"))
         }
 
         /** Lists the index serves in order: the page and Room's COUNT(*) around it never sort. */

@@ -77,7 +77,11 @@ data class SavedItemFtsEntity(
     @ColumnInfo(name = "site_name") val siteName: String,
 )
 
-/** Cached reader text. [htmlBytes] (UTF-8 size of the HTML) and [lastOpenedAt] drive LRU eviction. */
+/**
+ * Cached reader text. [htmlBytes] (UTF-8 size of the HTML) and [lastOpenedAt] drive LRU eviction; [lastOpenedAt] is the
+ * epoch for an article that was downloaded but never opened. A row with 0 [htmlBytes] holds no article: it remembers
+ * that a download at [extractedAt] found nothing to save, or saved an article that did not fit.
+ */
 @Entity(
     tableName = "article_content",
     foreignKeys = [
