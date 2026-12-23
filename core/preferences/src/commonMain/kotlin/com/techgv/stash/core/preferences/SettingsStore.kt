@@ -41,6 +41,7 @@ private object Keys {
     val markReadOnOpen = booleanPreferencesKey("mark_read_on_open")
     val readerModeDefault = booleanPreferencesKey("reader_mode_default")
     val openLinksIn = stringPreferencesKey("open_links_in")
+    val saveArticlesOffline = booleanPreferencesKey("save_articles_offline")
     val dailyReminder = booleanPreferencesKey("daily_reminder")
     val reminderTime = stringPreferencesKey("reminder_time")
     val streakSaver = booleanPreferencesKey("streak_saver")
@@ -76,6 +77,7 @@ internal fun Preferences.toUserPreferences(): UserPreferences {
         markReadOnOpen = valueOr(Keys.markReadOnOpen, default.markReadOnOpen),
         readerModeDefault = valueOr(Keys.readerModeDefault, default.readerModeDefault),
         openLinksIn = enumOr(Keys.openLinksIn, default.openLinksIn),
+        saveArticlesOffline = valueOr(Keys.saveArticlesOffline, default.saveArticlesOffline),
         dailyReminder = valueOr(Keys.dailyReminder, default.dailyReminder),
         reminderTime = enumOr(Keys.reminderTime, default.reminderTime),
         streakSaver = valueOr(Keys.streakSaver, default.streakSaver),
@@ -105,6 +107,7 @@ private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPrefe
     put(Keys.markReadOnOpen, new.markReadOnOpen, old.markReadOnOpen)
     put(Keys.readerModeDefault, new.readerModeDefault, old.readerModeDefault)
     put(Keys.openLinksIn, new.openLinksIn.name, old.openLinksIn.name)
+    put(Keys.saveArticlesOffline, new.saveArticlesOffline, old.saveArticlesOffline)
     put(Keys.dailyReminder, new.dailyReminder, old.dailyReminder)
     put(Keys.reminderTime, new.reminderTime.name, old.reminderTime.name)
     put(Keys.streakSaver, new.streakSaver, old.streakSaver)
