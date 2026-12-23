@@ -230,6 +230,7 @@ class ScaleTest {
             put("saved articles of the newest unread (downloads)") {
                 database.articleContentDao().settledIds(List(50) { "item-$it" }, 1, FIXTURE_NOW - 7.days)
             }
+            put("take back a download attempt") { database.articleContentDao().delete("x") }
             put("touch article (reader)") { database.articleContentDao().touch(onShelf.id, FIXTURE_NOW) }
             put("evict articles (catch-up)") { database.articleContentDao().evictBeyond(Long.MAX_VALUE) }
             put("planned notifications") { database.plannedNotificationDao().all() }

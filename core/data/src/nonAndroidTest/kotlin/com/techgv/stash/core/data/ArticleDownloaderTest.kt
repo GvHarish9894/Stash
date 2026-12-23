@@ -29,22 +29,29 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 private typealias Network = suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData
 
 class ArticleDownloaderTest {
     private val page = TestData.articlePage("Saved")
 
-    /** The data layer on an unmetered network. */
-    private fun TestScope.onWifi(network: Network = page) = TestData(this, network = network).also { it.connectivity.unmetered = true }
+    /** The data layer on an unmetered network. Like a real clock, this one is finer than the stored milliseconds. */
+    private fun TestScope.onWifi(network: Network = page) = TestData(this, network = network).also {
+        it.connectivity.unmetered = true
+        it.clock.advanceBy(123.microseconds)
+    }
 
     private suspend fun TestData.insertUnread(vararg ids: String) =
         insert(*ids.mapIndexed { n, id -> savedItem(id, addedAt = FIXTURE_NOW - n.minutes) }.toTypedArray())
@@ -172,7 +179,9 @@ class ArticleDownloaderTest {
         data.insertUnread("a", "b", "c")
         val run = launch { data.downloader.run() }
         started.await()
+        assertNotNull(data.content("b"), "remembered while its page is fetched")
         run.cancelAndJoin()
+        assertNull(data.content("b"), "taken back")
 
         data.network = page
         assertTrue(data.downloader.run())
@@ -245,12 +254,75 @@ class ArticleDownloaderTest {
             data.insertUnread("a")
             data.downloader.run()
             assertEquals(1, data.requests.size, "$name: once per run")
+            assertNull(data.content("a"), "$name: nothing is remembered")
 
             data.connectivity.online = true
             data.network = page
             data.downloader.run()
             assertEquals(listOf("a"), data.savedIds(), name)
             data.close()
+        }
+    }
+
+    @Test
+    fun aPageThatEndsTheRunWithAnErrorIsLeftOutOfTheNextRuns() = runTest {
+        // On Android an Error ends the app; a crash on iOS leaves the same row behind.
+        val data = onWifi { request -> if (request.url.encodedPath == "/bad") throw Error("too deep") else page(request) }
+        data.insertUnread("first", "bad", "last")
+        assertFailsWith<Error> { data.downloader.run() }
+
+        assertTrue(data.downloader.run())
+        data.clock.advanceBy(23.hours)
+        assertTrue(data.downloader.run())
+        assertEquals(1, data.requests.count { it.endsWith("/bad") })
+        assertEquals(listOf("first", "last"), data.savedIds())
+
+        data.clock.advanceBy(1.hours)
+        data.network = page
+        data.downloader.run()
+        assertEquals(listOf("bad", "first", "last"), data.savedIds(), "tried again after a day")
+    }
+
+    @Test
+    fun anOlderExtractorsTextSurvivesEveryEndOfItsReplacement() = runTest {
+        suspend fun TestData.assertOldText(version: Int, openedAt: Instant, name: String) {
+            val content = assertNotNull(content("a"), name)
+            assertTrue("Old text of a." in content.extractedHtml, name)
+            assertEquals(version, content.extractorVersion, name)
+            assertEquals(openedAt, content.lastOpenedAt, name)
+        }
+        val old = ReaderExtractor.EXTRACTOR_VERSION - 1
+        val opened = FIXTURE_NOW - 1.days
+
+        val crash = onWifi { throw Error("too deep") }
+        crash.insertUnread("a")
+        crash.database.articleContentDao().upsert(oldArticle("a"))
+        assertFailsWith<Error> { crash.downloader.run() }
+        crash.assertOldText(ReaderExtractor.EXTRACTOR_VERSION, opened, "error")
+        assertTrue(crash.downloader.run())
+        assertEquals(1, crash.requests.size, "error: the older text stays, and is not replaced")
+
+        val busy = onWifi(TestData.status(HttpStatusCode.ServiceUnavailable))
+        busy.insertUnread("a")
+        busy.database.articleContentDao().upsert(oldArticle("a"))
+        busy.downloader.run()
+        busy.assertOldText(old, opened, "busy server")
+
+        val started = CompletableDeferred<Unit>()
+        val stopped = onWifi { started.complete(Unit); awaitCancellation() }
+        stopped.insertUnread("a")
+        stopped.database.articleContentDao().upsert(oldArticle("a"))
+        val run = launch { stopped.downloader.run() }
+        started.await()
+        stopped.clock.advanceBy(1.minutes)
+        assertNotNull(stopped.reader.savedArticle(ItemId("a"))) // read while its replacement downloads
+        run.cancelAndJoin()
+        stopped.assertOldText(old, FIXTURE_NOW + 1.minutes, "cancelled")
+
+        for (data in listOf(busy, stopped)) {
+            data.network = page
+            data.downloader.run()
+            assertTrue("Saved" in assertNotNull(data.content("a")).extractedHtml, "fetched again by the next run")
         }
     }
 
@@ -309,21 +381,30 @@ class ArticleDownloaderTest {
     }
 
     @Test
-    fun anArticleOpenedWhileItDownloadsStaysOpened() = runTest {
-        val data = onWifi()
-        data.insertUnread("a")
-        val started = CompletableDeferred<Unit>()
-        val released = CompletableDeferred<Unit>()
-        data.network = { started.complete(Unit); released.await(); page(it) }
-        val run = async { data.downloader.run() }
-        started.await()
+    fun anArticleOpenedWhileItDownloadsStaysHoweverTheDownloadEnds() = runTest {
+        val ends = mapOf(
+            "saved" to page,
+            "no article" to TestData.html("<p>Short.</p>"),
+            "busy server" to TestData.status(HttpStatusCode.ServiceUnavailable),
+        )
+        for ((name, end) in ends) {
+            val data = onWifi()
+            data.insertUnread("a")
+            val started = CompletableDeferred<Unit>()
+            val released = CompletableDeferred<Unit>()
+            data.network = { started.complete(Unit); released.await(); end(it) }
+            val run = async { data.downloader.run() }
+            started.await()
 
-        data.network = page
-        assertIs<ReaderResult.Ready>(data.reader.article(ItemId("a")))
-        released.complete(Unit)
-        run.await()
+            data.network = page
+            assertIs<ReaderResult.Ready>(data.reader.article(ItemId("a")))
+            released.complete(Unit)
+            run.await()
 
-        assertEquals(FIXTURE_NOW, data.content("a")?.lastOpenedAt)
+            assertEquals(listOf("a"), data.savedIds(), name)
+            assertEquals(FIXTURE_NOW, data.content("a")?.lastOpenedAt, name)
+            data.close()
+        }
     }
 
     // ---- the catch-up -----------------------------------------------------------------------------------------

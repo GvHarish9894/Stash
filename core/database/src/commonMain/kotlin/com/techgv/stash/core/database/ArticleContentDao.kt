@@ -19,6 +19,9 @@ interface ArticleContentDao {
     @Query("SELECT * FROM article_content WHERE item_id = :itemId")
     suspend fun get(itemId: String): ArticleContentEntity?
 
+    @Query("DELETE FROM article_content WHERE item_id = :itemId")
+    suspend fun delete(itemId: String)
+
     @Query("UPDATE article_content SET last_opened_at = :at WHERE item_id = :itemId")
     suspend fun touch(itemId: String, at: Instant)
 
