@@ -1,11 +1,13 @@
 package com.techgv.stash.core.data
 
 import androidx.paging.testing.asSnapshot
+import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.ImportCheck
 import com.techgv.stash.core.domain.ImportContent
 import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.domain.SearchFilter
+import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.PickedFile
@@ -21,7 +23,6 @@ import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -168,8 +169,7 @@ class OtherAppImportTest {
             assertEquals(addedAt, archivedAt, "the archive keeps Pocket's order")
             assertEquals(FetchStatus.Fetched, fetchStatus)
         }
-        val merged = items.getValue("https://example.com/mine")
-        assertEquals(mine.copy(readAt = assertNotNull(merged.readAt)), merged, "only its read state changed")
+        assertEquals(mine, items.getValue("https://example.com/mine"), "archived in Pocket, still unread here")
         assertEquals(alsoMine, items.getValue("https://example.com/also"))
 
         assertEquals(2, here.items.observeSearchChips("zebra").first().all)
@@ -180,5 +180,32 @@ class OtherAppImportTest {
         assertTrue(here.requests.isEmpty(), "nothing is downloaded")
 
         assertEquals(ImportResult.Done(imported = 0, alreadyThere = 4), here.transfer.import(content), "the links can be collected again")
+    }
+
+    @Test
+    fun anUnreadLinkThatPocketArchivedLongAgoStaysOnTheShelf() = runTest {
+        val here = TestData(this)
+        val unread = savedItem("mine", url = "https://example.com/mine", addedAt = FIXTURE_NOW - 2.days)
+        here.insert(unread)
+        val content = here.content("title,url,time_added,tags,status\nPocket title,https://example.com/mine,1400000000,,archive\n")
+
+        assertEquals(ImportResult.Done(imported = 0, alreadyThere = 1), here.transfer.import(content))
+        here.bus.dispatch(Command.ApplyAutoArchive(AutoArchivePeriod.Days30))
+
+        assertEquals(listOf("mine"), here.itemIds())
+        assertEquals(unread, here.item("mine"))
+    }
+
+    @Test
+    fun aLinkBothUnreadAndArchivedInOneFileIsArchivedInEitherOrder() = runTest {
+        val rows = listOf("First,https://example.com/a,1500000000,,unread", "Second,https://example.com/a?utm_source=x,1400000000,,archive")
+        for (order in listOf(rows, rows.reversed())) {
+            val here = TestData(this)
+            val content = here.content("title,url,time_added,tags,status\n" + order.joinToString("\n"))
+            assertEquals(ImportResult.Done(imported = 1, alreadyThere = 0), here.transfer.import(content), "$order")
+            val item = here.item(here.itemIds().single())!!
+            assertEquals(ItemLifecycle.Archived, item.lifecycle, "$order")
+            assertEquals(order.first().substringBefore(','), item.title, "the first listing gives the title")
+        }
     }
 }
