@@ -100,6 +100,7 @@ import com.techgv.stash.core.designsystem.presentation.resolve
 import com.techgv.stash.core.designsystem.presentation.short
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashMotion
+import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
@@ -147,11 +148,18 @@ import com.techgv.stash.core.resources.settings_group_by_body
 import com.techgv.stash.core.resources.settings_group_by_source_body
 import com.techgv.stash.core.resources.settings_import
 import com.techgv.stash.core.resources.settings_import_action
+import com.techgv.stash.core.resources.settings_import_app_instapaper
+import com.techgv.stash.core.resources.settings_import_app_omnivore
+import com.techgv.stash.core.resources.settings_import_app_pocket
 import com.techgv.stash.core.resources.settings_import_body
 import com.techgv.stash.core.resources.settings_import_confirm
+import com.techgv.stash.core.resources.settings_import_confirm_app
+import com.techgv.stash.core.resources.settings_import_confirm_bookmarks
 import com.techgv.stash.core.resources.settings_import_confirm_dated
 import com.techgv.stash.core.resources.settings_import_detail
+import com.techgv.stash.core.resources.settings_import_labels
 import com.techgv.stash.core.resources.settings_import_reading
+import com.techgv.stash.core.resources.settings_import_skipped
 import com.techgv.stash.core.resources.settings_importing
 import com.techgv.stash.core.resources.settings_language
 import com.techgv.stash.core.resources.settings_language_body
@@ -209,6 +217,7 @@ import com.techgv.stash.core.resources.settings_widget
 import com.techgv.stash.core.resources.settings_widget_body
 import com.techgv.stash.core.resources.streak_title
 import com.techgv.stash.core.resources.time_9_30_pm
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -584,16 +593,9 @@ private fun ShelfFileRows(state: SettingsState, onIntent: (SettingsIntent) -> Un
             enabled = work == null, chevron = false,
         )
     } else {
-        val links = grouped(confirm.links)
-        val date = confirm.exportedOn?.let { RelativeTime.OnDate(it, showYear = true).short().resolve() }
         Box(Modifier.padding(horizontal = Stash.spacing.xxs, vertical = 2.dp)) {
             InlineConfirm(
-                if (date == null) {
-                    pluralStringResource(Res.plurals.settings_import_confirm, confirm.links, links)
-                } else {
-                    pluralStringResource(Res.plurals.settings_import_confirm_dated, confirm.links, links, date)
-                },
-                str(Res.string.settings_import_detail),
+                importQuestion(confirm), importDetail(confirm),
                 str(Res.string.common_cancel), { onIntent(SettingsIntent.CancelImport) },
                 str(Res.string.settings_import_action), { onIntent(SettingsIntent.ConfirmImport) }, Stash.colors.primary, Color.Transparent, bordered = false,
                 focusRequester = remember { FocusRequester() },
@@ -601,6 +603,32 @@ private fun ShelfFileRows(state: SettingsState, onIntent: (SettingsIntent) -> Un
         }
     }
 }
+
+/** "Import 1,240 links from this Pocket file?", in the words that fit what wrote the file. */
+@Composable
+private fun importQuestion(confirm: ImportConfirm): String {
+    @Composable
+    fun ask(question: PluralStringResource, vararg about: String) = pluralStringResource(question, confirm.links, grouped(confirm.links), *about)
+    return when (confirm.source) {
+        ImportSource.Stash -> {
+            val date = confirm.exportedOn?.let { RelativeTime.OnDate(it, showYear = true).short().resolve() }
+            if (date == null) ask(Res.plurals.settings_import_confirm) else ask(Res.plurals.settings_import_confirm_dated, date)
+        }
+        ImportSource.Pocket -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_pocket))
+        ImportSource.Instapaper -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_instapaper))
+        ImportSource.Omnivore -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_omnivore))
+        ImportSource.Bookmarks -> ask(Res.plurals.settings_import_confirm_bookmarks)
+        ImportSource.Text -> ask(Res.plurals.settings_import_confirm)
+    }
+}
+
+/** One line each for what the import leaves out, then the rules that hold for every file. */
+@Composable
+private fun importDetail(confirm: ImportConfirm): String = listOfNotNull(
+    confirm.skipped.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.settings_import_skipped, it, grouped(it)) },
+    confirm.droppedLabels.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.settings_import_labels, it, grouped(it)) },
+    str(Res.string.settings_import_detail),
+).joinToString("\n")
 
 @Composable
 private fun StreakGroupContent(state: SettingsState, onIntent: (SettingsIntent) -> Unit, previewTimeout: () -> Duration) {

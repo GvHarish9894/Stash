@@ -656,7 +656,10 @@ class SettingsViewModelTest {
         val env = env()
         val content = env.offersFile(links = 1_240)
         pickImport(env)
-        assertEquals(listOf(listOf("application/json")), env.picker.requestedTypes)
+        assertEquals(
+            listOf(listOf("application/json", "text/csv", "text/comma-separated-values", "text/html", "text/plain", "application/zip")),
+            env.picker.requestedTypes,
+        )
         assertEquals(ImportConfirm(ImportSource.Stash, 1_240, LocalDate(2026, 11, 10)), env.state.importConfirm)
         assertNull(env.state.fileWork)
         assertTrue(env.transfer.imported.isEmpty())
@@ -674,6 +677,18 @@ class SettingsViewModelTest {
         )
         send(env, SettingsIntent.ConfirmImport)
         assertEquals(1, env.transfer.imported.size, "a second tap imports nothing")
+    }
+
+    @Test
+    fun anotherAppsFileAsksWithItsSourceAndWhatStaysBehind() = runTest(dispatcher) {
+        val env = env()
+        env.picker.picked = { FakePickedFile(ByteArray(0)) }
+        val content = ImportContent(ImportSource.Pocket, 1_240, emptyFlow(), skipped = 3, droppedLabels = 18)
+        env.transfer.checked = ImportCheck.Ready(content)
+        pickImport(env)
+        assertEquals(ImportConfirm(ImportSource.Pocket, 1_240, exportedOn = null, skipped = 3, droppedLabels = 18), env.state.importConfirm)
+        send(env, SettingsIntent.ConfirmImport)
+        assertEquals(listOf(content), env.transfer.imported)
     }
 
     @Test

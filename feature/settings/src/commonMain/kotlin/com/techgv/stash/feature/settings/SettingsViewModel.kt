@@ -322,14 +322,16 @@ class SettingsViewModel(
     }
 
     private suspend fun checkImport(intent: SettingsIntent.ImportFrom) {
-        val check = fileResult { intent.openFile(listOf(JSON))?.let { transfer.check(it) } }.getOrDefault(ImportCheck.Unreadable)
+        val check = fileResult { intent.openFile(IMPORT_TYPES)?.let { transfer.check(it) } }.getOrDefault(ImportCheck.Unreadable)
         ui.update { it.copy(fileWork = null) }
         when (check) {
             null -> Unit // cancelled
             is ImportCheck.Ready -> {
-                checkedImport = check.content
-                val exportedOn = check.content.exportedAt?.let { StreakEngine.dayOf(it, zones.zone()) }
-                ui.update { it.copy(importConfirm = ImportConfirm(check.content.source, check.content.linkCount, exportedOn)) }
+                val content = check.content
+                checkedImport = content
+                val exportedOn = content.exportedAt?.let { StreakEngine.dayOf(it, zones.zone()) }
+                val confirm = ImportConfirm(content.source, content.linkCount, exportedOn, content.skipped, content.droppedLabels)
+                ui.update { it.copy(importConfirm = confirm) }
             }
             ImportCheck.NotAnExport -> toast(text(Res.string.toast_import_no_links), FILE_TOAST_DURATION)
             ImportCheck.Zip -> toast(text(Res.string.toast_import_zip), FILE_TOAST_DURATION)
@@ -389,6 +391,9 @@ class SettingsViewModel(
         val FILE_TOAST_DURATION: Duration = 5_000.milliseconds
 
         private const val JSON = "application/json"
+
+        /** Older Android versions give a .csv the second CSV type. A zip can be picked so that the user is told to unzip it. */
+        private val IMPORT_TYPES = listOf(JSON, "text/csv", "text/comma-separated-values", "text/html", "text/plain", "application/zip")
 
         private val NoReminderReason.message
             get() = when (this) {
