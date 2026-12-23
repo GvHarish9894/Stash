@@ -43,7 +43,8 @@ internal val NEVER_OPENED = Instant.fromEpochMilliseconds(0)
  * remembered as a row without text and tried again after [RETRY_AFTER]. A failure that may pass (a timeout, a busy
  * server, no connection) and a cancelled download are not remembered: the next run tries again.
  *
- * The extractor's guards are best effort (decision D23), so a page can still end the process. Every attempt is therefore
+ * The extractor's guards are best effort (decision D23), so a page can still end the process (on iOS, by running out of
+ * memory or stack; elsewhere the fetcher turns that into a page without an article). Every attempt is therefore
  * remembered before its fetch and taken back when it ends in a way worth repeating; one that never ended (a crash, or the
  * process killed meanwhile) is tried again after [RETRY_INTERRUPTED_AFTER].
  */
@@ -122,9 +123,9 @@ internal class ArticleDownloader(
                 }
             }
         } catch (e: Throwable) {
-            // Cancelled, or the database failed: not this page's doing. An Error may be (a page too deep to parse), so it
-            // leaves the attempt remembered, as a crash does. Not when this download was cancelled: Ktor then rethrows the
-            // cause, which can be the Error of the page downloading beside it.
+            // Cancelled, or the database failed: not this page's doing. An Error the fetcher did not turn into a result
+            // may be, so it leaves the attempt remembered, as a crash does. Not when this download was cancelled: Ktor then
+            // rethrows the cause, which can be the Error of the page downloading beside it.
             if (e is Exception || !currentCoroutineContext().isActive) withContext(NonCancellable) { takeBack(attempt) }
             throw e
         }

@@ -267,7 +267,7 @@ class ArticleDownloaderTest {
     @Test
     fun aPageThatEndsTheRunWithAnErrorIsLeftOutOfTheNextRuns() = runTest {
         // On Android an Error ends the app; a crash on iOS leaves the same row behind.
-        val data = onWifi { request -> if (request.url.encodedPath == "/bad") throw Error("too deep") else page(request) }
+        val data = onWifi { request -> if (request.url.encodedPath == "/bad") throw Error("a parser bug") else page(request) }
         data.insertUnread("first", "bad", "last")
         assertFailsWith<Error> { data.downloader.run() }
 
@@ -294,7 +294,7 @@ class ArticleDownloaderTest {
         val old = ReaderExtractor.EXTRACTOR_VERSION - 1
         val opened = FIXTURE_NOW - 1.days
 
-        val crash = onWifi { throw Error("too deep") }
+        val crash = onWifi { throw Error("a parser bug") }
         crash.insertUnread("a")
         crash.database.articleContentDao().upsert(oldArticle("a"))
         assertFailsWith<Error> { crash.downloader.run() }
