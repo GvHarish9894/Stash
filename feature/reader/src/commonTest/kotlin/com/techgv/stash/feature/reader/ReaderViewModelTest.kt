@@ -370,7 +370,11 @@ class ReaderViewModelTest {
         f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Progress(0.5f)))
         assertEquals(0.5f, f.state.loadProgress)
         f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Failed))
+        runCurrent()
         assertTrue(f.state.webFailed)
+        assertFalse(f.state.findingSavedCopy)
+        assertEquals(false, f.state.readerMode, "no saved copy: the offline message")
+        assertNull(f.state.toast)
         assertEquals(1f, f.state.loadProgress)
         // A late progress report from the failed page does not hide the failure.
         f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Progress(1f)))
@@ -385,9 +389,64 @@ class ReaderViewModelTest {
         val f = fixture(result = ReaderResult.Ready(article))
         advanceUntilIdle()
         f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Failed))
+        runCurrent()
         f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
         f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
         assertFalse(f.state.webFailed)
         assertEquals(0f, f.state.webProgress)
+    }
+
+    // ---- the saved copy when the page fails -----------------------------------------------------------------------
+
+    @Test
+    fun aFailedPageWithASavedCopyShowsItInReaderModeWithTheToast() = test {
+        val f = fixture()
+        f.reader.saved[id] = article
+        advanceUntilIdle()
+        assertEquals(false, f.state.readerMode, "the web page first")
+
+        f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Failed))
+        assertTrue(f.state.findingSavedCopy, "the failed page goes at once")
+        runCurrent()
+        assertFalse(f.state.findingSavedCopy)
+
+        assertEquals(true, f.state.readerMode)
+        assertEquals(ArticleState.Ready(article), f.state.article)
+        assertFalse(f.state.webFailed)
+        assertEquals(ReaderToast.SavedCopy, f.state.toast)
+        assertTrue(f.reader.requested.isEmpty(), "nothing is fetched")
+        advanceTimeBy(2_999)
+        assertEquals(ReaderToast.SavedCopy, f.state.toast)
+        advanceTimeBy(2)
+        assertNull(f.state.toast)
+    }
+
+    @Test
+    fun aSecondFailureReportDoesNotRepeatTheToast() = test {
+        val f = fixture()
+        f.reader.saved[id] = article
+        advanceUntilIdle()
+        f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Failed))
+        advanceUntilIdle()
+        f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Failed))
+        runCurrent()
+        assertNull(f.state.toast)
+        assertEquals(true, f.state.readerMode)
+    }
+
+    @Test
+    fun goingBackToTheWebPageTriesItAgain() = test {
+        val f = fixture()
+        f.reader.saved[id] = article
+        advanceUntilIdle()
+        f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Failed))
+        advanceUntilIdle()
+
+        f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+        assertEquals(false, f.state.readerMode)
+        assertFalse(f.state.webFailed)
+        f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Progress(1f)))
+        advanceUntilIdle()
+        assertEquals(false, f.state.readerMode, "online again: the page stays")
     }
 }

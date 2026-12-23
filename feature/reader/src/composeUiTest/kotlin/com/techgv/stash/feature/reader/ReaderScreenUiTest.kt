@@ -168,9 +168,26 @@ class ReaderScreenUiTest {
     }
 
     @Test
+    fun theFailedPageIsGoneWhileItsSavedCopyIsRead() = runComposeUiTest {
+        show(webState().copy(findingSavedCopy = true))
+        waitForIdle()
+        assertTrue(webUrls.isEmpty())
+        onNodeWithText("You’re offline.").assertDoesNotExist()
+    }
+
+    @Test
     fun unavailableMessageIsAnnounced() = runComposeUiTest {
         show(webState().copy(toast = ReaderToast.ReaderUnavailable))
         onNodeWithText("Reader mode isn’t available for this page.").assertIsDisplayed().onParent()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test
+    fun savedCopyToastIsAnnouncedOverTheArticle() = runComposeUiTest {
+        val article = ReaderArticle("Title", "example.com", null, 3, listOf(ReaderBlock.Paragraph(RichText("The saved text"))))
+        show(readerState(ArticleState.Ready(article)).copy(toast = ReaderToast.SavedCopy))
+        onNodeWithText("The saved text").assertIsDisplayed()
+        onNodeWithText("You’re offline. Showing the saved copy.").assertIsDisplayed().onParent()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
@@ -266,6 +283,34 @@ class ReaderScreenUiTest {
             val workshop = onNodeWithContentDescription("A workshop").assertWidthIsAtLeast(300.dp).fetchSemanticsNode().size
             assertTrue(workshop.width < with(density) { 390.dp.roundToPx() }, "$workshop")
             assertTrue(abs(workshop.width / 2 - workshop.height) <= 1, "$workshop")
+        } finally {
+            SingletonImageLoader.reset()
+        }
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun anImageThatFailsToLoadTakesNoSpace() = runComposeUiTest {
+        val article = ReaderArticle(
+            "Title", "example.com", null, 3,
+            listOf(ReaderBlock.Image("https://example.com/offline.png", "A chart"), ReaderBlock.Paragraph(RichText("After the image"))),
+        )
+        var failed = false
+        try {
+            setContent {
+                val context = LocalPlatformContext.current
+                remember {
+                    val loader = ImageLoader.Builder(context).components {
+                        add(Fetcher.Factory<Uri> { _, _, _ -> Fetcher { failed = true; error("offline") } })
+                    }
+                    SingletonImageLoader.setUnsafe(loader.build())
+                }
+                Screen(readerState(ArticleState.Ready(article)))
+            }
+            waitUntil { failed }
+            waitForIdle()
+            onNodeWithContentDescription("A chart").assertHeightIsEqualTo(0.dp)
+            onNodeWithText("After the image").assertIsDisplayed()
         } finally {
             SingletonImageLoader.reset()
         }
