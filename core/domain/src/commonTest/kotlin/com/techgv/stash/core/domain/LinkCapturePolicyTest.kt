@@ -267,6 +267,14 @@ class LinkCapturePolicyTest {
     }
 
     @Test
+    fun linksInTextComeInOrderCleanedAndOnceEach() {
+        val text = "（https://b.example.com/2?utm_source=x）https://bad.example.com\\@x.com then https://a.example.com/1. " +
+            "Again: HTTPS://B.example.com/2/#top"
+        assertEquals(listOf("https://b.example.com/2", "https://a.example.com/1"), LinkCapturePolicy.linksIn(text))
+        assertEquals(emptyList(), LinkCapturePolicy.linksIn("no link, ftp://example.com"))
+    }
+
+    @Test
     fun normalizationIsIdempotent() {
         for (case in SYNTHETIC_SHARES) {
             val captured = capture(case) as? LinkCapture.Captured ?: continue
