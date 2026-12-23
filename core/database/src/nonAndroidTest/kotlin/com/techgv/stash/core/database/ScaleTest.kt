@@ -209,6 +209,10 @@ class ScaleTest {
             }
             put("get by normalized url (save, re-share)") { dao.getByNormalizedUrl(onShelf.normalizedUrl) }
             put("upsert one item (every command)") { dao.upsert(listOf(onShelf)) }
+            put("page of every item (export)") { dao.pageById("", 500) }
+            put("by normalized urls (import chunk)") { dao.getByNormalizedUrls(listOf(onShelf.normalizedUrl, "x")) }
+            put("taken ids (import chunk)") { dao.existingIds(listOf(onShelf.id, "x")) }
+            put("anything on the shelf (import)") { dao.hasItems() }
             put("shortest unread (nudge, reminders)") { dao.shortestUnread() }
             put("newest unread (widget)") { dao.newestUnread(3) }
             put("unread count (every command, streak)") { dao.unreadCount() }

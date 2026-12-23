@@ -57,6 +57,14 @@ abstract class SavedItemDao {
     @Query("SELECT id FROM saved_item WHERE normalized_url = :normalizedUrl")
     internal abstract suspend fun idWithNormalizedUrl(normalizedUrl: String): String?
 
+    // Import: the caller reads what is stored in the same transaction, so the checks of upsert would only repeat it. A
+    // taken id or normalized URL fails the transaction.
+    @Insert
+    abstract suspend fun insertAll(items: List<SavedItemEntity>)
+
+    @Update
+    abstract suspend fun updateAll(items: List<SavedItemEntity>)
+
     // Lookups
 
     @Query("SELECT * FROM saved_item WHERE id = :id")
@@ -68,6 +76,22 @@ abstract class SavedItemDao {
     /** Includes deleted items, so a re-share finds them. */
     @Query("SELECT * FROM saved_item WHERE normalized_url = :normalizedUrl")
     abstract suspend fun getByNormalizedUrl(normalizedUrl: String): SavedItemEntity?
+
+    /** [getByNormalizedUrl] for an import chunk, deleted items included. */
+    @Query("SELECT * FROM saved_item WHERE normalized_url IN (:normalizedUrls)")
+    abstract suspend fun getByNormalizedUrls(normalizedUrls: List<String>): List<SavedItemEntity>
+
+    /** Which of [ids] are taken. */
+    @Query("SELECT id FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun existingIds(ids: List<String>): List<String>
+
+    /** Every item, deleted ones included, after [afterId] in id order; pass "" first, then the last id of the previous page. */
+    @Query("SELECT * FROM saved_item WHERE id > :afterId ORDER BY id LIMIT :limit")
+    abstract suspend fun pageById(afterId: String, limit: Int): List<SavedItemEntity>
+
+    /** Whether the shelf or the archive holds anything. */
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_item WHERE deleted_at IS NULL)")
+    abstract suspend fun hasItems(): Boolean
 
     /** Like `ReminderPlanner.shortestUnread`: fewest minutes, unknown minutes last, then newest. */
     @Query(

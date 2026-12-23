@@ -7,6 +7,7 @@ import com.techgv.stash.core.domain.ReaderRepository
 import com.techgv.stash.core.domain.RecentSearchRepository
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.StreakRepository
 import com.techgv.stash.core.domain.UuidV7Generator
 import com.techgv.stash.core.domain.ZoneProvider
@@ -48,6 +49,9 @@ val dataModule: Module = module {
     single<StreakRepository> { StashStreakRepository(get(), get(), get(), get()) }
     single<ReaderRepository> { StashReaderRepository(get(), get(), get()) }
     single<RecentSearchRepository> { StashRecentSearchRepository(get(), get()) }
+    single<ShelfTransfer> {
+        StashShelfTransfer(get(), get(), LinkImporter(get(), UuidV7Generator, get(), get()), get(), get(), get())
+    }
     single { MetadataUpdater(get(), get(), get(), get(), get()) }
     single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }
