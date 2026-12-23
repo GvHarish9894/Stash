@@ -13,4 +13,8 @@ object RecentSearches {
         val others = recent.filterNot { it.query.equals(text, ignoreCase = true) }.sortedByDescending { it.usedAt }
         return (listOf(RecentSearch(text, at)) + others).take(MAX)
     }
+
+    /** The newest [MAX] searches of both lists; a case-insensitive repeat keeps the newer one. */
+    fun merge(first: List<RecentSearch>, second: List<RecentSearch>): List<RecentSearch> =
+        (first + second).filter { it.query.isNotBlank() }.sortedByDescending { it.usedAt }.distinctBy { it.query.lowercase() }.take(MAX)
 }

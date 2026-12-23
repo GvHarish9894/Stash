@@ -1,0 +1,121 @@
+package com.techgv.stash.core.domain
+
+import com.techgv.stash.core.model.ContentType
+import com.techgv.stash.core.model.FetchStatus
+import com.techgv.stash.core.model.ItemId
+import com.techgv.stash.core.model.ItemLifecycle
+import com.techgv.stash.core.model.SavedItem
+import com.techgv.stash.core.model.StreakDay
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+
+class ImportMergeTest {
+    private val device = item("device", addedAt = T0 - 5.days).copy(title = "Device copy", updatedAt = T0 - 2.days)
+    private val older = item("file", addedAt = T0 - 5.days).copy(title = "File copy", updatedAt = T0 - 3.days)
+    private val newer = older.copy(updatedAt = T0 - 1.days)
+
+    private fun merge(existing: SavedItem, incoming: SavedItem) = ImportMerge.merge(existing, ImportLink.Full(incoming), incoming)
+
+    @Test
+    fun theCopyUpdatedLastWinsUnderTheDevicesId() {
+        assertSame(device, merge(device, older))
+        assertEquals(newer.copy(id = device.id), merge(device, newer))
+    }
+
+    @Test
+    fun equallyNewCopiesKeepTheDevices() {
+        assertSame(device, merge(device, older.copy(updatedAt = device.updatedAt)))
+    }
+
+    @Test
+    fun readWinsOverUnreadWhicheverCopyIsNewer() {
+        val readAt = T0 - 4.days
+        assertEquals(device.copy(readAt = readAt), merge(device, older.copy(readAt = readAt)))
+        assertEquals(newer.copy(id = device.id, readAt = readAt), merge(device.copy(readAt = readAt), newer))
+        // Both read: the kept copy's own time stays.
+        val both = device.copy(readAt = readAt)
+        assertSame(both, merge(both, older.copy(readAt = readAt - 1.hours)))
+    }
+
+    @Test
+    fun aNewerTombstoneRemovesTheItemAndAnOlderOneDoesNot() {
+        val removed = merge(device, newer.copy(deletedAt = newer.updatedAt))
+        assertEquals(ItemLifecycle.Deleted, removed.lifecycle)
+        assertEquals(device.id, removed.id)
+        assertSame(device, merge(device, older.copy(deletedAt = older.updatedAt, readAt = older.updatedAt)), "a losing tombstone adds nothing, not even its read")
+    }
+
+    @Test
+    fun aLinkRemovedHereStaysRemovedUnlessTheFileIsNewer() {
+        val tombstone = device.copy(deletedAt = device.updatedAt)
+        assertSame(tombstone, merge(tombstone, older.copy(readAt = older.updatedAt)))
+        assertEquals(ItemLifecycle.Unread, merge(tombstone, newer).lifecycle)
+    }
+
+    @Test
+    fun aPartialLinkNeverReplacesWhatTheDeviceKnows() {
+        val unread = ImportLink.Partial(device.url, "Pocket title", addedAt = T0)
+        val archived = unread.copy(archived = true)
+        val ids = SequentialIds("new")
+        assertSame(device, ImportMerge.merge(device, unread, assertNotNull(ImportMerge.newItem(unread, ids, T0))))
+        assertEquals(device.copy(readAt = T0), ImportMerge.merge(device, archived, assertNotNull(ImportMerge.newItem(archived, ids, T0))), "it was read there")
+    }
+
+    @Test
+    fun aFullItemIsAddedAsItIs() {
+        assertSame(older, ImportMerge.newItem(ImportLink.Full(older), SequentialIds(), T0))
+    }
+
+    @Test
+    fun aPartialLinkIsBuiltLikeASave() {
+        val link = ImportLink.Partial("https://youtu.be/dQw4w9WgXcQ?si=AbC", title = "  Spring physics ", addedAt = T0 - 400.days)
+        val item = assertNotNull(ImportMerge.newItem(link, SequentialIds("new"), T0))
+
+        val saved = CommandDecider(SequentialIds("new")).saveLink(
+            existing = null,
+            command = Command.SaveLink(assertNotNull(LinkCapturePolicy.captureUrl(link.url, link.title)), sourceApp = null),
+            at = T0,
+        ) as Decision.Applied
+        assertEquals(saved.items.single().copy(addedAt = T0 - 400.days), item)
+        assertEquals("https://youtu.be/dQw4w9WgXcQ", item.url)
+        assertEquals("Spring physics", item.title)
+        assertEquals("YouTube", item.sourceKey)
+        assertEquals(ContentType.Video, item.contentType)
+        assertEquals(FetchStatus.Pending, item.fetchStatus)
+    }
+
+    @Test
+    fun anArchivedPartialLinkIsReadAndFetchesNothing() {
+        val item = assertNotNull(ImportMerge.newItem(ImportLink.Partial("http://example.com/a", archived = true), SequentialIds("new"), T0))
+        assertEquals(ItemLifecycle.Archived, item.lifecycle)
+        assertEquals(T0, item.readAt)
+        assertEquals(T0, item.addedAt, "no date in the file: now")
+        assertEquals("http://example.com/a", item.title, "no title in the file: the URL, as a save shows it")
+        assertEquals(FetchStatus.Fetched, item.fetchStatus)
+        assertEquals(ItemId("new-1"), item.id)
+    }
+
+    @Test
+    fun aPartialLinkThatIsNotAWebAddressIsSkipped() {
+        for (url in listOf("javascript:alert(1)", "about:blank", "file:///etc/hosts", "", "example.com/no-scheme")) {
+            assertNull(ImportMerge.newItem(ImportLink.Partial(url), SequentialIds(), T0), url)
+        }
+    }
+
+    @Test
+    fun streakDaysOfBothShelvesAreKeptAndAReadBeatsARestDay() {
+        fun day(n: Int) = LocalDate(2026, 11, n)
+        val here = listOf(StreakDay(day(1), T0), StreakDay(day(2), null), StreakDay(day(3), T0), StreakDay(day(4), null))
+        val file = listOf(StreakDay(day(2), T0 - 1.days), StreakDay(day(3), T0 - 2.days), StreakDay(day(1), null), StreakDay(day(5), null))
+        assertEquals(
+            listOf(StreakDay(day(1), T0), StreakDay(day(2), T0 - 1.days), StreakDay(day(3), T0), StreakDay(day(4), null), StreakDay(day(5), null)),
+            ImportMerge.streakDays(here, file).sortedBy { it.date },
+        )
+    }
+}
