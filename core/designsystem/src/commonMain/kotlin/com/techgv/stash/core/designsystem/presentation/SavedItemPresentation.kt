@@ -2,6 +2,7 @@ package com.techgv.stash.core.designsystem.presentation
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.techgv.stash.core.domain.ReminderPlanner
 import com.techgv.stash.core.domain.SwipeOutcome
 import com.techgv.stash.core.model.ContentType
 import com.techgv.stash.core.model.FetchStatus
@@ -126,8 +127,9 @@ fun SavedItem.toCardUi(now: Instant, zone: TimeZone): SavedItemCardUi {
     val tint = tileTint(sourceKey)
     return SavedItemCardUi(
         id = id.value,
-        // Handoff: a failed fetch shows the URL; a pending one shows the provisional title or the URL.
-        title = if (meta == MetadataState.Failed) url else title.ifBlank { url },
+        // The handoff shows the URL after a failed fetch. A title that came with the link stays instead: imported links often
+        // point at pages that are gone, and the file's title is then the only one there will be.
+        title = if (meta == MetadataState.Failed && ReminderPlanner.titleIsLink(this)) url else title.ifBlank { url },
         siteName = siteName.ifBlank { domain },
         monogram = monogram(siteName, domain, contentType),
         tint = tint,

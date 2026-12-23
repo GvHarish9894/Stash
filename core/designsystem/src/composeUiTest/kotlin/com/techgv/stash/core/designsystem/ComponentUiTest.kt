@@ -153,7 +153,7 @@ class ComponentUiTest {
         val archivedFailed = savedItem(age = 20.days, readAt = NOW - 15.days, archivedAt = NOW - 10.days, fetchStatus = FetchStatus.Failed)
             .toCardUi(NOW, TimeZone.UTC)
         cardTest(item = archivedFailed, start = SwipeOutcome.Delete, end = SwipeOutcome.Restore) { events ->
-            onNodeWithTag("item-a").assert(contentDescriptionStartsWith("Archived. Couldn’t load details. https://medium.com/slow-reading."))
+            onNodeWithTag("item-a").assert(contentDescriptionStartsWith("Archived. Couldn’t load details. Designing"))
             assertEquals(listOf("Restore to shelf", "Share", "Delete forever", "Retry", "More options"), actionLabels())
             onNodeWithText("Retry", useUnmergedTree = true).assertExists()
             runAction(3)
