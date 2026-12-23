@@ -72,7 +72,8 @@ sealed interface ImportLink {
     /**
      * A link from another app's file. The rest is derived from [url] as a save does; a [url] that is not http(s) is
      * skipped. A missing [title] shows the URL until the metadata arrives, a missing [addedAt] means now, and [archived]
-     * means read and archived (at [addedAt]) instead of unread on the shelf.
+     * means read and archived (at [addedAt]) instead of unread on the shelf. An item the device already has for the URL
+     * stays exactly as it is.
      */
     data class Partial(
         val url: String,

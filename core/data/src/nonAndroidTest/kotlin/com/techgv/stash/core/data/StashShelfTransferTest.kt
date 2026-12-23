@@ -289,7 +289,29 @@ class StashShelfTransferTest {
         assertEquals(ImportResult.Done(imported = 1, alreadyThere = 1), result)
         val item = here.allItems().single()
         assertEquals("First", item.title)
-        assertEquals(ItemLifecycle.Read, item.lifecycle, "read wins")
+        assertEquals(ItemLifecycle.Unread, item.lifecycle, "the first listing counts")
+    }
+
+    @Test
+    fun anUnreadLinkStaysOnTheShelfWhenAnotherAppArchivedItLongAgo() = runTest {
+        val here = TestData(this)
+        val unread = savedItem("a", addedAt = FIXTURE_NOW - 1.days)
+        here.insert(unread)
+
+        val result = here.import(ImportLink.Partial(unread.url, "Pocket title", FIXTURE_NOW - 400.days, archived = true))
+        here.bus.dispatch(Command.ApplyAutoArchive(AutoArchivePeriod.Days30))
+
+        assertEquals(ImportResult.Done(imported = 0, alreadyThere = 1), result)
+        assertEquals(listOf(unread), here.allItems())
+    }
+
+    @Test
+    fun aReadInAnotherStashStillMarksTheLinkRead() = runTest {
+        val here = TestData(this)
+        val readAt = FIXTURE_NOW - 2.days
+        here.insert(savedItem("a", addedAt = FIXTURE_NOW - 3.days, updatedAt = FIXTURE_NOW - 1.days))
+        here.import(ImportLink.Full(savedItem("a", addedAt = FIXTURE_NOW - 3.days, readAt = readAt)))
+        assertEquals(readAt, here.item("a")?.readAt)
     }
 
     // ---- side effects --------------------------------------------------------------------------------------------

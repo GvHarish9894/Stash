@@ -63,11 +63,15 @@ object ImportMerge {
     /**
      * What to store when the device already has [existing] for the same normalized URL and the file has [incoming] (from
      * [newItem]): the copy updated last, under the device's id; the device's copy when both are equally new. Whichever is
-     * kept, read wins over unread, unless either copy is deleted. A [ImportLink.Partial] knows less than the device, so
-     * it can only add that the link was read. Returns [existing] itself when nothing changes.
+     * kept, read wins over unread, unless either copy is deleted. Returns [existing] itself when nothing changes.
+     *
+     * An [ImportLink.Partial] never changes an item the device has, its read state included: what the user did in Stash
+     * is newer than another app's record, and a read dated long ago would let auto-archive take an unread link off the
+     * shelf.
      */
     fun merge(existing: SavedItem, link: ImportLink, incoming: SavedItem): SavedItem {
-        val fileIsNewer = link is ImportLink.Full && incoming.updatedAt > existing.updatedAt
+        if (link is ImportLink.Partial) return existing
+        val fileIsNewer = incoming.updatedAt > existing.updatedAt
         val kept = if (fileIsNewer) incoming.copy(id = existing.id) else existing
         val other = if (fileIsNewer) existing else incoming
         val readElsewhere = kept.readAt == null && other.readAt != null && kept.deletedAt == null && other.deletedAt == null

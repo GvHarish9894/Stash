@@ -60,12 +60,14 @@ class ImportMergeTest {
     }
 
     @Test
-    fun aPartialLinkNeverReplacesWhatTheDeviceKnows() {
-        val unread = ImportLink.Partial(device.url, "Pocket title", addedAt = T0)
-        val archived = unread.copy(archived = true)
-        val ids = SequentialIds("new")
-        assertSame(device, ImportMerge.merge(device, unread, assertNotNull(ImportMerge.newItem(unread, ids, T0))))
-        assertEquals(device.copy(readAt = T0), ImportMerge.merge(device, archived, assertNotNull(ImportMerge.newItem(archived, ids, T0))), "it was read there")
+    fun aPartialLinkNeverChangesAnItemTheDeviceHas() {
+        val at = device.updatedAt
+        val states = listOf(device, device.copy(readAt = at), device.copy(archivedAt = at), device.copy(readAt = at, archivedAt = at), device.copy(deletedAt = at))
+        for (existing in states) for (archived in listOf(false, true)) {
+            val link = ImportLink.Partial(device.url, "Pocket title", addedAt = T0, archived = archived)
+            val incoming = assertNotNull(ImportMerge.newItem(link, SequentialIds("new"), T0))
+            assertSame(existing, ImportMerge.merge(existing, link, incoming), "${existing.lifecycle}, archived there: $archived")
+        }
     }
 
     @Test
