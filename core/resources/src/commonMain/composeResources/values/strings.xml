@@ -550,7 +550,9 @@
     </plurals>
     <!-- 1: toast_imported, 2: toast_import_already. -->
     <string name="toast_import_summary">%1$s · %2$s</string>
-    <string name="toast_import_not_export">That file isn't a Stash export</string>
+    <string name="toast_import_no_links">No links in that file. Choose a Stash, Pocket, Instapaper or browser bookmarks file.</string>
+    <string name="toast_import_zip">That's a zip file. Unzip it first, then choose the file inside.</string>
+    <string name="toast_import_too_large">That file is too large to import</string>
     <string name="toast_import_newer">This file is from a newer version of Stash. Update the app to import it.</string>
     <string name="toast_import_failed">Couldn't import the file</string>
     <string name="toast_app_icon_changed">App icon changed to %1$s</string>

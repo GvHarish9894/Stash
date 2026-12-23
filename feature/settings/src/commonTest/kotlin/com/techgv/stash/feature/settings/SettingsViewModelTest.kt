@@ -50,8 +50,10 @@ import com.techgv.stash.core.resources.toast_exported
 import com.techgv.stash.core.resources.toast_import_already
 import com.techgv.stash.core.resources.toast_import_failed
 import com.techgv.stash.core.resources.toast_import_newer
-import com.techgv.stash.core.resources.toast_import_not_export
+import com.techgv.stash.core.resources.toast_import_no_links
 import com.techgv.stash.core.resources.toast_import_summary
+import com.techgv.stash.core.resources.toast_import_too_large
+import com.techgv.stash.core.resources.toast_import_zip
 import com.techgv.stash.core.resources.toast_imported
 import com.techgv.stash.core.resources.toast_moved_to_archive
 import com.techgv.stash.core.resources.toast_no_reminder_empty
@@ -701,7 +703,9 @@ class SettingsViewModelTest {
     @Test
     fun aFileThatCannotBeImportedSaysWhy() = runTest(dispatcher) {
         val messages = mapOf(
-            ImportCheck.NotAnExport to Res.string.toast_import_not_export,
+            ImportCheck.NotAnExport to Res.string.toast_import_no_links,
+            ImportCheck.Zip to Res.string.toast_import_zip,
+            ImportCheck.TooLarge to Res.string.toast_import_too_large,
             ImportCheck.NewerVersion to Res.string.toast_import_newer,
             ImportCheck.Unreadable to Res.string.toast_import_failed,
         )

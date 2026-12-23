@@ -46,8 +46,10 @@ import com.techgv.stash.core.resources.toast_exported
 import com.techgv.stash.core.resources.toast_import_already
 import com.techgv.stash.core.resources.toast_import_failed
 import com.techgv.stash.core.resources.toast_import_newer
-import com.techgv.stash.core.resources.toast_import_not_export
+import com.techgv.stash.core.resources.toast_import_no_links
 import com.techgv.stash.core.resources.toast_import_summary
+import com.techgv.stash.core.resources.toast_import_too_large
+import com.techgv.stash.core.resources.toast_import_zip
 import com.techgv.stash.core.resources.toast_imported
 import com.techgv.stash.core.resources.toast_moved_to_archive
 import com.techgv.stash.core.resources.toast_no_reminder_empty
@@ -329,7 +331,9 @@ class SettingsViewModel(
                 val exportedOn = check.content.exportedAt?.let { StreakEngine.dayOf(it, zones.zone()) }
                 ui.update { it.copy(importConfirm = ImportConfirm(check.content.source, check.content.linkCount, exportedOn)) }
             }
-            ImportCheck.NotAnExport -> toast(text(Res.string.toast_import_not_export), FILE_TOAST_DURATION)
+            ImportCheck.NotAnExport -> toast(text(Res.string.toast_import_no_links), FILE_TOAST_DURATION)
+            ImportCheck.Zip -> toast(text(Res.string.toast_import_zip), FILE_TOAST_DURATION)
+            ImportCheck.TooLarge -> toast(text(Res.string.toast_import_too_large), FILE_TOAST_DURATION)
             ImportCheck.NewerVersion -> toast(text(Res.string.toast_import_newer), FILE_TOAST_DURATION)
             ImportCheck.Unreadable -> toast(text(Res.string.toast_import_failed), FILE_TOAST_DURATION)
         }

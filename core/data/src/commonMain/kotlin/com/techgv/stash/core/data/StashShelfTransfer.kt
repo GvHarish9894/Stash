@@ -14,6 +14,7 @@ import com.techgv.stash.core.domain.RecentSearches
 import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.StreakEngine
 import com.techgv.stash.core.domain.ZoneProvider
+import com.techgv.stash.core.domain.importing.OtherAppExportParser
 import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.StreakDay
 import com.techgv.stash.core.preferences.SettingsStore
@@ -74,11 +75,41 @@ internal class StashShelfTransfer(
         }
     }
 
-    /** Stops reading a file as soon as its first members show that it cannot be imported. */
+    /** Stops reading a file as soon as what was read shows that it cannot be imported. */
     private class Refused(val check: ImportCheck) : Exception()
 
-    /** Decodes every value once, items included, so [import] starts only on a file that is whole. */
     override suspend fun check(file: PickedFile): ImportCheck = withContext(Dispatchers.Default) {
+        try {
+            val check = checkStashExport(file)
+            if (check == ImportCheck.NotAnExport) OtherAppExportParser.parse(readText(file)) else check
+        } catch (e: CancellationException) {
+            // One thrown by the file's provider (a timeout) is a failed read, like in [isolated].
+            currentCoroutineContext().ensureActive()
+            ImportCheck.Unreadable
+        } catch (e: Refused) {
+            e.check
+        } catch (e: Exception) {
+            // Whatever the file's provider throws.
+            ImportCheck.Unreadable
+        }
+    }
+
+    /** The text of a file that is not a Stash export. Reads no further than needed to see that it is a zip or too large. */
+    private suspend fun readText(file: PickedFile): String {
+        var bytes = ByteArray(64 * 1024)
+        var size = 0
+        file.read { piece ->
+            if (piece.size > MAX_OTHER_FILE_BYTES - size) throw Refused(ImportCheck.TooLarge)
+            if (size + piece.size > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, size + piece.size))
+            piece.copyInto(bytes, size)
+            size += piece.size
+            if (OtherAppExportParser.isZip(bytes)) throw Refused(ImportCheck.Zip)
+        }
+        return bytes.decodeToString(0, size)
+    }
+
+    /** Decodes every value once, items included, so [import] starts only on a file that is whole. */
+    private suspend fun checkStashExport(file: PickedFile): ImportCheck {
         var format: String? = null
         var version: Int? = null
         var exportedAt: Instant? = null
@@ -101,22 +132,15 @@ internal class StashShelfTransfer(
                 if (foreign) throw Refused(ImportCheck.NotAnExport)
                 if (format != null && (version ?: 0) > StashExportFormat.VERSION) throw Refused(ImportCheck.NewerVersion)
             }
-        } catch (e: CancellationException) {
-            // One thrown by the file's provider (a timeout) is a failed read, like in [isolated].
-            currentCoroutineContext().ensureActive()
-            return@withContext ImportCheck.Unreadable
         } catch (e: Refused) {
-            return@withContext e.check
+            return e.check
         } catch (e: IllegalArgumentException) {
             // SerializationException included: the text is not what an export holds.
-            return@withContext if (format == null) ImportCheck.NotAnExport else ImportCheck.Unreadable
-        } catch (e: Exception) {
-            // Whatever the file's provider throws.
-            return@withContext ImportCheck.Unreadable
+            return if (format == null) ImportCheck.NotAnExport else ImportCheck.Unreadable
         }
-        if (format == null) return@withContext ImportCheck.NotAnExport
-        if (version == null || exportedAt == null) return@withContext ImportCheck.Unreadable
-        ImportCheck.Ready(
+        if (format == null) return ImportCheck.NotAnExport
+        if (version == null || exportedAt == null) return ImportCheck.Unreadable
+        return ImportCheck.Ready(
             ImportContent(
                 source = ImportSource.Stash,
                 linkCount = links,
@@ -176,5 +200,8 @@ internal class StashShelfTransfer(
          * day since `unreadZeroSince`.
          */
         val OLDEST = Instant.fromEpochMilliseconds(0)
+
+        /** A bookmark file with an icon in every line has 20 MB for 50,000 links. The text is in memory while it is parsed. */
+        const val MAX_OTHER_FILE_BYTES = 32 * 1024 * 1024
     }
 }

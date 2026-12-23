@@ -48,6 +48,12 @@ sealed interface ImportCheck {
     /** Not a file Stash can import, or one without a link in it. */
     data object NotAnExport : ImportCheck
 
+    /** A zip, as Pocket and Omnivore deliver their exports: the user has to unzip it and pick a file inside. */
+    data object Zip : ImportCheck
+
+    /** Not a Stash export, and larger than another app's list of links gets. */
+    data object TooLarge : ImportCheck
+
     /** Written by a newer version of Stash, in a format this one does not know. */
     data object NewerVersion : ImportCheck
 
