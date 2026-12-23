@@ -58,17 +58,21 @@ actual val platformModule: Module = module {
     single<NotificationPermission> { IosNotificationPermission() }
     single<BackgroundJobs> {
         val koin = getKoin()
-        IosBackgroundJobs { id ->
+        fun runInApp(name: String, job: suspend StashSync.() -> Unit) {
             // Resolved per call, not injected: StashSync itself needs BackgroundJobs.
             koin.get<CoroutineScope>(APPLICATION_SCOPE).launch {
-                // An uncaught exception would end the process (Kotlin/Native); the catch-up retries the item.
+                // An uncaught exception would end the process (Kotlin/Native); the catch-up does the work again.
                 try {
-                    koin.get<StashSync>().fetchMetadata(id)
+                    koin.get<StashSync>().job()
                 } catch (e: Exception) {
-                    debugLog("metadata fetch failed: ${e::class.simpleName}")
+                    debugLog("$name failed: ${e::class.simpleName}")
                 }
             }
         }
+        IosBackgroundJobs(
+            fetchMetadata = { id -> runInApp("metadata fetch") { fetchMetadata(id) } },
+            downloadArticles = { runInApp("article download") { downloadArticles() } },
+        )
     }
     single<Connectivity> { IosConnectivity() }
     single<BrowserLauncher> { IosBrowserLauncher() }

@@ -31,9 +31,10 @@ sealed interface BackgroundJob {
  * Scheduling a job that is already scheduled KEEPS the existing one (WorkManager `ExistingWorkPolicy.KEEP`): a running
  * fetch is not cancelled and its backoff is not reset. [schedule] never throws.
  *
- * iOS has no per-item background jobs: it runs [BackgroundJob.FetchMetadata] at once in the app process, without retry;
- * later attempts come from `StashSync.onForeground()` and the app refresh task, and the data layer enforces the attempt
- * limit. [BackgroundJob.DownloadArticles] only asks for the app refresh task there: its catch-up downloads.
+ * iOS has no such jobs: it runs [BackgroundJob.FetchMetadata] and [BackgroundJob.DownloadArticles] at once in the app
+ * process, without retry; later attempts come from `StashSync.onForeground()` and the app refresh task
+ * ([BackgroundJob.DailyMaintenance]). The data layer enforces the attempt limit, and lets one download run at a time, so
+ * a burst of saves still downloads each article once.
  *
  * Correctness never depends on a job running: the app also does each job's work on foreground, and every job is
  * idempotent.
