@@ -27,6 +27,7 @@ sealed interface SettingsIntent {
     data class SetMarkReadOnOpen(val on: Boolean) : SettingsIntent
     data class SetReaderModeDefault(val on: Boolean) : SettingsIntent
     data class SetOpenLinksIn(val target: OpenLinksIn) : SettingsIntent
+    data class SetSaveArticlesOffline(val on: Boolean) : SettingsIntent
 
     // Streak and reminders. Turning a reminder on asks for the notification permission first.
     data class SetDailyReminder(val on: Boolean) : SettingsIntent
