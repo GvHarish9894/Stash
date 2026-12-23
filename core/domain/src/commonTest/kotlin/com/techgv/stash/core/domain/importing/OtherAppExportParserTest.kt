@@ -1,23 +1,30 @@
 package com.techgv.stash.core.domain.importing
 
-import com.techgv.stash.core.domain.importing.ExportSource.Bookmarks
-import com.techgv.stash.core.domain.importing.ExportSource.Instapaper
-import com.techgv.stash.core.domain.importing.ExportSource.Omnivore
-import com.techgv.stash.core.domain.importing.ExportSource.Pocket
-import com.techgv.stash.core.domain.importing.ExportSource.Text
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportLink
+import com.techgv.stash.core.domain.ImportSource
+import com.techgv.stash.core.domain.ImportSource.Bookmarks
+import com.techgv.stash.core.domain.ImportSource.Instapaper
+import com.techgv.stash.core.domain.ImportSource.Omnivore
+import com.techgv.stash.core.domain.ImportSource.Pocket
+import com.techgv.stash.core.domain.ImportSource.Text
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 private fun link(url: String, title: String? = null, added: Long? = null, archived: Boolean = false) =
-    OtherAppLink(url, title, added?.let { Instant.fromEpochSeconds(it) }, archived)
+    ImportLink.Partial(url, title, added?.let { Instant.fromEpochSeconds(it) }, archived)
 
 private class ExportCase(
     val name: String,
     val file: String,
-    val source: ExportSource,
-    val links: List<OtherAppLink>,
+    val source: ImportSource,
+    val links: List<ImportLink>,
     val skipped: Int = 0,
     val labels: Int = 0,
 )
@@ -91,7 +98,13 @@ private val SYNTHETIC_POCKET_CSV = listOf(
         listOf(link("https://example.com/1", added = 1)),
         skipped = 1,
     ),
-    ExportCase("Header only", "title,url,time_added,tags,status\n", Pocket, emptyList()),
+    ExportCase(
+        "A link listed again is one link: first place and date, a title from either, archived when either is",
+        "title,url,time_added,tags,status\n,https://example.com/1?utm_source=x,1,,unread\nB,https://example.com/2,2,,archive\n" +
+            "One,https://EXAMPLE.com/1/,3,,archive\nOther,https://example.com/2,4,,unread",
+        Pocket,
+        listOf(link("https://example.com/1?utm_source=x", "One", 1, archived = true), link("https://example.com/2", "B", 2, archived = true)),
+    ),
 )
 
 private val SYNTHETIC_POCKET_HTML = listOf(
@@ -248,8 +261,19 @@ private val SYNTHETIC_TEXT = listOf(
         listOf(link("https://b.example.com/two"), link("https://a.example.com/one"), link("https://c.example.com/3")),
     ),
     ExportCase(
-        "HTML that is no known export: entities in links are decoded",
-        "<html><body><a href=\"https://example.com/?a=1&amp;b=2\">x</a> &#8212; https://example.com/2</body></html>",
+        "A web page gives the links people can follow, not the addresses in its markup and scripts",
+        "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n" +
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><link rel=\"stylesheet\" href=\"https://cdn.example.com/a.css\">" +
+            "<script src=\"https://cdn.example.com/a.js\"></script><style>a[href^=\"https://style.example.com\"]{}</style></head><body>" +
+            "<SCRIPT>for (i=0; i<n; i++) { x = \"<a href='https://script.example.com'>\"; }</script><h3>Links</h3><a href=\"/about\">About</a>" +
+            "<a href=\"https://example.com/?a=1&amp;b=2\"><img src=\"https://img.example.com/1.png\"></a>" +
+            "<a class=t href=\"https://example.com/?a=1&amp;b=2\"><h3>The <b>headline</b></h3></a> https://text.example.com</body></html>",
+        Text,
+        listOf(link("https://example.com/?a=1&b=2", "The headline")),
+    ),
+    ExportCase(
+        "HTML without a link to follow: every URL in it, entities decoded",
+        "<html><body><a href=\"#top\">Top</a> https://example.com/?a=1&amp;b=2 &#8212; https://example.com/2</body></html>",
         Text,
         listOf(link("https://example.com/?a=1&b=2"), link("https://example.com/2")),
     ),
@@ -266,8 +290,22 @@ private val SYNTHETIC_TEXT = listOf(
         listOf(link("https://example.com/1")),
     ),
     ExportCase(
-        "A CSV of another app is not taken for Pocket or Instapaper",
-        "title,folder,url\nOne,Unsorted,https://example.com/1\n",
+        "The CSV of another app: its url and title columns, whatever follows them",
+        "id,Title,note,URL,folder,created,tags\n1,\"One, two\",\"See https://no.example.com\",https://example.com/1,Unsorted,2024-01-01,a\n" +
+            "2,,,https://example.com/2,Unsorted,2024-01-02,b\n3,No link,,,,,\n",
+        Text,
+        listOf(link("https://example.com/1", "One, two"), link("https://example.com/2")),
+        skipped = 1,
+    ),
+    ExportCase(
+        "A url column without a usable link: the links elsewhere in the text",
+        "url,note\nexample.com/1,see https://example.com/1\n",
+        Text,
+        listOf(link("https://example.com/1")),
+    ),
+    ExportCase(
+        "An opening quote that never closes, before what would be a header",
+        "\"notes\nurl,title\nhttps://example.com/1 and more",
         Text,
         listOf(link("https://example.com/1")),
     ),
@@ -281,68 +319,72 @@ private val SYNTHETIC_TEXT = listOf(
 )
 
 class OtherAppExportParserTest {
-    private fun parse(file: String) = OtherAppExportParser.parse(file.encodeToByteArray())
-
-    private fun check(cases: List<ExportCase>) {
+    private suspend fun check(cases: List<ExportCase>) {
         for (case in cases) {
-            val result = assertIs<OtherAppExport.Links>(parse(case.file), case.name)
-            assertEquals(case.links, result.links, case.name)
-            assertEquals(OtherAppExport.Links(case.source, case.links, case.skipped, case.labels), result, case.name)
+            val content = assertIs<ImportCheck.Ready>(OtherAppExportParser.parse(case.file), case.name).content
+            assertEquals(case.links, content.links.toList(), case.name)
+            assertEquals(
+                listOf(case.source, case.links.size, case.skipped, case.labels),
+                listOf(content.source, content.linkCount, content.skipped, content.droppedLabels),
+                case.name,
+            )
         }
     }
 
     @Test
-    fun pocketCsv() = check(SYNTHETIC_POCKET_CSV)
+    fun pocketCsv() = runTest { check(SYNTHETIC_POCKET_CSV) }
 
     @Test
-    fun pocketHtml() = check(SYNTHETIC_POCKET_HTML)
+    fun pocketHtml() = runTest { check(SYNTHETIC_POCKET_HTML) }
 
     @Test
-    fun instapaperCsv() = check(SYNTHETIC_INSTAPAPER)
+    fun instapaperCsv() = runTest { check(SYNTHETIC_INSTAPAPER) }
 
     @Test
-    fun netscapeBookmarks() = check(SYNTHETIC_BOOKMARKS)
+    fun netscapeBookmarks() = runTest { check(SYNTHETIC_BOOKMARKS) }
 
     @Test
-    fun omnivoreMetadata() = check(SYNTHETIC_OMNIVORE)
+    fun omnivoreMetadata() = runTest { check(SYNTHETIC_OMNIVORE) }
 
     @Test
-    fun otherText() = check(SYNTHETIC_TEXT)
+    fun otherText() = runTest { check(SYNTHETIC_TEXT) }
 
     @Test
-    fun aZipIsReportedAsOne() {
-        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + "part_000000.csv https://example.com".encodeToByteArray()
-        assertEquals(OtherAppExport.Zip, OtherAppExportParser.parse(zip))
+    fun aZipIsKnownByItsFirstBytes() {
+        val signature = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+        assertTrue(OtherAppExportParser.isZip(signature + "part_000000.csv".encodeToByteArray()))
+        assertFalse(OtherAppExportParser.isZip(signature.copyOf(3)))
+        assertFalse(OtherAppExportParser.isZip("PKs,url".encodeToByteArray()))
     }
 
     @Test
-    fun filesWithNothingToImportAreUnrecognized() {
+    fun filesWithNothingToImportAreNoExports() {
         val files = mapOf(
             "empty" to "",
             "byte order mark only" to "\uFEFF",
             "blank" to " \r\n\t ",
             "no link" to "Just some notes, nothing more",
-            "two letters of a zip signature" to "PK",
-            "Stash's own export" to """{"format":"stash-export","version":1,"items":[{"url":"https://example.com/1"}]}""",
-            "Stash's own export, formatted and with the format last" to
-                "\uFEFF{\n  \"items\": [ { \"url\": \"https://example.com/1\" } ],\n  \"format\" : \"stash-export\"\n}",
+            "a Pocket file with only its header" to "title,url,time_added,tags,status\n",
+            "bookmarks that are all scripts" to
+                "<!DOCTYPE NETSCAPE-Bookmark-file-1><DT><A HREF=\"javascript:open('https://example.com')\">Bookmarklet</A>",
             "binary with a link in its metadata" to "\u0089PNG\u0000\u0000 http://ns.adobe.com/xap/1.0/",
         )
-        for ((name, file) in files) assertEquals(OtherAppExport.Unrecognized, parse(file), name)
-        assertEquals(OtherAppExport.Unrecognized, OtherAppExportParser.parse(ByteArray(10_000) { (it * 31 % 251).toByte() }), "noise")
+        for ((name, file) in files) assertEquals(ImportCheck.NotAnExport, OtherAppExportParser.parse(file), name)
     }
 
     @Test
-    fun invalidUtf8IsReplaced() {
-        val file = "url,time_added,title\nhttps://example.com/1,1600322788,caf".encodeToByteArray() + byteArrayOf(0xE9.toByte(), 0x0A)
-        val links = assertIs<OtherAppExport.Links>(OtherAppExportParser.parse(file)).links
-        assertEquals(listOf(link("https://example.com/1", "caf\uFFFD", 1600322788)), links)
+    fun aFileThatSaysItIsAStashExportIsADamagedOne() {
+        // A whole one never gets here.
+        val files = listOf(
+            """{"format":"stash-export","version":1,"items":[{"url":"https://example.com/1"}""",
+            "\uFEFF{\n  \"items\": [ { \"url\": \"https://example.com/1\" } ],\n  \"format\" : \"stash-export\"\n",
+        )
+        for (file in files) assertEquals(ImportCheck.Unreadable, OtherAppExportParser.parse(file), file)
     }
 
     @Test
-    fun aLongTitleIsCapped() {
-        val links = assertIs<OtherAppExport.Links>(parse("url,time_added,title\nhttps://example.com/1,1,${"x".repeat(600)}")).links
-        assertEquals(500, links.single().title!!.length)
+    fun aLongTitleIsCapped() = runTest {
+        check(listOf(ExportCase("long", "url,title\nhttps://example.com/1,${"x".repeat(600)}", Text, listOf(link("https://example.com/1", "x".repeat(500))))))
     }
 
     @Test

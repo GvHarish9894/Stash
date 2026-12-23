@@ -1,5 +1,11 @@
 package com.techgv.stash.core.domain.importing
 
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportContent
+import com.techgv.stash.core.domain.ImportLink
+import com.techgv.stash.core.domain.ImportSource
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -14,10 +20,9 @@ import kotlin.time.measureTimedValue
 class OtherAppExportScaleTest {
     private val bound = 60.seconds
 
-    private fun parse(name: String, file: String): OtherAppExport {
-        val bytes = file.encodeToByteArray()
-        val (result, took) = measureTimedValue { OtherAppExportParser.parse(bytes) }
-        println("${took.inWholeMilliseconds} ms  ${bytes.size / 1_000} kB  $name")
+    private fun parse(name: String, file: String): ImportCheck {
+        val (result, took) = measureTimedValue { OtherAppExportParser.parse(file) }
+        println("${took.inWholeMilliseconds} ms  ${file.length / 1_000} kB  $name")
         assertTrue(took < bound, "$name took $took")
         return result
     }
@@ -27,42 +32,43 @@ class OtherAppExportScaleTest {
         repeat(50_000) { append(row(it)).append('\n') }
     }
 
-    private fun assertAllRead(result: OtherAppExport, source: ExportSource) {
-        val links = assertIs<OtherAppExport.Links>(result)
-        assertEquals(source, links.source)
-        assertEquals(50_000, links.links.size)
-        assertEquals(0, links.skipped)
-        assertEquals("https://example.com/articles/49999?a=1&b=2", links.links.last().url)
-        assertEquals("Title, number 49999", links.links.last().title)
+    private suspend fun assertAllRead(result: ImportCheck, source: ImportSource): ImportContent {
+        val content = assertIs<ImportCheck.Ready>(result).content
+        assertEquals(source, content.source)
+        assertEquals(50_000, content.linkCount)
+        assertEquals(0, content.skipped)
+        val last = assertIs<ImportLink.Partial>(content.links.toList().last())
+        assertEquals("https://example.com/articles/49999?a=1&b=2", last.url)
+        assertEquals("Title, number 49999", last.title)
+        return content
     }
 
     @Test
-    fun fiftyThousandPocketRows() {
+    fun fiftyThousandPocketRows() = runTest {
         val file = rows("title,url,time_added,tags,status") {
             "\"Title, number $it\",https://example.com/articles/$it?a=1&b=2,${1_600_000_000 + it},tag${it % 100}|x,${if (it % 2 == 0) "unread" else "archive"}"
         }
-        val result = parse("Pocket CSV", file)
-        assertAllRead(result, ExportSource.Pocket)
-        assertEquals(101, (result as OtherAppExport.Links).droppedLabels)
-        assertEquals(25_000, result.links.count { it.archived })
+        val content = assertAllRead(parse("Pocket CSV", file), ImportSource.Pocket)
+        assertEquals(101, content.droppedLabels)
+        assertEquals(25_000, content.links.toList().count { (it as ImportLink.Partial).archived })
     }
 
     @Test
-    fun fiftyThousandInstapaperRows() {
+    fun fiftyThousandInstapaperRows() = runTest {
         val file = rows("URL,Title,Selection,Folder,Timestamp,Tags") {
             "https://example.com/articles/$it?a=1&b=2,\"Title, number $it\",,Unread,${1_600_000_000 + it},\"[\"\"tag${it % 100}\"\"]\""
         }
-        assertAllRead(parse("Instapaper CSV", file), ExportSource.Instapaper)
+        assertAllRead(parse("Instapaper CSV", file), ImportSource.Instapaper)
     }
 
     @Test
-    fun twentyMegabytesOfBookmarksWithIcons() {
+    fun twentyMegabytesOfBookmarksWithIcons() = runTest {
         val icon = "iVBORw0KGgo".repeat(28)
         val file = rows("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>") {
             "<DT><A HREF=\"https://example.com/articles/$it?a=1&amp;b=2\" ADD_DATE=\"1600000000\" ICON=\"data:image/png;base64,$icon\">Title, number $it</A>"
         }
         assertTrue(file.length > 20_000_000)
-        assertAllRead(parse("Bookmarks", file), ExportSource.Bookmarks)
+        assertAllRead(parse("Bookmarks", file), ImportSource.Bookmarks)
     }
 
     @Test
@@ -74,12 +80,15 @@ class OtherAppExportScaleTest {
             "one line without a break" to "x".repeat(n),
             "commas only" to pocket + ",".repeat(n),
             "a first line of commas" to ",".repeat(n),
+            "a first quote that never closes" to "\"" + "url,title\n".repeat(n / 10),
             "quotes only" to pocket + "\"".repeat(n),
             "cells that open a quote" to pocket + "\"a,".repeat(n / 3),
             "a title of spaces" to pocket + " ".repeat(n) + "x,https://example.com,1",
             "tags that never end" to bookmarks + "<a ".repeat(n / 3),
             "comments that never end" to bookmarks + "<!--".repeat(n / 4),
             "attribute quotes that never end" to bookmarks + "<a href=\"x\" y=\"".repeat(n / 15),
+            "scripts that never end" to "<html><a href=x>" + "<script>".repeat(n / 8),
+            "empty scripts" to "<html>" + "<script></script>".repeat(n / 17),
             "bare <" to bookmarks + "<a href=x>" + "<".repeat(n),
             "bare &" to bookmarks + "<a href=x>" + "&".repeat(n),
             "unfinished entities" to bookmarks + "<a href=x>" + "&#x1F60".repeat(n / 7),

@@ -1,9 +1,10 @@
 package com.techgv.stash.core.domain.importing
 
-/** One link or heading of an HTML file, with entities decoded in [attributes] and [text]. */
+/** One element of an HTML file, such as a link or a heading, with entities decoded in [attributes] and [text]. */
 internal class HtmlElement(val name: String, val attributes: Map<String, String>, val text: String)
 
-private val readElements = setOf("a", "h1", "h3")
+/** Their content is code, where a `<` starts no tag. */
+private val codeElements = setOf("script", "style")
 
 /** Other attributes are passed over without a copy: browsers embed whole images in `ICON`. */
 private val readAttributes = setOf("href", "add_date", "time_added", "tags")
@@ -11,11 +12,11 @@ private val readAttributes = setOf("href", "add_date", "time_added", "tags")
 private class Tag(val name: String, val attributes: Map<String, String>, val end: Int)
 
 /**
- * The links and the `h1` and `h3` headings of [html], in order. One pass over the text with no tree (decision D23): a
- * comment, tag or quoted value that never ends takes the rest of the file, so nothing is read twice. An element also ends
- * where the next one starts, because a missing end tag must not join two links.
+ * The elements of [html] named in [names], in order. One pass over the text with no tree (decision D23): a comment, tag,
+ * script or quoted value that never ends takes the rest of the file, so nothing is read twice. An element also ends where
+ * the next one of [names] starts, because a missing end tag must not join two links.
  */
-internal fun htmlElements(html: String): Sequence<HtmlElement> = sequence {
+internal fun htmlElements(html: String, names: Set<String>): Sequence<HtmlElement> = sequence {
     var open: Tag? = null
     val text = StringBuilder()
     var i = 0
@@ -29,12 +30,13 @@ internal fun htmlElements(html: String): Sequence<HtmlElement> = sequence {
             next == '/' || next.isAsciiLetter() -> {
                 val closing = next == '/'
                 val tag = readTag(html, if (closing) lt + 2 else lt + 1) ?: break
-                if (tag.name in readElements) {
+                if (tag.name in names) {
                     open?.let { yield(HtmlElement(it.name, it.attributes, unescapeHtml(text.toString()))) }
                     open = tag.takeUnless { closing }
                     text.setLength(0)
                 }
-                i = tag.end
+                val code = !closing && tag.name in codeElements
+                i = if (code) html.indexOf("</${tag.name}", tag.end, ignoreCase = true).orEnd(html) else tag.end
             }
             else -> {
                 if (open != null && lt < html.length) text.append('<')
