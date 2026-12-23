@@ -76,6 +76,7 @@ import com.techgv.stash.core.platform.AppLocale
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.ClipboardLink
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.LanguageSwitching
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.ShareSheet
@@ -157,6 +158,7 @@ internal fun StashNavHost() {
     val iconSwitcher = koinInject<AppIconSwitcher>()
     val notificationPermission = koinInject<NotificationPermission>()
     val widgetPinner = koinInject<WidgetPinner>()
+    val filePicker = koinInject<FilePicker>()
     val appInfo = koinInject<AppInfo>()
     val settings = koinInject<SettingsRepository>()
     val items = koinInject<ItemRepository>()
@@ -427,6 +429,8 @@ internal fun StashNavHost() {
                                 setAppIcon = iconSwitcher::set,
                                 onSetLanguage = appLocale::set,
                                 onOpenLanguageSettings = { appLocale.set(null) },
+                                saveFile = filePicker::save,
+                                openFile = filePicker::open,
                                 // The reader pops back to Settings; Home is the nearest origin the reader knows.
                                 onOpenReader = { id, markedRead -> openReader(id, ReaderOrigin.Home, markedRead) },
                                 onCelebrate = ::celebrate,

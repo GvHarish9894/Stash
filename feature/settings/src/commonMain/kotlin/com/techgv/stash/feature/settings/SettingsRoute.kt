@@ -11,6 +11,7 @@ import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.domain.Celebration
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.ItemId
+import com.techgv.stash.core.model.PickedFile
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -26,6 +27,8 @@ val ReminderPreviewTimeout: Duration = 12.seconds
  * - [requestNotificationPermission]: `NotificationPermission.request`; [onOpenNotificationSettings]: `openSettings()`;
  *   [notificationsPermitted]: `NotificationPermission.isGranted`, read each time the screen comes to the front (null until
  *   read).
+ * - [saveFile]: `FilePicker.save`; [openFile]: `FilePicker.open`. The ViewModel calls them, so they must not hold on to
+ *   this composition.
  * - [recommendedTimeout]: `A11yPrefs.recommendedTimeout`, applied to the 12 s reminder preview.
  * - [onOpenExternally]: `BrowserLauncher` for the GitHub link, and for "Read now" when "Open links in" is Browser.
  */
@@ -47,6 +50,8 @@ fun SettingsRoute(
     setAppIcon: suspend (AppIcon) -> Boolean,
     onSetLanguage: (tag: String?) -> Unit,
     onOpenLanguageSettings: () -> Unit,
+    saveFile: suspend (name: String, mimeType: String, write: suspend (sink: suspend (ByteArray) -> Unit) -> Unit) -> Boolean,
+    openFile: suspend (mimeTypes: List<String>) -> PickedFile?,
     onOpenReader: (id: ItemId, markedRead: Boolean) -> Unit,
     onCelebrate: (Celebration) -> Unit,
     modifier: Modifier = Modifier,
@@ -69,6 +74,8 @@ fun SettingsRoute(
                 is SettingsEffect.SetAppIcon -> viewModel.onIntent(SettingsIntent.AppIconResult(effect.icon, applyIcon(effect.icon)))
                 is SettingsEffect.SetLanguage -> onSetLanguage(effect.tag)
                 SettingsEffect.OpenLanguageSettings -> onOpenLanguageSettings()
+                SettingsEffect.ExportShelf -> viewModel.onIntent(SettingsIntent.ExportTo(appVersion, saveFile))
+                SettingsEffect.PickImportFile -> viewModel.onIntent(SettingsIntent.ImportFrom(openFile))
                 is SettingsEffect.OpenReader -> onOpenReader(effect.id, effect.markedRead)
                 is SettingsEffect.Celebrate -> onCelebrate(effect.celebration)
             }

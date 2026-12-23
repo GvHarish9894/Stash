@@ -24,6 +24,12 @@ sealed interface SettingsEffect {
     data class SetLanguage(val tag: String?) : SettingsEffect
     data object OpenLanguageSettings : SettingsEffect
 
+    /** Answered with [SettingsIntent.ExportTo]. */
+    data object ExportShelf : SettingsEffect
+
+    /** Answered with [SettingsIntent.ImportFrom]. */
+    data object PickImportFile : SettingsEffect
+
     /** "Read now" on the reminder preview, after `OpenItem` was dispatched. */
     data class OpenReader(val id: ItemId, val markedRead: Boolean) : SettingsEffect
 

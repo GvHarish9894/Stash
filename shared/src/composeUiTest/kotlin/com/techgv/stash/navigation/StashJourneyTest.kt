@@ -17,15 +17,19 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -39,18 +43,23 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.SwipeAction
 import com.techgv.stash.core.platform.A11yPrefs
 import com.techgv.stash.core.platform.BrowserLauncher
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.testing.FakeA11yPrefs
 import com.techgv.stash.core.testing.FakeBrowserLauncher
+import com.techgv.stash.core.testing.FakeFilePicker
 import com.techgv.stash.core.testing.FakeNotificationPermission
+import com.techgv.stash.core.testing.FakePickedFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import org.koin.dsl.module
@@ -299,6 +308,52 @@ class StashJourneyTest {
 
             assertEquals(Color(0xFF1E1812), background())
             assertTrue(card(id).fetchSemanticsNode().boundsInRoot.height < comfortable, "compact cards are shorter")
+        }
+    }
+
+    /** Scrolls the open Settings screen to [text]'s row. */
+    private fun Journey.settingsRow(text: String): SemanticsNodeInteraction {
+        waitFor(hasScrollToNodeAction())
+        test.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text))
+        return test.onNodeWithText(text)
+    }
+
+    @Test
+    fun aShelfExportedOnOnePhoneIsImportedOnAnother() {
+        var file: Map.Entry<String, ByteArray>? = null
+        journeyTest(seed = {
+            saveFetched("https://example.org/Kept")
+            bus.dispatch(Command.Archive(saveFetched("https://example.org/Put-away")))
+            settings { it.copy(cardLayout = CardLayout.Compact) }
+        }) {
+            test.onNodeWithContentDescription("Settings").performClick()
+            settingsRow("Export your shelf").performClick()
+            waitForText("Exported 2 links")
+            file = (koin.get<FilePicker>() as FakeFilePicker).saved.entries.single()
+        }
+        val (name, bytes) = checkNotNull(file)
+
+        journeyTest {
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile(bytes, name) }
+            test.onNodeWithContentDescription("Settings").performClick()
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 2 links exported on", substring = true)
+            assertEquals(0, koin.get<ItemRepository>().observeChipCounts().first().all, "nothing is written before the answer")
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 2 links")
+            assertEquals(CardLayout.Compact, koin.get<SettingsRepository>().preferences.first().cardLayout)
+
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 2 links exported on", substring = true)
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 0 links · 2 were already on your shelf")
+
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile("url,title".encodeToByteArray(), "pocket.csv") }
+            settingsRow("Import from a file").performClick()
+            waitForText("That file isn't a Stash export")
+
+            pressBack()
+            waitForText("Kept", substring = true)
         }
     }
 

@@ -5,6 +5,10 @@ import com.techgv.stash.core.designsystem.presentation.label
 import com.techgv.stash.core.designsystem.presentation.plural
 import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportContent
+import com.techgv.stash.core.domain.ImportResult
+import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.ReminderText
 import com.techgv.stash.core.domain.ReminderTextRenderer
@@ -18,6 +22,7 @@ import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.OpenLinksIn
+import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.ReminderLevel
 import com.techgv.stash.core.model.ReminderTime
 import com.techgv.stash.core.model.SavedItem
@@ -40,6 +45,14 @@ import com.techgv.stash.core.resources.toast_archive_later
 import com.techgv.stash.core.resources.toast_auto_archive_after
 import com.techgv.stash.core.resources.toast_auto_archive_off
 import com.techgv.stash.core.resources.toast_cleared
+import com.techgv.stash.core.resources.toast_export_failed
+import com.techgv.stash.core.resources.toast_exported
+import com.techgv.stash.core.resources.toast_import_already
+import com.techgv.stash.core.resources.toast_import_failed
+import com.techgv.stash.core.resources.toast_import_newer
+import com.techgv.stash.core.resources.toast_import_not_export
+import com.techgv.stash.core.resources.toast_import_summary
+import com.techgv.stash.core.resources.toast_imported
 import com.techgv.stash.core.resources.toast_moved_to_archive
 import com.techgv.stash.core.resources.toast_no_reminder_empty
 import com.techgv.stash.core.resources.toast_no_reminder_read
@@ -49,12 +62,18 @@ import com.techgv.stash.core.resources.toast_saver_off
 import com.techgv.stash.core.resources.toast_tip_back
 import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.FakeCommandBus
+import com.techgv.stash.core.testing.FakeFilePicker
 import com.techgv.stash.core.testing.FakeItemRepository
+import com.techgv.stash.core.testing.FakePickedFile
 import com.techgv.stash.core.testing.FakeSettingsRepository
+import com.techgv.stash.core.testing.FakeShelfTransfer
 import com.techgv.stash.core.testing.TestClock
 import com.techgv.stash.core.testing.savedItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -89,6 +108,8 @@ private val renderer = ReminderTextRenderer { n ->
     ReminderText("${n.level} ${n.copy.streak}", "${n.copy.itemTitle} ${n.copy.minutes} ${n.copy.unreadCount}")
 }
 
+private typealias SaveFile = suspend (String, String, suspend (suspend (ByteArray) -> Unit) -> Unit) -> Boolean
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -103,7 +124,9 @@ class SettingsViewModelTest {
         val clock = TestClock(now)
         val repo = FakeItemRepository(items, clock)
         val bus = FakeCommandBus(repo, FakeSettingsRepository(prefs))
-        val vm = SettingsViewModel(bus.settings, repo, bus.streak, bus, renderer, clock, repo.zones)
+        val transfer = FakeShelfTransfer()
+        val picker = FakeFilePicker()
+        val vm = SettingsViewModel(bus.settings, repo, bus.streak, bus, transfer, renderer, clock, repo.zones)
         val effects = mutableListOf<SettingsEffect>()
         val prefs get() = bus.settings.preferences.value
         val state get() = vm.state.value
@@ -555,6 +578,169 @@ class SettingsViewModelTest {
         send(env, SettingsIntent.ReadPreviewItem)
         assertTrue(env.effects.isEmpty())
         assertEquals(text(Res.string.settings_save_failed), env.state.toast)
+    }
+
+    // ---- export and import -----------------------------------------------------------------------------------
+
+    /** Taps "Export your shelf" and answers the effect as the Route does. */
+    private fun TestScope.export(env: Env, saveFile: SaveFile = env.picker::save) {
+        send(env, SettingsIntent.ExportShelf)
+        assertEquals<SettingsEffect>(SettingsEffect.ExportShelf, env.effects.last())
+        send(env, SettingsIntent.ExportTo("1.1.0", saveFile))
+    }
+
+    private fun TestScope.pickImport(env: Env, openFile: suspend (List<String>) -> PickedFile? = env.picker::open) {
+        send(env, SettingsIntent.ImportFile)
+        assertEquals<SettingsEffect>(SettingsEffect.PickImportFile, env.effects.last())
+        send(env, SettingsIntent.ImportFrom(openFile))
+    }
+
+    private fun Env.offersFile(links: Int, exportedAt: Instant? = FIXTURE_NOW - 2.days): ImportContent {
+        picker.picked = { FakePickedFile(ByteArray(0)) }
+        return ImportContent(ImportSource.Stash, links, emptyFlow(), exportedAt).also { transfer.checked = ImportCheck.Ready(it) }
+    }
+
+    @Test
+    fun exportingSavesAFileNamedAfterTodayAndSaysHowManyLinks() = runTest(dispatcher) {
+        val env = env()
+        env.transfer.exported = "the shelf"
+        env.transfer.exportedLinks = 1_240
+        export(env)
+        assertEquals("the shelf", env.picker.saved.getValue("stash-2026-11-12.json").decodeToString())
+        assertEquals(listOf("1.1.0"), env.transfer.exportedBy)
+        assertEquals(plural(Res.plurals.toast_exported, 1_240, "1,240"), env.state.toast)
+        assertNull(env.state.fileWork)
+    }
+
+    @Test
+    fun whileAnExportRunsTheRowsSaySoAndIgnoreTaps() = runTest(dispatcher) {
+        val env = env()
+        val chosen = CompletableDeferred<Boolean>()
+        export(env) { _, _, _ -> chosen.await() }
+        assertEquals(ShelfFileWork.Exporting, env.state.fileWork)
+        send(env, SettingsIntent.ExportShelf)
+        send(env, SettingsIntent.ImportFile)
+        assertEquals(1, env.effects.size, "no second dialog")
+        chosen.complete(true)
+        runCurrent()
+        assertNull(env.state.fileWork)
+    }
+
+    @Test
+    fun cancellingADialogIsSilent() = runTest(dispatcher) {
+        val env = env()
+        env.picker.cancelsSave = true
+        env.picker.picked = { null }
+        export(env)
+        pickImport(env)
+        assertNull(env.state.toast)
+        assertNull(env.state.fileWork)
+        assertNull(env.state.importConfirm)
+    }
+
+    @Test
+    fun aFileThatCannotBeSavedSaysSoAndTheRowWorksAgain() = runTest(dispatcher) {
+        // The second is a storage provider's own timeout, not this screen being left.
+        for (failure in listOf(IllegalStateException("disk full"), CancellationException("the provider timed out"))) {
+            val env = env()
+            export(env) { _, _, _ -> throw failure }
+            assertEquals(text(Res.string.toast_export_failed), env.state.toast, "$failure")
+            assertNull(env.state.fileWork, "$failure")
+        }
+    }
+
+    @Test
+    fun aCheckedFileAsksBeforeAnythingIsImported() = runTest(dispatcher) {
+        val env = env()
+        val content = env.offersFile(links = 1_240)
+        pickImport(env)
+        assertEquals(listOf(listOf("application/json")), env.picker.requestedTypes)
+        assertEquals(ImportConfirm(ImportSource.Stash, 1_240, LocalDate(2026, 11, 10)), env.state.importConfirm)
+        assertNull(env.state.fileWork)
+        assertTrue(env.transfer.imported.isEmpty())
+
+        env.transfer.result = { ImportResult.Done(imported = 1_180, alreadyThere = 60) }
+        send(env, SettingsIntent.ConfirmImport)
+        assertEquals(listOf(content), env.transfer.imported)
+        assertNull(env.state.importConfirm)
+        assertEquals(
+            text(
+                Res.string.toast_import_summary,
+                plural(Res.plurals.toast_imported, 1_180, "1,180"), plural(Res.plurals.toast_import_already, 60, "60"),
+            ),
+            env.state.toast,
+        )
+        send(env, SettingsIntent.ConfirmImport)
+        assertEquals(1, env.transfer.imported.size, "a second tap imports nothing")
+    }
+
+    @Test
+    fun anImportWithNothingAlreadyThereSaysOnlyHowMany() = runTest(dispatcher) {
+        val env = env()
+        env.offersFile(links = 1)
+        pickImport(env)
+        send(env, SettingsIntent.ConfirmImport)
+        assertEquals(plural(Res.plurals.toast_imported, 1, "1"), env.state.toast)
+    }
+
+    @Test
+    fun theImportRowSaysItIsWorkingUntilTheImportEnds() = runTest(dispatcher) {
+        val env = env()
+        env.offersFile(links = 3)
+        val finished = CompletableDeferred<ImportResult>()
+        env.transfer.result = { finished.await() }
+        pickImport(env)
+        send(env, SettingsIntent.ConfirmImport)
+        assertEquals(ShelfFileWork.Importing, env.state.fileWork)
+        finished.complete(ImportResult.Failed)
+        runCurrent()
+        assertNull(env.state.fileWork)
+        assertEquals(text(Res.string.toast_import_failed), env.state.toast)
+    }
+
+    @Test
+    fun aFileThatCannotBeImportedSaysWhy() = runTest(dispatcher) {
+        val messages = mapOf(
+            ImportCheck.NotAnExport to Res.string.toast_import_not_export,
+            ImportCheck.NewerVersion to Res.string.toast_import_newer,
+            ImportCheck.Unreadable to Res.string.toast_import_failed,
+        )
+        for ((check, message) in messages) {
+            val env = env()
+            env.offersFile(links = 0)
+            env.transfer.checked = check
+            pickImport(env)
+            assertEquals(text(message), env.state.toast, "$check")
+            assertNull(env.state.importConfirm, "$check")
+            assertNull(env.state.fileWork, "$check")
+        }
+        val env = env()
+        pickImport(env) { throw IllegalStateException("no picker") }
+        assertEquals(text(Res.string.toast_import_failed), env.state.toast)
+    }
+
+    @Test
+    fun cancelBackAndAnExportEachDropTheQuestion() = runTest(dispatcher) {
+        for (leave in listOf(SettingsIntent.CancelImport, SettingsIntent.DismissTopLayer, SettingsIntent.ExportShelf)) {
+            val env = env()
+            env.offersFile(links = 3)
+            pickImport(env)
+            assertTrue(env.state.hasTopLayer)
+            send(env, leave)
+            assertNull(env.state.importConfirm, "$leave")
+            send(env, SettingsIntent.ConfirmImport)
+            assertTrue(env.transfer.imported.isEmpty(), "$leave")
+        }
+    }
+
+    @Test
+    fun fileOutcomesStayLongEnoughToRead() = runTest(dispatcher) {
+        val env = env()
+        export(env)
+        advanceTimeBy(SettingsViewModel.FILE_TOAST_DURATION - 1.milliseconds)
+        assertNotNull(env.state.toast)
+        advanceTimeBy(2.milliseconds)
+        assertNull(env.state.toast)
     }
 
     // ---- navigation and back ---------------------------------------------------------------------------------
