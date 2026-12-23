@@ -24,12 +24,11 @@ import platform.posix.ferror
 import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fwrite
-import kotlin.coroutines.resume
 
 /**
  * `UIDocumentPickerViewController` over whatever is on top. Picking a file copies it into the app's temporary directory
- * (the picker downloads an iCloud file first), so it can be read again without the picker's access; iOS clears that
- * directory itself.
+ * (the picker downloads an iCloud file first), so it can be read again without the picker's access. iOS deletes that
+ * copy when it likes, sometimes within seconds, so [open] moves it to a name of its own; the next [open] replaces it.
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosFilePicker : FilePicker {
@@ -38,8 +37,13 @@ class IosFilePicker : FilePicker {
 
     override suspend fun open(mimeTypes: List<String>): PickedFile? {
         val types = mimeTypes.mapNotNull { UTType.typeWithMIMEType(it) }
-        val url = pick { UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true) } ?: return null
-        return LocalFile(checkNotNull(url.path), url.lastPathComponent)
+        return pick({ UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true) }) { url ->
+            val path = NSTemporaryDirectory() + PICKED_COPY
+            val files = NSFileManager.defaultManager
+            files.removeItemAtPath(path, null)
+            check(files.moveItemAtPath(checkNotNull(url.path), path, null)) { "could not keep the picked file" }
+            LocalFile(path, url.lastPathComponent)
+        }
     }
 
     override suspend fun save(name: String, mimeType: String, write: suspend (sink: suspend (ByteArray) -> Unit) -> Unit): Boolean {
@@ -54,21 +58,25 @@ class IosFilePicker : FilePicker {
                 check(withContext(NonCancellable + Dispatchers.IO) { fclose(file) } == 0) { "could not finish the temporary file" }
             }
             // Not a copy: the picker moves the file to where the user chose.
-            saved = pick { UIDocumentPickerViewController(forExportingURLs = listOf(NSURL.fileURLWithPath(path)), asCopy = false) } != null
+            saved = pick({ UIDocumentPickerViewController(forExportingURLs = listOf(NSURL.fileURLWithPath(path)), asCopy = false) }) { true } ?: false
             return saved
         } finally {
             if (!saved) NSFileManager.defaultManager.removeItemAtPath(path, null)
         }
     }
 
-    /** The URL the user picked, or null when they cancelled or swiped the picker away. */
-    private suspend fun pick(picker: () -> UIDocumentPickerViewController): NSURL? = withContext(Dispatchers.Main) {
+    /**
+     * What [onPicked] makes of the URL the user picked, or null when they cancelled or swiped the picker away.
+     * [onPicked] runs while the picker still answers, before iOS can clean up after it.
+     */
+    private suspend fun <T : Any> pick(picker: () -> UIDocumentPickerViewController, onPicked: (NSURL) -> T): T? = withContext(Dispatchers.Main) {
         val presenter = checkNotNull(topViewController()) { "nothing on screen to present from" }
         suspendCancellableCoroutine { continuation ->
             val controller = picker()
             delegate = PickerDelegate { url ->
                 delegate = null
-                if (continuation.isActive) continuation.resume(url)
+                // An exception must not cross into UIKit.
+                if (continuation.isActive) continuation.resumeWith(runCatching { url?.let(onPicked) })
             }
             controller.delegate = delegate
             presenter.presentViewController(controller, animated = true, completion = null)
@@ -100,6 +108,7 @@ class IosFilePicker : FilePicker {
 
     private companion object {
         const val READ_BYTES = 64 * 1024
+        const val PICKED_COPY = "picked-file"
 
         /** How many bytes were read into [buffer]; 0 at the end. */
         fun CPointer<FILE>.read(buffer: ByteArray): Int {
