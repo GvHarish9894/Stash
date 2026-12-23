@@ -100,7 +100,7 @@ internal class StashShelfTransfer(
         var size = 0
         file.read { piece ->
             if (piece.size > MAX_OTHER_FILE_BYTES - size) throw Refused(ImportCheck.TooLarge)
-            if (size + piece.size > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, size + piece.size))
+            if (size + piece.size > bytes.size) bytes = bytes.copyOf(maxOf(minOf(bytes.size * 2, MAX_OTHER_FILE_BYTES), size + piece.size))
             piece.copyInto(bytes, size)
             size += piece.size
             if (OtherAppExportParser.isZip(bytes)) throw Refused(ImportCheck.Zip)
@@ -201,7 +201,10 @@ internal class StashShelfTransfer(
          */
         val OLDEST = Instant.fromEpochMilliseconds(0)
 
-        /** A bookmark file with an icon in every line has 20 MB for 50,000 links. The text is in memory while it is parsed. */
-        const val MAX_OTHER_FILE_BYTES = 32 * 1024 * 1024
+        /**
+         * The whole text is in memory while it is parsed, on Android with two bytes per character: a 32 MB file took a
+         * phone with a 128 MB heap to its limit. A bookmark file with an icon in every line has 20 MB for 43,000 links.
+         */
+        const val MAX_OTHER_FILE_BYTES = 24 * 1024 * 1024
     }
 }

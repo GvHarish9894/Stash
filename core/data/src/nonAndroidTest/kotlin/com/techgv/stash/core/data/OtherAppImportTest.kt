@@ -92,7 +92,7 @@ class OtherAppImportTest {
 
     @Test
     fun aFileOverTheLimitIsReadNoFurther() = runTest {
-        val limit = 32 * 1024 * 1024
+        val limit = 24 * 1024 * 1024
         val tooLarge = LargeFile("https://example.com/a ".encodeToByteArray(), 100 * 1024 * 1024)
         assertEquals(ImportCheck.TooLarge, TestData(this).transfer.check(tooLarge))
         assertEquals(limit + 64 * 1024, tooLarge.read)
