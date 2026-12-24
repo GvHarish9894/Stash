@@ -1,0 +1,56 @@
+# A read link restored from the archive is still on the shelf after the app is closed and opened again.
+# The link is read seconds before, so this covers the path, not the age: that a link read longer ago than the
+# auto-archive period also stays is proven by the domain and data tests, which move the clock. Needs the network.
+appId: com.techgv.stash
+name: restore-survives-reopen
+tags:
+  - followups
+---
+- runFlow: ../helpers/launch.yaml
+- tapOn: "Add link"
+- tapOn: "https://"
+- inputText: "example.com"
+- tapOn: "Save to shelf"
+- extendedWaitUntil:
+    visible: "Unread\\. Example Domain.*"
+    timeout: 30000
+# The first save asks for notifications (iOS; Maestro grants them on Android)
+- runFlow:
+    when:
+      visible: "Don.t Allow"
+    commands:
+      - tapOn: "Don.t Allow"
+# Auto-archive only ever takes read links
+- longPressOn:
+    id: "item-.*"
+- tapOn: "Mark as read"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Example Domain.*"
+- longPressOn:
+    id: "item-.*"
+- tapOn:
+    text: "Archive"
+    below: "Copy link"
+- assertVisible: "Moved to Archive"
+- assertNotVisible:
+    id: "item-.*"
+- tapOn: "Archive"
+- assertVisible: "Search the archive"
+# In the archive, swipe right restores
+- swipe:
+    from:
+      id: "item-.*"
+    direction: RIGHT
+- assertVisible: "Restored to your shelf"
+- tapOn: "Back to shelf"
+- assertVisible: "Read\\. Example Domain.*"
+- takeScreenshot: restored
+# Auto-archive runs every time the app opens
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Read\\. Example Domain.*"
+    timeout: 20000
+- takeScreenshot: restored-after-reopen
+- tapOn: "Archive"
+- assertVisible: "Nothing archived yet"
