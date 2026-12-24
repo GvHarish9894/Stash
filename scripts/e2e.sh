@@ -139,6 +139,7 @@ case "$target" in
           saved="$files/$1"
           sleep 5 # Files gives no signal that it has seen the new name
         }
+        trap 'rm -f "${saved:-}"' EXIT # so the next run replaces no file: Files can lose track of a replaced one
         step "$udid" ios/save-a-file
         import_other_apps "$udid"
       else

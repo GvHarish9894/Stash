@@ -11,9 +11,13 @@ tags:
 - tapOn: "Export your shelf.*"
 - waitForAnimationToEnd:
     timeout: 5000
-# Save, at the top right of a sheet that Maestro cannot see into (see export.yaml).
-- tapOn:
-    point: "87%,13%"
-- extendedWaitUntil:
-    visible: "Exported 0 links"
-    timeout: 60000
+# Save, at the top right of a sheet that Maestro cannot see into and that ignores a tap too soon after it opened (see
+# export.yaml).
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          point: "87%,13%"
+      - extendedWaitUntil:
+          visible: "Exported 0 links"
+          timeout: 15000
