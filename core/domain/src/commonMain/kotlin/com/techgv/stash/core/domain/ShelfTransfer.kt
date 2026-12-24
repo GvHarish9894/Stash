@@ -23,7 +23,8 @@ interface ShelfTransfer {
     /**
      * Merges [content] into the shelf. Links are committed in chunks: a failure keeps what was merged so far (never half
      * an item, never a loss) and importing the file again completes it. Once started it runs to the end even if the
-     * caller is cancelled. No link is fetched and no job is scheduled here: pending ones wait for the next foreground.
+     * caller is cancelled. Pending links are fetched afterwards, without holding the result back: as many as when the
+     * app is opened, the rest on the next openings.
      */
     suspend fun import(content: ImportContent): ImportResult
 }

@@ -19,12 +19,14 @@ import com.techgv.stash.core.model.StreakDay
 import com.techgv.stash.core.preferences.SettingsStore
 import com.techgv.stash.core.preferences.toExport
 import com.techgv.stash.core.preferences.withExport
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlin.coroutines.cancellation.CancellationException
@@ -40,6 +42,9 @@ internal class StashShelfTransfer(
     private val clock: Clock,
     private val zones: ZoneProvider,
     private val effects: SideEffects,
+    private val sync: StashSync,
+    /** The application's scope: the fetches after an import outlive it and the screen that asked for it. */
+    private val scope: CoroutineScope,
 ) : ShelfTransfer {
     private val items = database.savedItemDao()
 
@@ -161,7 +166,9 @@ internal class StashShelfTransfer(
             // The file's provider can throw anything. Every step is committed whole and safe to repeat.
             ImportResult.Failed
         } finally {
+            // Also after a failure: the chunks before it are on the shelf.
             effects.requestRefresh()
+            scope.launch { sync.onImported() }
         }
     }
 
