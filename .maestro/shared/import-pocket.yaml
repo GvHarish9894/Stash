@@ -7,10 +7,10 @@ tags:
 ---
 - runFlow: ../helpers/launch.yaml
 # In the file this link is archived since 2014.
-- tapOn: "Add link"
-- tapOn: "https://"
-- inputText: "articles.invalid/on-my-shelf"
-- tapOn: "Save to shelf"
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "articles.invalid/on-my-shelf"
 - runFlow: ../helpers/allow-notifications.yaml
 - extendedWaitUntil:
     visible: "Unread · 1"

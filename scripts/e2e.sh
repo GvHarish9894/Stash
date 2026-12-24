@@ -29,21 +29,7 @@ step() { # step <device> <flow>: one flow of a journey, with a report and artifa
   run "$1" ".maestro/$2.yaml"
 }
 
-# The export / import journey. The flows build on each other; wipe and put_file do what a flow cannot, and each platform
-# defines them below.
-export_import() { # export_import <device> <android|ios>
-  step "$1" "$2/export"
-  wipe
-  step "$1" shared/import-after-wipe
-  step "$1" shared/import-again
-  put_file pending-link.json
-  step "$1" shared/import-pending-link
-  put_file not-an-export.json
-  step "$1" shared/import-not-an-export
-  step "$1" "$2/leave-file-dialogs"
-}
-
-# Files of other apps. Each flow starts from a clean app; put_file as above.
+# Files of other apps. Each flow starts from a clean app; each platform defines put_file below.
 import_other_apps() { # import_other_apps <device>
   put_file pocket-export.csv
   step "$1" shared/import-pocket
@@ -79,6 +65,11 @@ case "$target" in
       android-export-import | android-import-other-apps) mode=0 ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
+    put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
+      adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
+      adb -s "$serial" shell touch "/sdcard/Download/$1" # push keeps the file's date, and Recent leaves out old files
+      adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
+    }
     trap 'resize 0' EXIT # leave the emulator in phone mode
     resize "$mode"
     echo "orientation: ${ORIENTATION:-PORTRAIT}" >> "$out/device.txt"
@@ -90,19 +81,20 @@ case "$target" in
         resize "$next"
         run "$serial" .maestro/android/resize-after.yaml "$@"
       done
-    elif [[ "$target" == android-export-import || "$target" == android-import-other-apps ]]; then
-      wipe() { adb -s "$serial" shell pm clear com.techgv.stash >/dev/null; }
-      put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
-        adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
-        adb -s "$serial" shell touch "/sdcard/Download/$1" # push keeps the file's date, and Recent leaves out old files
-        adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
-      }
-      if [[ "$target" == android-import-other-apps ]]; then
-        import_other_apps "$serial"
-      else
-        adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
-        export_import "$serial" android
-      fi
+    elif [[ "$target" == android-export-import ]]; then
+      # One journey: each flow builds on the ones before, and what a flow cannot do happens in between.
+      adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
+      step "$serial" android/export
+      adb -s "$serial" shell pm clear com.techgv.stash >/dev/null
+      step "$serial" shared/import-after-wipe
+      step "$serial" shared/import-again
+      put_file pending-link.json
+      step "$serial" shared/import-pending-link
+      put_file not-an-export.json
+      step "$serial" shared/import-not-an-export
+      step "$serial" android/leave-file-dialogs
+    elif [[ "$target" == android-import-other-apps ]]; then
+      import_other_apps "$serial"
     else
       run "$serial" .maestro --exclude-tags ios "$@"
     fi
@@ -130,24 +122,20 @@ case "$target" in
         if [[ "$id" == group.com.apple.FileProvider.LocalStorage ]]; then files="$group/File Provider Storage"; fi
       done
       [[ -d "${files:-}" ]] || { echo "No On My iPhone folder in simulator $udid." >&2; exit 2; }
-      wipe() {
-        xcrun simctl uninstall "$udid" com.techgv.stash
-        xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
-      }
-      put_file() { # Files opens only what was saved through its own sheet: the exported file takes this content and name
-        saved="${saved:-$(ls "$files"/stash-*.json)}"
-        cat ".maestro/fixtures/$1" > "$saved"
-        [[ "$saved" == "$files/$1" ]] || mv "$saved" "$files/$1"
-        saved="$files/$1"
-        sleep 5 # Files gives no signal that it has seen the new name
-      }
-      # Replacing a file of the same name can keep Apple's sheet busy for most of a minute.
-      rm -f "$files"/stash-*.json "$files/pending-link.json" "$files/not-an-export.json"
+      rm -f "$files"/stash-*.json
       if [[ "$target" == ios-import-other-apps ]]; then
+        put_file() { # Files opens only what was saved through its own sheet: the exported file takes this content and name
+          saved="${saved:-$(ls "$files"/stash-*.json)}"
+          cat ".maestro/fixtures/$1" > "$saved"
+          [[ "$saved" == "$files/$1" ]] || mv "$saved" "$files/$1"
+          saved="$files/$1"
+          sleep 5 # Files gives no signal that it has seen the new name
+        }
         step "$udid" ios/save-a-file
         import_other_apps "$udid"
       else
-        export_import "$udid" ios
+        step "$udid" ios/export
+        step "$udid" ios/leave-file-dialogs
       fi
     else
       run "$udid" .maestro --exclude-tags android "$@"
