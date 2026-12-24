@@ -1,28 +1,25 @@
-# A link saved on Wi-Fi opens in airplane mode without having been opened before. Needs the network and an unmetered
-# connection (the emulator's Wi-Fi).
+# A link saved on Wi-Fi opens in airplane mode without having been opened before: its saved text in reader mode, with
+# captions where the pictures cannot load. Needs the network and an unmetered connection (the emulator's Wi-Fi).
 appId: com.techgv.stash
 name: android-offline-reading
 tags:
   - android
+  - offline-reading
+onFlowComplete: # also when a step fails
+  - setAirplaneMode: disabled
 ---
 - runFlow: ../helpers/launch.yaml
-- tapOn: "Add link"
-- tapOn: "https://"
-- inputText: "en.wikipedia.org/wiki/Bookbinding"
-- tapOn: "Save to shelf"
-- extendedWaitUntil:
-    visible: "Unread. Bookbinding - Wikipedia.*"
-    timeout: 30000
-# Nothing on screen says when the download is done: give it 15 seconds.
-- extendedWaitUntil:
-    visible: "no such text"
-    timeout: 15000
-    optional: true
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+      TITLE: "Bookbinding - Wikipedia"
 - setAirplaneMode: enabled
 - tapOn: "Unread. Bookbinding - Wikipedia.*"
 - extendedWaitUntil:
     visible: "You’re offline. Showing the saved copy."
     timeout: 15000
+- assertVisible: "Bookbinding is the process of assembling a book.*"
+- assertVisible: "A traditional bookbinder at work"
 - assertVisible: "Larger text"
 - takeScreenshot: offline-saved-copy
-- setAirplaneMode: disabled
