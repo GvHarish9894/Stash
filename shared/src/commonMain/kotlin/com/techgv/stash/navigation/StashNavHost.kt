@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -219,18 +218,6 @@ internal fun StashNavHost() {
         }
     }
 
-    // Decision D27: reminders are on by default, so ask for notification permission once, the first time the shelf holds
-    // an unread item while the app is in the foreground. Recorded before the prompt, so a denial is never asked again.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(Unit) {
-        if (settings.preferences.first().notificationPermissionAsked) return@LaunchedEffect
-        items.observeChipCounts().first { it.unread > 0 }
-        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-        if (bus.dispatch(Command.ChangeSetting { it.copy(notificationPermissionAsked = true) }) !is DispatchResult.Done) return@LaunchedEffect
-        // Reminders planned before the grant may not have reached the OS (iOS drops them): plan again.
-        if (notificationPermission.request()) reminders.replan()
-    }
-
     // A resize moves an item opened from Home between the reader pane and the full-screen reader.
     LaunchedEffect(isExpanded) {
         if (isExpanded) {
@@ -356,7 +343,20 @@ internal fun StashNavHost() {
                     popExitTransition = { screenClose(reduceMotion, density) },
                 ) {
                     // Home is drawn underneath the host; this destination only marks the bottom of the stack.
-                    composable<Shelf> {}
+                    composable<Shelf> { entry ->
+                        // Decision D27: reminders are on by default, so ask for notification permission once, the first
+                        // time the user is on the shelf and it holds an unread item. This entry resumes only while no
+                        // screen covers the shelf, so the prompt never hides what another one says, such as the result
+                        // of an import in Settings. Recorded before the prompt, so a denial is never asked again.
+                        LaunchedEffect(Unit) {
+                            if (settings.preferences.first().notificationPermissionAsked) return@LaunchedEffect
+                            items.observeChipCounts().first { it.unread > 0 }
+                            entry.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                            if (bus.dispatch(Command.ChangeSetting { it.copy(notificationPermissionAsked = true) }) !is DispatchResult.Done) return@LaunchedEffect
+                            // Reminders planned before the grant may not have reached the OS (iOS drops them): plan again.
+                            if (notificationPermission.request()) reminders.replan()
+                        }
+                    }
                     composable<Search> { entry ->
                         val searchBar = if (reduceMotion) Modifier else Modifier.sharedElement(
                             rememberSharedContentState(SEARCH_BAR_KEY), this,
