@@ -2,30 +2,33 @@
 # Starts and ends on the shelf. Needs the network for the links' titles.
 appId: com.techgv.stash
 ---
-- tapOn: "Add link"
-- tapOn: "https://"
-- inputText: "en.wikipedia.org/wiki/Reading"
-- tapOn: "Save to shelf"
-# The first unread link brings the one-time notification question. On Android, Maestro has already granted it.
+- runFlow:
+    file: export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Reading"
+# The first unread link brings the one-time notification question. Maestro grants it beforehand on Android, and on iOS its
+# driver sometimes answers it before this step does.
 - runFlow:
     when:
       visible: "Allow"
     commands:
-      - tapOn: "Allow"
+      - tapOn:
+          text: "Allow"
+          optional: true
 - extendedWaitUntil:
     visible: "Unread\\. Reading - Wikipedia.*"
     timeout: 30000
-- tapOn: "Add link"
-- tapOn: "https://"
-- inputText: "en.wikipedia.org/wiki/Bookmark"
-- tapOn: "Save to shelf"
+- runFlow:
+    file: export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookmark"
 - extendedWaitUntil:
     visible: "Unread\\. Bookmark - Wikipedia.*"
     timeout: 30000
-- tapOn: "Add link"
-- tapOn: "https://"
-- inputText: "kotlinlang.org/docs/multiplatform.html"
-- tapOn: "Save to shelf"
+- runFlow:
+    file: export-import-add-link.yaml
+    env:
+      URL: "kotlinlang.org/docs/multiplatform.html"
 - extendedWaitUntil:
     visible: "All · 3"
     timeout: 10000

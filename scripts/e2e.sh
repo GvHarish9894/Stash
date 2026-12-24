@@ -28,20 +28,6 @@ step() { # step <device> <flow>: one flow of a journey, with a report and artifa
   run "$1" ".maestro/$2.yaml"
 }
 
-# The export / import journey. The flows build on each other; wipe and put_file do what a flow cannot, and each platform
-# defines them below.
-export_import() { # export_import <device> <android|ios>
-  step "$1" "$2/export"
-  wipe
-  step "$1" shared/import-after-wipe
-  step "$1" shared/import-again
-  put_file pending-link.json
-  step "$1" shared/import-pending-link
-  put_file not-an-export.json
-  step "$1" shared/import-not-an-export
-  step "$1" "$2/leave-file-dialogs"
-}
-
 case "$target" in
   android-*)
     # Emulators only: never install on or drive a phone that happens to be plugged in.
@@ -75,13 +61,21 @@ case "$target" in
         run "$serial" .maestro/android/resize-after.yaml "$@"
       done
     elif [[ "$target" == android-export-import ]]; then
-      wipe() { adb -s "$serial" shell pm clear com.techgv.stash >/dev/null; }
+      # One journey: each flow builds on the ones before, and what a flow cannot do happens in between.
       put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
         adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
         adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
       }
       adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
-      export_import "$serial" android
+      step "$serial" android/export
+      adb -s "$serial" shell pm clear com.techgv.stash >/dev/null
+      step "$serial" shared/import-after-wipe
+      step "$serial" shared/import-again
+      put_file pending-link.json
+      step "$serial" shared/import-pending-link
+      put_file not-an-export.json
+      step "$serial" shared/import-not-an-export
+      step "$serial" android/leave-file-dialogs
     else
       run "$serial" .maestro --exclude-tags ios "$@"
     fi
@@ -109,20 +103,9 @@ case "$target" in
         if [[ "$id" == group.com.apple.FileProvider.LocalStorage ]]; then files="$group/File Provider Storage"; fi
       done
       [[ -d "${files:-}" ]] || { echo "No On My iPhone folder in simulator $udid." >&2; exit 2; }
-      wipe() {
-        xcrun simctl uninstall "$udid" com.techgv.stash
-        xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
-      }
-      put_file() { # Files opens only what was saved through its own sheet: the exported file takes this content and name
-        saved="${saved:-$(ls "$files"/stash-*.json)}"
-        cat ".maestro/fixtures/$1" > "$saved"
-        [[ "$saved" == "$files/$1" ]] || mv "$saved" "$files/$1"
-        saved="$files/$1"
-        sleep 5 # Files gives no signal that it has seen the new name
-      }
-      # Replacing a file of the same name can keep Apple's sheet busy for most of a minute.
-      rm -f "$files"/stash-*.json "$files/pending-link.json" "$files/not-an-export.json"
-      export_import "$udid" ios
+      rm -f "$files"/stash-*.json
+      step "$udid" ios/export
+      step "$udid" ios/leave-file-dialogs
     else
       run "$udid" .maestro --exclude-tags android "$@"
     fi

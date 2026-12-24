@@ -1,4 +1,7 @@
-# "Import from a file" and then FILE, a JSON file's name without .json (a regex), in the system's dialog.
+# "Import from a file" and then FILE, a JSON file's name without .json (a regex), in Android's file dialog.
+#
+# Not for iOS: Apple's import sheet in the simulator (iOS 26.4) can stop taking taps on a file while Cancel and Browse still
+# work, also after a restart and with a build that imported fine before. So no flow imports on iOS.
 appId: com.techgv.stash
 ---
 - tapOn: "Import from a file.*"
@@ -13,23 +16,3 @@ appId: com.techgv.stash
           element: "${FILE}\\.json"
           direction: DOWN
       - tapOn: "${FILE}\\.json"
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - waitForAnimationToEnd
-      # Not from Recents: it also lists files that are gone, under the same name. Browse opens the folder used last or
-      # the list of places; a tap on it while a folder is open leaves that folder.
-      - runFlow:
-          when:
-            notVisible: "On My iPhone"
-          commands:
-            - tapOn: "Browse"
-            - waitForAnimationToEnd
-      - runFlow:
-          when:
-            notVisible: "${FILE}.*, json,.*"
-          commands:
-            - tapOn: "On My iPhone"
-            - waitForAnimationToEnd
-      - tapOn: "${FILE}.*, json,.*"

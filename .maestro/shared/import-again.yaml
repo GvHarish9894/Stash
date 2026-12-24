@@ -2,8 +2,7 @@
 appId: com.techgv.stash
 name: import-again
 tags:
-  - android
-  - ios
+  - android # not iOS: see helpers/pick-file.yaml
   - export-import
 ---
 - launchApp

@@ -1,0 +1,15 @@
+# Adds the link URL from the shelf.
+appId: com.techgv.stash
+---
+- tapOn: "Add link"
+- tapOn: "https://"
+# Typing can lose a letter (backlog U-17): then clear the field and type again.
+- retry:
+    maxRetries: 2
+    commands:
+      - eraseText: 60
+      - inputText: "${URL}"
+      - assertVisible:
+          text: ".*${URL}.*"
+          label: "The address is in the field as typed"
+- tapOn: "Save to shelf"

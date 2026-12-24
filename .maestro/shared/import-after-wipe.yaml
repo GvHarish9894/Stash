@@ -3,22 +3,12 @@
 appId: com.techgv.stash
 name: import-after-wipe
 tags:
-  - android
-  - ios
+  - android # not iOS: see helpers/pick-file.yaml
   - export-import
 ---
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          permissions:
-            notifications: unset # Maestro grants everything by default, and then there is no question
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp
+- launchApp:
+    permissions:
+      notifications: unset # by default Maestro grants it, or answers the question itself
 - extendedWaitUntil:
     visible: "Your shelf is empty"
     timeout: 20000
