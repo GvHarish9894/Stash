@@ -354,7 +354,7 @@ class StashJourneyTest {
             settingsRow("Import from a file").performClick()
             waitForText("No links in that file. Choose a Stash, Pocket, Instapaper or browser bookmarks file.")
 
-            val pocket = "title,url,time_added,tags,status\nSaved in Pocket,https://example.org/pocket,1600000000,kotlin,unread\n"
+            val pocket = "title,url,time_added,tags,status\nSaved in Pocket,https://example.org/Title-of-the-page,1600000000,kotlin,unread\n"
             (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile(pocket.encodeToByteArray(), "part_000000.csv") }
             settingsRow("Import from a file").performClick()
             waitForText("Import 1 link from this Pocket file?")
@@ -363,7 +363,8 @@ class StashJourneyTest {
 
             pressBack()
             waitForText("Kept", substring = true)
-            waitFor(labelled("Saved in Pocket"))
+            // The import fetched the link's details, and a page's own title replaces the one from the file.
+            waitFor(labelled("Title-of-the-page"))
         }
     }
 
