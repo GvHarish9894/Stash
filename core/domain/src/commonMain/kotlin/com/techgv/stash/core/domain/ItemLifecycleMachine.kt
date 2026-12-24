@@ -36,8 +36,9 @@ object ItemLifecycleMachine {
             OperationType.MarkRead -> if (item.readAt == null) item.copy(readAt = now) else return null
             OperationType.MarkUnread -> if (item.readAt != null) item.copy(readAt = null) else return null
             OperationType.Archive, OperationType.AutoArchive -> item.copy(archivedAt = now)
-            // Back to Read or Unread, whichever it was when archived.
-            OperationType.Restore -> item.copy(archivedAt = null)
+            // Back to Read or Unread, whichever it was when archived. A read item counts as read now: with its old stamp
+            // auto-archive would take it back the next time the app opens.
+            OperationType.Restore -> item.copy(archivedAt = null, readAt = item.readAt?.let { now })
             OperationType.Remove, OperationType.ClearRead, OperationType.Delete -> item.copy(deletedAt = now)
             // Re-sharing brings any saved link back to the top of the shelf, unread.
             OperationType.Reshare -> item.copy(addedAt = now, readAt = null, archivedAt = null, deletedAt = null)
