@@ -29,11 +29,17 @@ import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.FakePickedFile
 import com.techgv.stash.core.testing.SequenceIdGenerator
 import com.techgv.stash.core.testing.savedItem
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
 import kotlinx.io.IOException
 import kotlin.test.Test
@@ -44,12 +50,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+
+/** Waits for work on other threads: the fetchers keep their real dispatcher, which virtual time does not move. */
+private suspend fun <T> realTime(block: suspend () -> T): T = withContext(Dispatchers.Default) { withTimeout(20.seconds) { block() } }
 
 /** Export, check and import against the real database, settings file and side effects. */
 class StashShelfTransferTest {
     private val TestData.importer get() = LinkImporter(database, SequenceIdGenerator("imported"), clock, zones)
-    private val TestData.transfer get() = StashShelfTransfer(database, settings, importer, clock, zones, effects)
+    private val TestData.transfer get() = StashShelfTransfer(database, settings, importer, clock, zones, effects, sync, appScope)
 
     private suspend fun TestData.export(): ByteArray {
         val pieces = mutableListOf<ByteArray>()
@@ -333,6 +343,90 @@ class StashShelfTransferTest {
         assertEquals("Zebracorn number 77", here.items.observeShelfSearch("number 77", SearchFilter.All).asSnapshot().first().item.title)
         // Room's triggers kept the external-content index equal to the table.
         here.strings("SELECT count(*) FROM saved_item_fts WHERE saved_item_fts MATCH '\"zebracorn\"'").let { assertEquals(listOf("1234"), it) }
+    }
+
+    // ---- fetching what was imported ------------------------------------------------------------------------------
+
+    /** A network that answers every request with a page once [open] completes, and logs what it was asked for. */
+    private class GatedNetwork(data: TestData) {
+        val open = CompletableDeferred<Unit>()
+        private val log = MutableStateFlow(emptyList<String>())
+        val requests: List<String> get() = log.value
+
+        init {
+            data.network = { request ->
+                log.update { it + request.url.toString() }
+                open.await()
+                TestData.html("<p>Body</p>", head = "<title>Fetched title</title>")(request)
+            }
+        }
+
+        suspend fun awaitRequests(count: Int) = realTime { log.first { it.size >= count } }
+    }
+
+    private suspend fun TestData.awaitFetched(url: String) =
+        realTime { items.observe(ItemId(strings("SELECT id FROM saved_item WHERE url = '$url'").single())).first { it?.fetchStatus == FetchStatus.Fetched } }
+
+    @Test
+    fun pendingLinksAreFetchedAfterTheResultWithNoForegroundInBetween() = runTest {
+        val here = TestData(this)
+        val network = GatedNetwork(here)
+        val url = "https://example.com/pending"
+
+        // Returns although no request can be answered yet.
+        assertEquals(ImportResult.Done(imported = 1, alreadyThere = 0), here.import(ImportLink.Partial(url)))
+        network.awaitRequests(1)
+        assertEquals(FetchStatus.Pending, here.allItems().single().fetchStatus)
+
+        network.open.complete(Unit)
+        assertEquals("Fetched title", here.awaitFetched(url)?.title)
+        assertEquals(listOf(url), network.requests)
+        assertEquals(emptyList<BackgroundJob>(), here.jobs.scheduled, "no job per link, nor the daily one a foreground schedules")
+    }
+
+    @Test
+    fun aSecondImportDuringTheFetchesFetchesNoLinkTwice() = runTest {
+        val here = TestData(this)
+        val network = GatedNetwork(here)
+        val first = List(3) { "https://example.com/first$it" }
+        val second = List(3) { "https://example.com/second$it" }
+
+        here.import(*first.map { ImportLink.Partial(it) }.toTypedArray())
+        network.awaitRequests(3)
+        assertEquals(ImportResult.Done(imported = 3, alreadyThere = 3), here.import(*(first + second).map { ImportLink.Partial(it) }.toTypedArray()))
+
+        network.open.complete(Unit)
+        (first + second).forEach { here.awaitFetched(it) }
+        assertEquals((first + second).sorted(), network.requests.sorted())
+    }
+
+    @Test
+    fun whatWasImportedBeforeAFailureIsFetchedToo() = runTest {
+        val here = TestData(this)
+        val network = GatedNetwork(here).apply { open.complete(Unit) }
+        val failing = flow {
+            repeat(LinkImporter.CHUNK) { emit(ImportLink.Partial("https://example.com/$it", addedAt = FIXTURE_NOW - it.hours)) }
+            throw IOException("the card was pulled out")
+        }
+        assertEquals(ImportResult.Failed, here.transfer.import(ImportContent(ImportSource.Stash, 800, failing)))
+        here.awaitFetched("https://example.com/0")
+        network.awaitRequests(50)
+    }
+
+    @Test
+    fun aLinkReadLongAgoStaysOnTheShelfUntilTheNextForeground() = runTest {
+        val here = TestData(this)
+        val network = GatedNetwork(here).apply { open.complete(Unit) }
+        here.import(
+            ImportLink.Full(savedItem("old", addedAt = FIXTURE_NOW - 60.days, readAt = FIXTURE_NOW - 50.days)),
+            ImportLink.Partial("https://example.com/pending"),
+        )
+        network.awaitRequests(1)
+        here.awaitFetched("https://example.com/pending")
+        assertEquals(ItemLifecycle.Read, here.item("old")?.lifecycle)
+
+        here.sync.onForeground()
+        assertEquals(ItemLifecycle.Archived, here.item("old")?.lifecycle)
     }
 
     @Test

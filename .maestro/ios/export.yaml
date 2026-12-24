@@ -1,0 +1,21 @@
+# Exports a small shelf with Apple's save sheet. The import flows need the file it leaves in On My iPhone.
+appId: com.techgv.stash
+name: ios-export
+tags:
+  - ios
+  - export-import
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-seed.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- takeScreenshot: export-rows
+- tapOn: "Export your shelf.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+# Maestro cannot see the buttons of this sheet. It opens in On My iPhone, with Save at the top right.
+- tapOn:
+    point: "87%,13%"
+- extendedWaitUntil:
+    visible: "Exported 3 links"
+    timeout: 60000
+- takeScreenshot: exported

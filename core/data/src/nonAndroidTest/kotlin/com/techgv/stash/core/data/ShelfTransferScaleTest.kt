@@ -42,7 +42,7 @@ class ShelfTransferScaleTest {
     }
 
     private val TestData.transfer
-        get() = StashShelfTransfer(database, settings, LinkImporter(database, UuidV7Generator, clock, zones), clock, zones, effects)
+        get() = StashShelfTransfer(database, settings, LinkImporter(database, UuidV7Generator, clock, zones), clock, zones, effects, sync, appScope)
 
     private inner class ExportedFile : PickedFile {
         override val name = path.name

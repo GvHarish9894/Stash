@@ -1,0 +1,48 @@
+# A shelf worth exporting: three links, one of them read today (a 1-day streak), Night library and Compact cards.
+# Starts and ends on the shelf. Needs the network for the links' titles.
+appId: com.techgv.stash
+---
+- tapOn: "Add link"
+- tapOn: "https://"
+- inputText: "en.wikipedia.org/wiki/Reading"
+- tapOn: "Save to shelf"
+# The first unread link brings the one-time notification question. On Android, Maestro has already granted it.
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "Unread\\. Reading - Wikipedia.*"
+    timeout: 30000
+- tapOn: "Add link"
+- tapOn: "https://"
+- inputText: "en.wikipedia.org/wiki/Bookmark"
+- tapOn: "Save to shelf"
+- extendedWaitUntil:
+    visible: "Unread\\. Bookmark - Wikipedia.*"
+    timeout: 30000
+- tapOn: "Add link"
+- tapOn: "https://"
+- inputText: "kotlinlang.org/docs/multiplatform.html"
+- tapOn: "Save to shelf"
+- extendedWaitUntil:
+    visible: "All · 3"
+    timeout: 10000
+- tapOn: "Unread\\. Reading - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "Close and return to Stash"
+    timeout: 10000
+- tapOn: "Close and return to Stash"
+# The first read of the day shows the streak celebration.
+- extendedWaitUntil:
+    visible: "Keep reading"
+    timeout: 6000
+- tapOn: "Keep reading"
+- tapOn: "Settings"
+- tapOn: "Night library"
+- tapOn: "Compact"
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 5000

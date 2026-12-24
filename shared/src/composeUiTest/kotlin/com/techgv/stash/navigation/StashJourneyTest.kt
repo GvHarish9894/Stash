@@ -9,6 +9,7 @@ import com.techgv.stash.core.designsystem.theme.StashMotion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -65,6 +66,7 @@ import kotlinx.coroutines.flow.first
 import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -446,6 +448,55 @@ class StashJourneyTest {
             assertTrue(koin.get<SettingsRepository>().preferences.first().dailyReminder, "the reminder setting stays on")
         }
 
+    @Test
+    fun anImportOnAnEmptyShelfAsksForNotificationsOnlyBackOnTheShelf() =
+        journeyTest {
+            val permission = koin.get<NotificationPermission>() as FakeNotificationPermission
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile(ONE_UNREAD_LINK.encodeToByteArray()) }
+            waitFor(searchPill)
+            test.onNodeWithContentDescription("Settings").performClick()
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 1 link exported on", substring = true)
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 1 link")
+
+            // The shelf holds an unread link now. A prompt would cover the message: give a wrong one a second to come.
+            koin.get<ItemRepository>().observeChipCounts().first { it.unread == 1 }
+            assertFailsWith<ComposeTimeoutException> { test.waitUntil(timeoutMillis = 1_000) { permission.requestCount > 0 } }
+            assertFalse(koin.get<SettingsRepository>().preferences.first().notificationPermissionAsked)
+
+            pressBack()
+            test.waitUntil(timeoutMillis = 5_000) { permission.requestCount == 1 }
+
+            test.onNodeWithContentDescription("Settings").performClick()
+            waitGone(searchPill)
+            pressBack()
+            waitFor(searchPill)
+            test.waitForIdle()
+            assertEquals(1, permission.requestCount, "once")
+        }
+
+    @Test
+    fun theShelfBesideAnOpenReaderPaneAsksForNotifications() {
+        var id = ItemId("")
+        journeyTest(width = TabletWidth, seed = {
+            settings { it.copy(readerModeDefault = true) }
+            id = saveFetched("https://example.org/In-the-pane")
+            // Read, so nothing is unread until the save below, and no celebration covers the panes.
+            bus.dispatch(Command.OpenItem(id))
+        }) {
+            val permission = koin.get<NotificationPermission>() as FakeNotificationPermission
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of In-the-pane", substring = true)
+            test.waitForIdle()
+            assertEquals(0, permission.requestCount, "nothing is unread")
+
+            save("https://example.org/Shared-meanwhile")
+            test.waitUntil(timeoutMillis = 5_000) { permission.requestCount == 1 }
+        }
+    }
+
     /** Notification permission whose prompt waits for [answer]. */
     private class PromptedPermission : NotificationPermission {
         val answer = CompletableDeferred<Boolean>()
@@ -763,6 +814,12 @@ class StashJourneyTest {
         companion object {
             fun putIn(store: ViewModelStore) = ViewModelProvider.create(store, viewModelFactory { initializer { ClearedProbe() } })[ClearedProbe::class]
         }
+    }
+
+    private companion object {
+        /** A Stash export with one unread link. */
+        const val ONE_UNREAD_LINK =
+            """{"format":"stash-export","version":1,"exportedAt":"2026-11-10T08:30:00Z","items":[{"id":"kept","url":"https://example.org/Kept","title":"Kept","siteName":"example.org","domain":"example.org","sourceKey":"example.org","addedAt":"2026-11-09T08:30:00Z","fetchStatus":"Fetched","updatedAt":"2026-11-09T08:30:00Z"}]}"""
     }
 
     private fun Journey.waitUntilOn(matcher: SemanticsMatcher) =

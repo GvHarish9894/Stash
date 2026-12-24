@@ -50,7 +50,7 @@ val dataModule: Module = module {
     single<ReaderRepository> { StashReaderRepository(get(), get(), get()) }
     single<RecentSearchRepository> { StashRecentSearchRepository(get(), get()) }
     single<ShelfTransfer> {
-        StashShelfTransfer(get(), get(), LinkImporter(get(), UuidV7Generator, get(), get()), get(), get(), get())
+        StashShelfTransfer(get(), get(), LinkImporter(get(), UuidV7Generator, get(), get()), get(), get(), get(), get(), get(APPLICATION_SCOPE))
     }
     single { MetadataUpdater(get(), get(), get(), get(), get()) }
     single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get()) }

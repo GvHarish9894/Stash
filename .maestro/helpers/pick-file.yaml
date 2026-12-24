@@ -1,0 +1,35 @@
+# "Import from a file" and then FILE, a JSON file's name without .json (a regex), in the system's dialog.
+appId: com.techgv.stash
+---
+- tapOn: "Import from a file.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible: "Import from a file"
+          timeout: 10000
+      - scrollUntilVisible:
+          element: "${FILE}\\.json"
+          direction: DOWN
+      - tapOn: "${FILE}\\.json"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - waitForAnimationToEnd
+      # Not from Recents: it also lists files that are gone, under the same name. Browse opens the folder used last or
+      # the list of places; a tap on it while a folder is open leaves that folder.
+      - runFlow:
+          when:
+            notVisible: "On My iPhone"
+          commands:
+            - tapOn: "Browse"
+            - waitForAnimationToEnd
+      - runFlow:
+          when:
+            notVisible: "${FILE}.*, json,.*"
+          commands:
+            - tapOn: "On My iPhone"
+            - waitForAnimationToEnd
+      - tapOn: "${FILE}.*, json,.*"

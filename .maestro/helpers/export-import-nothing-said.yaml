@@ -1,0 +1,8 @@
+# After a system dialog was left: Settings is back, no message shows and neither row says it is working.
+appId: com.techgv.stash
+---
+- extendedWaitUntil:
+    visible: "Export your shelf.*"
+    timeout: 10000
+- assertNotVisible: "(Exported|Imported|Couldn't|That file).*"
+- assertNotVisible: ".*(Exporting|Reading the file|Importing)….*"

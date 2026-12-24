@@ -17,20 +17,27 @@ import com.techgv.stash.core.testing.FakePickedFile
 import com.techgv.stash.core.testing.SequenceIdGenerator
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** Files of other apps, all SYNTHETIC, through [StashShelfTransfer] into the real database. */
 class OtherAppImportTest {
     private val TestData.transfer
-        get() = StashShelfTransfer(database, settings, LinkImporter(database, SequenceIdGenerator("imported"), clock, zones), clock, zones, effects)
+        get() = StashShelfTransfer(
+            database, settings, LinkImporter(database, SequenceIdGenerator("imported"), clock, zones), clock, zones, effects, sync, appScope,
+        )
 
     private suspend fun TestData.check(file: ByteArray) = transfer.check(FakePickedFile(file, "export"))
 
@@ -136,6 +143,11 @@ class OtherAppImportTest {
     @Test
     fun aPocketFileMergesIntoTheShelf() = runTest {
         val here = TestData(this)
+        val requested = CompletableDeferred<String>()
+        here.network = { request ->
+            requested.complete(request.url.toString())
+            throw IOException("offline")
+        }
         val mine = savedItem("mine", url = "https://example.com/mine", title = "My title", addedAt = FIXTURE_NOW - 2.days)
         val alsoMine = savedItem("alsoMine", url = "https://example.com/also", addedAt = FIXTURE_NOW - 2.days)
         here.insert(mine, alsoMine)
@@ -177,7 +189,10 @@ class OtherAppImportTest {
         assertEquals(1, here.scheduler.applyCount, "one re-plan")
         assertEquals(1, here.widget.published.size, "one widget update")
         assertEquals(emptyList<BackgroundJob>(), here.jobs.scheduled)
-        assertTrue(here.requests.isEmpty(), "nothing is downloaded")
+        // The fetchers keep their real dispatcher, which virtual time does not move.
+        val first = withContext(Dispatchers.Default) { withTimeout(20.seconds) { requested.await() } }
+        assertEquals("https://example.com/new", first, "the new unread link gets its details")
+        assertTrue(here.requests.all { it == first }, "nothing is downloaded for the archive or for links that were here")
 
         assertEquals(ImportResult.Done(imported = 0, alreadyThere = 4), here.transfer.import(content), "the links can be collected again")
     }

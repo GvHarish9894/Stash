@@ -1,0 +1,20 @@
+# A JSON file without links is refused and changes nothing. scripts/e2e.sh puts fixtures/not-an-export.json where the dialog
+# finds it.
+appId: com.techgv.stash
+name: import-not-an-export
+tags:
+  - android
+  - ios
+  - export-import
+---
+- launchApp
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "not-an-export"
+- extendedWaitUntil:
+    visible: "No links in that file\\. Choose a Stash, Pocket, Instapaper or browser bookmarks file\\."
+    timeout: 10000
+- takeScreenshot: not-an-export
+- assertNotVisible: "Import \\d+ links?.*"

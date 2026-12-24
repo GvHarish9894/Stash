@@ -1,0 +1,26 @@
+# The same file a second time adds nothing and says so.
+appId: com.techgv.stash
+name: import-again
+tags:
+  - android
+  - ios
+  - export-import
+---
+- launchApp
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "stash-.*"
+- extendedWaitUntil:
+    visible: "Import 3 links exported on .*"
+    timeout: 10000
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 0 links · 3 were already on your shelf"
+    timeout: 10000
+- takeScreenshot: import-again
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "All · 3"
+    timeout: 10000
