@@ -42,6 +42,14 @@ import_other_apps() { # import_other_apps <device>
   step "$1" shared/import-bookmarks
   put_file reading-list.txt
   step "$1" shared/import-text-file
+  put_file instapaper-export.csv
+  step "$1" shared/import-instapaper
+  put_file omnivore-metadata.json
+  step "$1" shared/import-omnivore
+  put_file links-table.csv
+  step "$1" shared/import-links-table
+  put_file saved-page.html
+  step "$1" shared/import-saved-page
 }
 
 case "$target" in
