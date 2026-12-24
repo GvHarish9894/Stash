@@ -3,6 +3,7 @@
 #   scripts/e2e.sh <target> [extra maestro args, e.g. --include-tags smoke]
 # Targets: android-phone | android-foldable | android-tablet | android-desktop | android-resize
 #          ios-iphone | ios-ipad
+#          android-export-import | ios-export-import (no extra args; wipes the app and removes old exports)
 # Env: ANDROID_SERIAL (default: the first running emulator), IOS_DEVICE (simulator name or UDID),
 #      ORIENTATION=PORTRAIT|LANDSCAPE_LEFT (default PORTRAIT), SKIP_BUILD=1 to reuse the last build.
 # Results: build/e2e/<target>/ (junit report, screenshots, device.txt).
@@ -19,6 +20,26 @@ run() { # run <device> <flow path> [maestro args]
   shift 2
   maestro --device "$device" test -e ORIENTATION="${ORIENTATION:-PORTRAIT}" --format junit --output "$out/report.xml" \
     --test-output-dir "$out/artifacts" "$@" "$flows"
+}
+
+step() { # step <device> <flow>: one flow of a journey, with a report and artifacts of its own
+  local out="$out/${2//\//-}"
+  mkdir -p "$out"
+  run "$1" ".maestro/$2.yaml"
+}
+
+# The export / import journey. The flows build on each other; wipe and put_file do what a flow cannot, and each platform
+# defines them below.
+export_import() { # export_import <device> <android|ios>
+  step "$1" "$2/export"
+  wipe
+  step "$1" shared/import-after-wipe
+  step "$1" shared/import-again
+  put_file pending-link.json
+  step "$1" shared/import-pending-link
+  put_file not-an-export.json
+  step "$1" shared/import-not-an-export
+  step "$1" "$2/leave-file-dialogs"
 }
 
 case "$target" in
@@ -39,6 +60,7 @@ case "$target" in
       android-tablet) mode=2 ;;
       android-desktop) mode=3 ;;
       android-resize) mode=0 ;;
+      android-export-import) mode=0 ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
     trap 'resize 0' EXIT # leave the emulator in phone mode
@@ -52,6 +74,14 @@ case "$target" in
         resize "$next"
         run "$serial" .maestro/android/resize-after.yaml "$@"
       done
+    elif [[ "$target" == android-export-import ]]; then
+      wipe() { adb -s "$serial" shell pm clear com.techgv.stash >/dev/null; }
+      put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
+        adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
+        adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
+      }
+      adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
+      export_import "$serial" android
     else
       run "$serial" .maestro --exclude-tags ios "$@"
     fi
@@ -59,7 +89,7 @@ case "$target" in
   ios-*)
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
     case "$target" in
-      ios-iphone) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
+      ios-iphone | ios-export-import) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
       ios-ipad) device="${IOS_DEVICE:-iPad Pro 11-inch (M5)}" ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
@@ -72,7 +102,30 @@ case "$target" in
     xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
     xcrun simctl list devices booted | grep -B40 -F "$udid" | grep -E '^--|'"$udid" | tail -2 > "$out/device.txt"
     echo "orientation: ${ORIENTATION:-PORTRAIT}" >> "$out/device.txt"
-    run "$udid" .maestro --exclude-tags android "$@"
+    if [[ "$target" == ios-export-import ]]; then
+      # The folder behind On My iPhone, found by its app group.
+      for group in "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/AppGroup"/*; do
+        id="$(plutil -extract MCMMetadataIdentifier raw "$group/.com.apple.mobile_container_manager.metadata.plist")"
+        if [[ "$id" == group.com.apple.FileProvider.LocalStorage ]]; then files="$group/File Provider Storage"; fi
+      done
+      [[ -d "${files:-}" ]] || { echo "No On My iPhone folder in simulator $udid." >&2; exit 2; }
+      wipe() {
+        xcrun simctl uninstall "$udid" com.techgv.stash
+        xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
+      }
+      put_file() { # Files opens only what was saved through its own sheet: the exported file takes this content and name
+        saved="${saved:-$(ls "$files"/stash-*.json)}"
+        cat ".maestro/fixtures/$1" > "$saved"
+        [[ "$saved" == "$files/$1" ]] || mv "$saved" "$files/$1"
+        saved="$files/$1"
+        sleep 5 # Files gives no signal that it has seen the new name
+      }
+      # Replacing a file of the same name can keep Apple's sheet busy for most of a minute.
+      rm -f "$files"/stash-*.json "$files/pending-link.json" "$files/not-an-export.json"
+      export_import "$udid" ios
+    else
+      run "$udid" .maestro --exclude-tags android "$@"
+    fi
     ;;
   *) echo "Unknown target $target" >&2; exit 2 ;;
 esac
