@@ -4,6 +4,7 @@
 # Targets: android-phone | android-foldable | android-tablet | android-desktop | android-resize
 #          ios-iphone | ios-ipad
 #          android-export-import | ios-export-import (no extra args; wipes the app and removes old exports)
+#          android-import-other-apps | ios-import-other-apps (no extra args; wipes the app)
 # Env: ANDROID_SERIAL (default: the first running emulator), IOS_DEVICE (simulator name or UDID),
 #      ORIENTATION=PORTRAIT|LANDSCAPE_LEFT (default PORTRAIT), SKIP_BUILD=1 to reuse the last build.
 # Results: build/e2e/<target>/ (junit report, screenshots, device.txt).
@@ -42,6 +43,21 @@ export_import() { # export_import <device> <android|ios>
   step "$1" "$2/leave-file-dialogs"
 }
 
+# Files of other apps. Each flow starts from a clean app; put_file as above.
+import_other_apps() { # import_other_apps <device>
+  put_file pocket-export.csv
+  step "$1" shared/import-pocket
+  step "$1" shared/import-unreachable-page
+  put_file pocket-zipped.zip
+  step "$1" shared/import-zip
+  put_file notes.txt
+  step "$1" shared/import-no-links
+  put_file browser-bookmarks.html
+  step "$1" shared/import-bookmarks
+  put_file reading-list.txt
+  step "$1" shared/import-text-file
+}
+
 case "$target" in
   android-*)
     # Emulators only: never install on or drive a phone that happens to be plugged in.
@@ -60,7 +76,7 @@ case "$target" in
       android-tablet) mode=2 ;;
       android-desktop) mode=3 ;;
       android-resize) mode=0 ;;
-      android-export-import) mode=0 ;;
+      android-export-import | android-import-other-apps) mode=0 ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
     trap 'resize 0' EXIT # leave the emulator in phone mode
@@ -74,14 +90,19 @@ case "$target" in
         resize "$next"
         run "$serial" .maestro/android/resize-after.yaml "$@"
       done
-    elif [[ "$target" == android-export-import ]]; then
+    elif [[ "$target" == android-export-import || "$target" == android-import-other-apps ]]; then
       wipe() { adb -s "$serial" shell pm clear com.techgv.stash >/dev/null; }
       put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
         adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
+        adb -s "$serial" shell touch "/sdcard/Download/$1" # push keeps the file's date, and Recent leaves out old files
         adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
       }
-      adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
-      export_import "$serial" android
+      if [[ "$target" == android-import-other-apps ]]; then
+        import_other_apps "$serial"
+      else
+        adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
+        export_import "$serial" android
+      fi
     else
       run "$serial" .maestro --exclude-tags ios "$@"
     fi
@@ -89,7 +110,7 @@ case "$target" in
   ios-*)
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
     case "$target" in
-      ios-iphone | ios-export-import) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
+      ios-iphone | ios-export-import | ios-import-other-apps) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
       ios-ipad) device="${IOS_DEVICE:-iPad Pro 11-inch (M5)}" ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
@@ -102,7 +123,7 @@ case "$target" in
     xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
     xcrun simctl list devices booted | grep -B40 -F "$udid" | grep -E '^--|'"$udid" | tail -2 > "$out/device.txt"
     echo "orientation: ${ORIENTATION:-PORTRAIT}" >> "$out/device.txt"
-    if [[ "$target" == ios-export-import ]]; then
+    if [[ "$target" == ios-export-import || "$target" == ios-import-other-apps ]]; then
       # The folder behind On My iPhone, found by its app group.
       for group in "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/AppGroup"/*; do
         id="$(plutil -extract MCMMetadataIdentifier raw "$group/.com.apple.mobile_container_manager.metadata.plist")"
@@ -122,7 +143,12 @@ case "$target" in
       }
       # Replacing a file of the same name can keep Apple's sheet busy for most of a minute.
       rm -f "$files"/stash-*.json "$files/pending-link.json" "$files/not-an-export.json"
-      export_import "$udid" ios
+      if [[ "$target" == ios-import-other-apps ]]; then
+        step "$udid" ios/save-a-file
+        import_other_apps "$udid"
+      else
+        export_import "$udid" ios
+      fi
     else
       run "$udid" .maestro --exclude-tags android "$@"
     fi

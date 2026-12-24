@@ -1,0 +1,19 @@
+# Leaves a file in On My iPhone, the export of an empty shelf. Files opens only what was saved through its own sheet, so
+# scripts/e2e.sh gives this one the content and name of each fixture in turn.
+appId: com.techgv.stash
+name: ios-save-a-file
+tags:
+  - ios
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- tapOn: "Export your shelf.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+# Save, at the top right of a sheet that Maestro cannot see into (see export.yaml).
+- tapOn:
+    point: "87%,13%"
+- extendedWaitUntil:
+    visible: "Exported 0 links"
+    timeout: 60000

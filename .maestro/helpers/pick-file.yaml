@@ -1,4 +1,4 @@
-# "Import from a file" and then FILE, a JSON file's name without .json (a regex), in the system's dialog.
+# "Import from a file" and then FILE, a file's name without its extension (a regex), in the system's dialog.
 appId: com.techgv.stash
 ---
 - tapOn: "Import from a file.*"
@@ -10,9 +10,9 @@ appId: com.techgv.stash
           notVisible: "Import from a file"
           timeout: 10000
       - scrollUntilVisible:
-          element: "${FILE}\\.json"
+          element: "${FILE}\\.\\w+"
           direction: DOWN
-      - tapOn: "${FILE}\\.json"
+      - tapOn: "${FILE}\\.\\w+"
 - runFlow:
     when:
       platform: iOS
@@ -28,8 +28,8 @@ appId: com.techgv.stash
             - waitForAnimationToEnd
       - runFlow:
           when:
-            notVisible: "${FILE}.*, json,.*"
+            notVisible: "${FILE}.*, \\w+,.*"
           commands:
             - tapOn: "On My iPhone"
             - waitForAnimationToEnd
-      - tapOn: "${FILE}.*, json,.*"
+      - tapOn: "${FILE}.*, \\w+,.*"

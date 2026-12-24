@@ -1,0 +1,40 @@
+# An imported link whose page cannot be loaded keeps the title from its file. The page's host ends in .invalid, which never
+# resolves. The third failed try counts as final: one follows the import, one each return to the app. The device must be
+# online, or no try counts. scripts/e2e.sh puts fixtures/pocket-export.csv where the dialog finds it.
+appId: com.techgv.stash
+name: import-unreachable-page
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "pocket-export"
+- extendedWaitUntil:
+    visible: "Import 5 links from this Pocket file\\?"
+    timeout: 10000
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 5 links"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 10000
+- repeat:
+    times: 6
+    while:
+      notVisible: "Unread\\. Couldn.t load details\\. How to read slowly\\. articles\\.invalid, Mar 4, 2019.*"
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+      - extendedWaitUntil:
+          visible: "Unread\\. Couldn.t load details\\. How to read slowly\\. articles\\.invalid, Mar 4, 2019.*"
+          timeout: 5000
+          optional: true
+- assertVisible: "Unread\\. Couldn.t load details\\. How to read slowly\\. articles\\.invalid, Mar 4, 2019.*"
+- takeScreenshot: unreachable-page-keeps-title
