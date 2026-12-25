@@ -1,0 +1,42 @@
+# The streak sheet counts the links read in the last seven days, afresh each time it opens: 1 after the first, 2 after the
+# second. The minutes depend on the live pages, so only their phrase is checked. Needs the network for the links' titles.
+appId: com.techgv.stash
+name: weekly-recap
+tags:
+  - weekly-recap
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "example.com"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Example Domain.*"
+    timeout: 30000
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding - Wikipedia.*"
+    timeout: 30000
+- longPressOn: "Unread\\. Example Domain.*"
+- tapOn: "Mark as read"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Example Domain.*"
+- tapOn: "1-day reading streak, today done"
+- assertVisible: "1 item read in the last 7 days"
+- assertVisible: "[\\d,]+ minutes? read in the last 7 days"
+- assertVisible: "Best streak: 1 day"
+- takeScreenshot: weekly-recap-one-read
+- tapOn: "Close"
+- longPressOn: "Unread\\. Bookbinding - Wikipedia.*"
+- tapOn: "Mark as read"
+- extendedWaitUntil:
+    visible: "Read\\. Bookbinding - Wikipedia.*"
+    timeout: 5000
+- tapOn: "1-day reading streak, today done"
+- assertVisible: "2 items read in the last 7 days"
+- assertVisible: "Best streak: 1 day"
+- takeScreenshot: weekly-recap-two-read
