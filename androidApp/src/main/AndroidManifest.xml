@@ -19,8 +19,8 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
-            <!-- Notification taps, widget rows and other apps. Not BROWSABLE: no web page can open these. The icon's "Read
-                 something short" marks an item read, so it has no entry here: only its explicit shortcut starts it. -->
+            <!-- Notification taps, widget rows and other apps. Not BROWSABLE: no web page can open these. The icon's "Short
+                 read" marks an item read, so it has no entry here: only its explicit shortcut starts it. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
