@@ -22,6 +22,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -630,6 +631,41 @@ class StashJourneyTest {
             waitGone(hasText("SECTIONS"))
             waitForText("Paragraph 1 of Pane-under-settings", substring = true)
             test.onNodeWithText("Nothing open yet").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun backClosesTheTextOptionsBeforeTheReaderAndTheChoiceIsKept() {
+        for (width in listOf(PhoneWidth, TabletWidth)) {
+            var id = ItemId("")
+            journeyTest(width = width, seed = {
+                settings { it.copy(readerModeDefault = true) }
+                id = saveFetched("https://example.org/In-sans")
+                // Today's read already happened, so no celebration stands between the reader and the shelf.
+                bus.dispatch(Command.OpenItem(id))
+            }) {
+                val textOptions = labelled("Text options")
+                val sansChosen = hasText("Sans") and isSelected()
+                waitFor(cardMatcher(id))
+                card(id).performClick()
+                waitForText("Paragraph 1 of In-sans", substring = true)
+                test.onNode(textOptions).performClick()
+                waitForText("Sans")
+                test.onNode(sansChosen).assertDoesNotExist()
+                test.onNodeWithText("Sans").performClick()
+                waitFor(sansChosen)
+
+                pressBack()
+                waitGone(hasText("Sans"))
+                waitForText("Paragraph 1 of In-sans", substring = true)
+                pressBack()
+                waitGone(textOptions)
+
+                card(id).performClick()
+                waitForText("Paragraph 1 of In-sans", substring = true)
+                test.onNode(textOptions).performClick()
+                waitFor(sansChosen)
+            }
         }
     }
 
