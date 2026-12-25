@@ -55,7 +55,8 @@ class StreakSheetViewModel(
      * "Open links in" says so.
      */
     private suspend fun readShort() {
-        val item = items.shortestUnread() ?: return
+        // The sheet's button is off then; the app icon's shortcut is not.
+        val item = items.shortestUnread() ?: return showToast(StreakToast.NothingUnread)
         val result = bus.dispatch(Command.OpenItem(item.id)) as? DispatchResult.Done
         val open = if (settings.preferences.first().openLinksIn == OpenLinksIn.Browser) {
             StreakSheetEffect.OpenInBrowser(item.url)

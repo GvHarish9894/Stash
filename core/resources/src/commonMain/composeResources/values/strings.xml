@@ -258,6 +258,8 @@
     <string name="streak_day_not_read">%1$s, not read</string>
     <string name="streak_day_today_read">%1$s, today, read</string>
     <string name="streak_day_today_not_read">%1$s, today, not read yet</string>
+    <!-- The app icon's "Read something short" with nothing to read. -->
+    <string name="streak_toast_nothing_unread">Nothing unread on your shelf</string>
 
     <!-- Celebration -->
     <plurals name="celebration_a11y">
