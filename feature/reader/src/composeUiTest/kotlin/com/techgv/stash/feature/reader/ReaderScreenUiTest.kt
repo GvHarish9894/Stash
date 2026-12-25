@@ -715,6 +715,7 @@ class ReaderScreenUiTest {
         val page = object : WebScroll {
             override var offset = 0f
             override var range = 1_000f
+            override val height = 600f
             override val onArticle = true
             override fun moveTo(offset: Float) {
                 this.offset = offset

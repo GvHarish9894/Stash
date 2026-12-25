@@ -44,6 +44,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.techgv.stash.core.designsystem.theme.READER_TEXT_STEPS
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.SettingsRepository
@@ -239,7 +240,8 @@ class StashJourneyTest {
         var first = ItemId("")
         var second = ItemId("")
         journeyTest(width = TabletWidth, seed = {
-            settings { it.copy(readerModeDefault = true) }
+            // Large text: the fling must not reach the end, however late the tap is answered. Finished is stored as nothing.
+            settings { it.copy(readerModeDefault = true, readerTextStep = READER_TEXT_STEPS - 1) }
             first = saveFetched("https://example.org/First-pick")
             second = saveFetched("https://example.org/Second-pick")
             bus.dispatch(Command.OpenItem(first))

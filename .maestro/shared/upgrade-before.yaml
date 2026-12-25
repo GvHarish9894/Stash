@@ -12,9 +12,22 @@ tags:
     env:
       URL: "en.wikipedia.org/wiki/Bookbinding"
 - runFlow: ../helpers/allow-notifications.yaml
+# Version 1.0.0 asks that over the new card, and on iOS the tap on Allow then opens the card too.
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    when:
+      notVisible: "Close and return to Stash"
+    commands:
+      - extendedWaitUntil:
+          visible: "Unread\\. Bookbinding - Wikipedia.*"
+          timeout: 30000
+      - tapOn: "Unread\\. Bookbinding - Wikipedia.*"
 - extendedWaitUntil:
-    visible: "Unread\\. Bookbinding - Wikipedia.*"
-    timeout: 30000
+    visible: "Close and return to Stash"
+    timeout: 10000
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
 - runFlow:
     file: ../helpers/export-import-add-link.yaml
     env:
@@ -22,12 +35,8 @@ tags:
 - extendedWaitUntil:
     visible: "Unread\\. Bookmark - Wikipedia.*"
     timeout: 30000
-- tapOn: "Unread\\. Bookbinding - Wikipedia.*"
 - extendedWaitUntil:
-    visible: "Close and return to Stash"
-    timeout: 10000
-- tapOn: "Close and return to Stash"
-- runFlow: ../helpers/dismiss-celebration.yaml
-- assertVisible: "Read\\. Bookbinding - Wikipedia.*"
+    visible: "Read\\. Bookbinding - Wikipedia.*"
+    timeout: 30000
 - assertVisible: "1-day reading streak, today done"
 - takeScreenshot: before-the-upgrade

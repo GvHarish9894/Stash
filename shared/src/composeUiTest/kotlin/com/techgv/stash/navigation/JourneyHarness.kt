@@ -180,7 +180,7 @@ internal class Journey(
 
     /** Swipes the reader-mode text up, [fast] enough to fling on its own afterwards. */
     fun scrollText(fast: Boolean = false) = test.onNode(readerText).performTouchInput {
-        swipe(center, center.copy(y = center.y - 200.dp.toPx()), durationMillis = if (fast) 80 else 600)
+        swipe(center, center.copy(y = center.y - 200.dp.toPx()), durationMillis = if (fast) 160 else 600)
     }
 
     private val readerText = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasAnyDescendant(hasText("Paragraph 1 of", substring = true))
