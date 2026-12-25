@@ -1,5 +1,6 @@
 # The reader's text options: sans, loose lines and the sepia page change the article behind the sheet and are still chosen
-# after the app was closed. The screenshots show the page before and after, and both backgrounds in the dark theme.
+# after the app was closed. The screenshots show the page before and after, its italic words included (the sans font has no
+# italic of its own), and both backgrounds in the dark theme. On a tablet the sheet covers the shelf as well.
 # Needs the network.
 appId: com.techgv.stash
 name: reader-typography
@@ -7,24 +8,33 @@ tags:
   - reader-typography
 ---
 - runFlow: ../helpers/launch.yaml
+# The light theme first, whatever the device is set to
+- tapOn: "Settings"
+- tapOn: "Parchment"
+- tapOn: "Back to shelf"
 - runFlow:
     file: ../helpers/export-import-add-link.yaml
     env:
-      URL: "en.wikipedia.org/wiki/Bookbinding"
-- runFlow: ../helpers/allow-notifications.yaml
+      URL: "en.wikipedia.org/wiki/Moby-Dick"
+# iOS asks about notifications now. Its driver answers when it comes to the next tap; a tap on "Allow" would go through to
+# the card underneath.
 - extendedWaitUntil:
-    visible: "Unread\\. Bookbinding.*"
+    visible: "Unread\\. Moby-Dick.*"
     timeout: 30000
-- tapOn: "Unread\\. Bookbinding.*"
+- tapOn: "Unread\\. Moby-Dick.*"
 - tapOn: "Reader mode.*"
-- scrollUntilVisible: # below the article's first picture
-    element: "Bookbinding is the process of assembling a book.*"
-    direction: DOWN
-- takeScreenshot: reader-typography-before
+- extendedWaitUntil:
+    visible: "From Wikipedia, the free encyclopedia"
+    timeout: 20000
+# Selected text gives up its handles and its menu, which would lie over the sheet
+- longPressOn: "From Wikipedia, the free encyclopedia"
+- assertVisible: "Copy"
 - tapOn: "Text options.*"
-# Not while the sheet slides in: the tap would land where the option was
+# Not while the sheet slides in: a tap would land where the option was
 - waitForAnimationToEnd:
     timeout: 3000
+- assertNotVisible: "Copy"
+- takeScreenshot: reader-typography-sheet-after-selection
 - runFlow:
     file: ../helpers/text-option-chosen.yaml
     env:
@@ -37,6 +47,20 @@ tags:
     file: ../helpers/text-option-chosen.yaml
     env:
       OPTION: "Theme"
+# The sheet has the window to itself. The tap is on the dimmed part: beside the page on a phone, on the shelf's streak chip
+# on a tablet. It closes the sheet and opens nothing.
+- assertNotVisible: "Add link"
+- tapOn:
+    point: "3%,13%"
+- assertNotVisible: "Line spacing"
+- assertNotVisible: "Reminders"
+- scrollUntilVisible: # begins in bold italic
+    element: "Moby-Dick; or, The Whale is an 1851 epic novel.*"
+    direction: DOWN
+- takeScreenshot: reader-typography-before
+- tapOn: "Text options.*"
+- waitForAnimationToEnd:
+    timeout: 3000
 - tapOn: "Sans"
 - tapOn: "Loose"
 - tapOn: "Sepia"
@@ -44,6 +68,8 @@ tags:
     file: ../helpers/text-option-chosen.yaml
     env:
       OPTION: "Sepia"
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: reader-typography-options
 # System back closes the sheet and leaves the reader open; iOS has no back button
 - runFlow:
@@ -68,12 +94,12 @@ tags:
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: "Read\\. Bookbinding.*"
+    visible: "Read\\. Moby-Dick.*"
     timeout: 20000
-- tapOn: "Read\\. Bookbinding.*"
+- tapOn: "Read\\. Moby-Dick.*"
 - tapOn: "Reader mode.*"
 - scrollUntilVisible:
-    element: "Bookbinding is the process of assembling a book.*"
+    element: "Moby-Dick; or, The Whale is an 1851 epic novel.*"
     direction: DOWN
 - takeScreenshot: reader-typography-night-sepia
 - tapOn: "Text options.*"
