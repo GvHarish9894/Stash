@@ -3,10 +3,10 @@ package com.techgv.stash.di
 import org.koin.core.module.Module
 
 /**
- * The platform's capability bindings, one `actual` per platform. Each must bind all fourteen `core:platform`
+ * The platform's capability bindings, one `actual` per platform. Each must bind all fifteen `core:platform`
  * capabilities: `ShareInbox`, `NotificationScheduler`, `WidgetPublisher`, `BackgroundJobs`, `Connectivity`,
  * `BrowserLauncher`, `ShareSheet`, `Clipboard`, `WidgetPinner`, `AppIconSwitcher`, `AppLocale`, `A11yPrefs`,
- * `NotificationPermission` and `FilePicker`.
+ * `NotificationPermission`, `FilePicker` and `DriveAccess` (which only the data layer uses), and `DeviceInfo`.
  *
  * How features reach capabilities: feature modules cannot see `core:platform` (dependency rule 2), so they never call
  * a capability.

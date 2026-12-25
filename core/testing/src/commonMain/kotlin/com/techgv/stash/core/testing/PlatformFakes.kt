@@ -1,10 +1,12 @@
 package com.techgv.stash.core.testing
 
+import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.SharedPayload
 import com.techgv.stash.core.model.WidgetSnapshot
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DriveAccess
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.platform.ShareInbox
@@ -91,4 +93,36 @@ class FakeConnectivity(var online: Boolean = true, var unmetered: Boolean = fals
     override fun isOnline(): Boolean = online
 
     override fun isUnmetered(): Boolean = online && unmetered
+}
+
+/**
+ * Hands out `token-1`, `token-2`, … [agrees] scripts the user's answer to Google's dialog; clear [granted] to take the
+ * permission away behind the app's back.
+ */
+class FakeDriveAccess(var availability: BackupAvailability = BackupAvailability.Available, var agrees: Boolean = true) : DriveAccess {
+    var granted = false
+
+    /** Every account [token] was asked for, and every token it was told was refused. */
+    val accounts = mutableListOf<String>()
+    val rejected = mutableListOf<String>()
+    private var tokens = 0
+
+    override suspend fun availability(): BackupAvailability = availability
+
+    override suspend fun request(): String? {
+        granted = agrees
+        return next()
+    }
+
+    override suspend fun token(account: String, rejected: String?): String? {
+        accounts += account
+        rejected?.let { this.rejected += it }
+        return next()
+    }
+
+    override suspend fun revoke(account: String) {
+        granted = false
+    }
+
+    private fun next(): String? = if (granted) "token-${++tokens}" else null
 }

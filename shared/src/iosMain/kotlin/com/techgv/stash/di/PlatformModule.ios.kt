@@ -12,6 +12,8 @@ import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DeviceInfo
+import com.techgv.stash.core.platform.DriveAccess
 import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.IosA11yPrefs
 import com.techgv.stash.core.platform.IosAppIconSwitcher
@@ -20,6 +22,7 @@ import com.techgv.stash.core.platform.IosBackgroundJobs
 import com.techgv.stash.core.platform.IosBrowserLauncher
 import com.techgv.stash.core.platform.IosClipboard
 import com.techgv.stash.core.platform.IosConnectivity
+import com.techgv.stash.core.platform.IosDriveAccess
 import com.techgv.stash.core.platform.IosFilePicker
 import com.techgv.stash.core.platform.IosNotificationPermission
 import com.techgv.stash.core.platform.IosNotificationScheduler
@@ -39,6 +42,7 @@ import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import platform.Foundation.NSBundle
+import platform.UIKit.UIDevice
 
 /**
  * The App Group container's path, or the app's Application Support directory when the app was signed without the
@@ -85,5 +89,7 @@ actual val platformModule: Module = module {
     single<AppLocale> { IosAppLocale() }
     single<A11yPrefs> { IosA11yPrefs() }
     single<FilePicker> { IosFilePicker() }
+    single<DriveAccess> { IosDriveAccess }
+    single { DeviceInfo(UIDevice.currentDevice.name, get<AppInfo>().version) }
     single { AppInfo(NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "") }
 }

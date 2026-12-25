@@ -22,6 +22,8 @@ import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DeviceInfo
+import com.techgv.stash.core.platform.DriveAccess
 import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.platform.NotificationScheduler
@@ -36,6 +38,7 @@ import com.techgv.stash.core.testing.FakeBackgroundJobs
 import com.techgv.stash.core.testing.FakeBrowserLauncher
 import com.techgv.stash.core.testing.FakeClipboard
 import com.techgv.stash.core.testing.FakeConnectivity
+import com.techgv.stash.core.testing.FakeDriveAccess
 import com.techgv.stash.core.testing.FakeFilePicker
 import com.techgv.stash.core.testing.FakeWidgetPinner
 import com.techgv.stash.core.testing.FakeNotificationScheduler
@@ -51,7 +54,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.time.Clock
 
-/** The fourteen capabilities, as `core:testing` fakes. */
+/** The fifteen capabilities, as `core:testing` fakes. */
 val fakeCapabilitiesModule = module {
     single<ShareInbox> { FakeShareInbox() }
     single<NotificationScheduler> { FakeNotificationScheduler() }
@@ -67,6 +70,8 @@ val fakeCapabilitiesModule = module {
     single<A11yPrefs> { FakeA11yPrefs() }
     single<NotificationPermission> { FakeNotificationPermission() }
     single<FilePicker> { FakeFilePicker() }
+    single<DriveAccess> { FakeDriveAccess() }
+    single { DeviceInfo("Test phone", "test") }
     single { AppInfo("test") }
 }
 
@@ -89,7 +94,8 @@ suspend fun assertStashGraphResolves(setUp: KoinApplication.() -> Unit = {}, var
             ShelfTransfer::class, ZoneProvider::class, Clock::class, ReminderTextRenderer::class,
             ShareInbox::class, NotificationScheduler::class, WidgetPublisher::class, BackgroundJobs::class,
             Connectivity::class, BrowserLauncher::class, ShareSheet::class, Clipboard::class, WidgetPinner::class,
-            AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, FilePicker::class, AppInfo::class,
+            AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, FilePicker::class, DriveAccess::class,
+            DeviceInfo::class, AppInfo::class,
         ).forEach { koin.get<Any>(it) }
         koin.get<CoroutineScope>(APPLICATION_SCOPE)
     } finally {
