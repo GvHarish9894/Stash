@@ -52,10 +52,7 @@ tags:
 - runFlow: ../helpers/dismiss-celebration.yaml
 - assertVisible: "Read\\. Bookbinding.*"
 # Another of the app's four icons: the launcher then starts another entry of the app
-- tapOn: "Settings"
-- scrollUntilVisible:
-    element: "App language"
-    direction: DOWN
+- runFlow: ../helpers/app-icon-setting.yaml
 - tapOn: "Ink"
 - assertVisible: "App icon changed to Ink"
 - runFlow: ../helpers/icon-shortcuts.yaml
@@ -66,10 +63,7 @@ tags:
     timeout: 20000
 - tapOn: "Cancel"
 # The icon outlives a wipe of the app's data, so the first one is put back
-- tapOn: "Settings"
-- scrollUntilVisible:
-    element: "App language"
-    direction: DOWN
+- runFlow: ../helpers/app-icon-setting.yaml
 - tapOn:
     text: "Leather"
     below: "App icon"

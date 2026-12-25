@@ -1,0 +1,12 @@
+# From the shelf to "App icon" in Settings, which has two panes on a large window.
+appId: com.techgv.stash
+---
+- tapOn: "Settings"
+- runFlow:
+    when:
+      visible: "SECTIONS"
+    commands:
+      - tapOn: "Home screen and language"
+- scrollUntilVisible:
+    element: "App language"
+    direction: DOWN
