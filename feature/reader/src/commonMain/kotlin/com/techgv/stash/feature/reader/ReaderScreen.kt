@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -200,8 +202,8 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
             val speaking = listening?.paused == false
             val listenFocus = remember { FocusRequester() }
             Column(if (speaking) Modifier.keepScreenOn() else Modifier) {
-                // The bar under the text keeps clear of the navigation bar for both.
-                val text = if (listening != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+                // The bar under the text keeps clear of a navigation bar at the bottom for both.
+                val text = if (listening != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier
                 ReaderModeView(
                     article.article, state.textStep, onTextStep, text.weight(1f).then(place.modifier), place.scroll,
                     onLinkClick = { onIntent(ReaderIntent.OpenLink(it)) },
