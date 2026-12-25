@@ -116,8 +116,13 @@ class AndroidSpeaker(private val context: Context) : Speaker {
 
     private suspend fun startEngine(): TextToSpeech? {
         val ready = CompletableDeferred<Boolean>()
-        // On a device without an engine it answers before the constructor returns.
-        val tts = TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }
+        val tts = try {
+            // On a device without an engine it answers before the constructor returns.
+            TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }
+        } catch (e: RuntimeException) {
+            // The engine's app does not let others use it.
+            return null
+        }
         try {
             if (withTimeoutOrNull(ENGINE_START) { ready.await() } == true) {
                 tts.setAudioAttributes(attributes)
