@@ -67,10 +67,12 @@ class DriveFilesTest {
 
     private val facts = BackupFacts("install-1", "Pixel 9", links = 1_240, Instant.parse("2026-11-10T08:30:00Z"), formatVersion = 1)
 
-    private fun fileJson(id: String, properties: String) = """{"id":"$id","appProperties":{$properties}}"""
+    private fun fileJson(id: String, properties: String, uploadedOn: String = "2026-11-10") =
+        """{"id":"$id","createdTime":"${uploadedOn}T08:31:00.123Z","appProperties":{$properties}}"""
 
-    private fun backupJson(id: String) =
-        fileJson(id, """"installation":"install-1","device":"Pixel 9","links":"1240","exportedAt":"2026-11-10T08:30:00Z","version":"1"""")
+    private fun backupJson(id: String, uploadedOn: String = "2026-11-10") = fileJson(
+        id, """"installation":"install-1","device":"Pixel 9","links":"1240","exportedAt":"2026-11-10T08:30:00Z","version":"1"""", uploadedOn,
+    )
 
     private class Bytes(private val content: ByteArray, private val piece: Int = 8 * 1024) : PickedFile {
         override val name = null
@@ -82,22 +84,22 @@ class DriveFilesTest {
     // ---- listing -------------------------------------------------------------------------------------------------
 
     @Test
-    fun aListingFollowsEveryPageAndKeepsDrivesOrder() = runTest {
+    fun aListingFollowsEveryPageAndPutsTheLastUploadedFirst() = runTest {
+        // All with the same date of their own, as from a phone whose clock stands still: only Drive's clock counts.
         val drive = drive { request ->
             when (request.url.parameters["pageToken"]) {
-                null -> json("""{"nextPageToken":"p 2","files":[${backupJson("a")},${backupJson("b")}]}""")
+                null -> json("""{"nextPageToken":"p 2","files":[${backupJson("middle", "2026-11-05")},${backupJson("oldest", "2025-12-31")}]}""")
                 "p 2" -> json("""{"nextPageToken":"p3","files":[]}""")
-                else -> json("""{"files":[${backupJson("c")}]}""")
+                else -> json("""{"files":[${backupJson("newest", "2026-11-09")}]}""")
             }
         }
 
-        assertEquals(listOf("a", "b", "c").map { StoredBackup(it, facts) }, drive.list())
+        assertEquals(listOf("newest", "middle", "oldest").map { StoredBackup(it, facts) }, drive.list())
 
         assertEquals(listOf(null, "p 2", "p3"), requests.map { it.url.parameters["pageToken"] })
         for (request in requests) {
             assertEquals("/drive/v3/files", request.url.encodedPath)
             assertEquals("appDataFolder", request.url.parameters["spaces"], "never the user's own files")
-            assertEquals("createdTime desc", request.url.parameters["orderBy"])
         }
     }
 
@@ -105,8 +107,9 @@ class DriveFilesTest {
     fun filesThatAreNoBackupsAreLeftOut() = runTest {
         val good = """"installation":"install-1","device":"Pixel 9","links":"1240","exportedAt":"2026-11-10T08:30:00Z","version":"1""""
         val foreign = listOf(
-            """{"id":"no-properties"}""",
-            """{"appProperties":{$good}}""",
+            """{"id":"no-properties","createdTime":"2026-11-10T08:31:00Z"}""",
+            """{"id":"no-upload-time","appProperties":{$good}}""",
+            fileJson("no-id", good).replace("\"id\":\"no-id\",", ""),
             fileJson("empty", ""),
             fileJson("other-app", """"kind":"settings""""),
             fileJson("words", good.replace("\"1240\"", "\"many\"")),
@@ -189,7 +192,7 @@ class DriveFilesTest {
         val metadata = Json.parseToJsonElement((requests.first().body as TextContent).text).jsonObject
 
         // Drive refuses a property of more than 124 bytes, name and value together.
-        val stored = drive { json("""{"files":[{"id":"x","appProperties":${metadata["appProperties"]}}]}""") }.list().single()
+        val stored = drive { json("""{"files":[{"id":"x","createdTime":"2026-11-10T08:31:00Z","appProperties":${metadata["appProperties"]}}]}""") }.list().single()
         assertTrue(name.startsWith(stored.facts.deviceName) && stored.facts.deviceName.length > 20, stored.facts.deviceName)
         assertTrue("device".length + stored.facts.deviceName.encodeToByteArray().size in 118..124)
         assertEquals(facts, stored.facts.copy(deviceName = facts.deviceName))

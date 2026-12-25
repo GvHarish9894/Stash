@@ -58,22 +58,29 @@ class DriveFiles(private val client: HttpClient, private val token: suspend (rej
         (response.json()["user"] as? JsonObject)?.text("emailAddress") ?: throw BackupException(BackupProblem.Other)
     }
 
-    /** Every backup, the last uploaded first by Drive's own clock. Files that do not carry a backup's facts are left out. */
-    suspend fun list(): List<StoredBackup> = buildList {
+    /**
+     * Every backup, the last uploaded first by Drive's own clock. Sorted here: old backups are deleted by this order. Files
+     * that do not carry a backup's facts are left out.
+     */
+    suspend fun list(): List<StoredBackup> {
+        val found = mutableListOf<Pair<Instant, StoredBackup>>()
         var page: String? = null
         do {
             page = call(HttpMethod.Get, FILES, {
                 parameter("spaces", APP_FOLDER)
-                parameter("orderBy", "createdTime desc")
                 parameter("pageSize", PAGE_SIZE)
-                parameter("fields", "nextPageToken,files(id,appProperties)")
+                parameter("fields", "nextPageToken,files(id,createdTime,appProperties)")
                 page?.let { parameter("pageToken", it) }
             }) { response ->
                 val answer = response.json()
-                (answer["files"] as? JsonArray)?.forEach { file -> (file as? JsonObject)?.toStoredBackup()?.let(::add) }
+                (answer["files"] as? JsonArray)?.forEach { file ->
+                    val uploadedAt = (file as? JsonObject)?.text("createdTime")?.let(Instant::parseOrNull) ?: return@forEach
+                    file.toStoredBackup()?.let { found += uploadedAt to it }
+                }
                 answer.text("nextPageToken").orEmpty()
             }.ifEmpty { null }
         } while (page != null)
+        return found.sortedByDescending { (uploadedAt, _) -> uploadedAt }.map { (_, backup) -> backup }
     }
 
     /**

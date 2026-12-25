@@ -4,9 +4,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.techgv.stash.core.database.StashDatabase
+import com.techgv.stash.core.domain.BackupRepository
+import com.techgv.stash.core.domain.BackupResult
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ManualLink
@@ -21,18 +25,18 @@ import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.network.createStashHttpClient
 import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DeviceInfo
+import com.techgv.stash.core.platform.DriveAccess
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ShareInbox
 import com.techgv.stash.core.platform.WidgetPublisher
 import com.techgv.stash.core.testing.FakeBackgroundJobs
 import com.techgv.stash.core.testing.FakeConnectivity
+import com.techgv.stash.core.testing.FakeDriveAccess
 import com.techgv.stash.core.testing.FakeNotificationScheduler
 import com.techgv.stash.core.testing.FakeShareInbox
 import com.techgv.stash.core.testing.FakeWidgetPublisher
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -46,11 +50,14 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Clock
 
 class DataModuleTest {
     @Test
-    fun everyBindingResolvesAndTheGraphSavesALink() = runTest {
+    fun everyBindingResolvesAndTheGraphSavesALinkAndBacksItUp() = runTest {
+        val drive = FakeDrive()
         val appScope = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext.job))
         val app = koinApplication {
             modules(
@@ -63,12 +70,15 @@ class DataModuleTest {
                             (FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-koin-${Random.nextLong().toULong()}.preferences_pb").toString().toPath()
                         }
                     }
-                    single<HttpClient> { createStashHttpClient(MockEngine { respondError(HttpStatusCode.ServiceUnavailable) }) }
+                    // Answers pages with an error, so the link keeps the title it was saved with.
+                    single<HttpClient> { createStashHttpClient(drive.engine) }
                     single<ShareInbox> { FakeShareInbox() }
                     single<NotificationScheduler> { FakeNotificationScheduler() }
                     single<WidgetPublisher> { FakeWidgetPublisher() }
                     single<BackgroundJobs> { FakeBackgroundJobs() }
                     single<Connectivity> { FakeConnectivity() }
+                    single<DriveAccess> { FakeDriveAccess() }
+                    single { DeviceInfo("Test phone", "1.1.0") }
                     single<ReminderTextRenderer> { testRenderer }
                     single(APPLICATION_SCOPE) { appScope }
                 },
@@ -79,7 +89,7 @@ class DataModuleTest {
         listOf(
             CommandBus::class, ItemRepository::class, SettingsRepository::class, StreakRepository::class,
             ReminderRepository::class, ReaderRepository::class, RecentSearchRepository::class, StashSync::class,
-            ShelfTransfer::class, ZoneProvider::class,
+            ShelfTransfer::class, ZoneProvider::class, BackupRepository::class,
         ).forEach { koin.get<Any>(it) }
         assertEquals(Clock.System, koin.get<Clock>())
 
@@ -89,6 +99,13 @@ class DataModuleTest {
         )
         assertIs<DispatchResult.Done>(save)
         koin.get<StashSync>().onForeground()
+
+        // Through the lazy import, StashSync and the engine, which need each other.
+        val backups = koin.get<BackupRepository>()
+        assertNull(assertNotNull(backups.connect()).offer)
+        assertEquals(BackupResult.Done(links = 1), backups.backUpNow())
+        val content = assertIs<ImportCheck.Ready>(backups.open(backups.list().single())).content
+        assertEquals(ImportResult.Done(imported = 0, alreadyThere = 1), backups.restore(content))
 
         // The owner of the application scope stops it before the database closes.
         appScope.coroutineContext.job.cancelAndJoin()

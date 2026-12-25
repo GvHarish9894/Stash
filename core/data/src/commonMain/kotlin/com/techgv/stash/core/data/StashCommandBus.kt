@@ -208,11 +208,14 @@ internal class StashCommandBus(
             return@withContext storageFailure
         }
         if (before?.let { it.reminderSettings() != after.reminderSettings() } == true) effects.requestRefresh()
+        if (before?.let { it.backupSchedule() != after.backupSchedule() } == true) effects.scheduleBackup(after.backup)
         DispatchResult.Done(affected = 0)
     }
 
     // The settings that change the reminder plan or its rendered text.
     private fun UserPreferences.reminderSettings() = listOf(dailyReminder, reminderTime, streakSaver, language)
+
+    private fun UserPreferences.backupSchedule() = listOf(backup.on, backup.frequency, backup.wifiOnly)
 
     private companion object {
         const val CHUNK = 500

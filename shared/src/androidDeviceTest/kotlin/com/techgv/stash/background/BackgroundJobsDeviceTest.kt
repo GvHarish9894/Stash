@@ -11,6 +11,12 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
 import androidx.test.platform.app.InstrumentationRegistry
 import com.techgv.stash.core.data.MetadataFetchOutcome
+import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.CommandBus
+import com.techgv.stash.core.domain.LinkCapturePolicy
+import com.techgv.stash.core.domain.ManualLink
+import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.model.BackupPreferences
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
@@ -18,6 +24,7 @@ import com.techgv.stash.core.platform.Connectivity
 import com.techgv.stash.core.testing.FakeBackgroundJobs
 import com.techgv.stash.core.testing.FakeConnectivity
 import com.techgv.stash.withStashKoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.koin.dsl.module
 import java.util.concurrent.TimeUnit
@@ -106,6 +113,55 @@ class BackgroundJobsDeviceTest {
         withStashKoin { koin ->
             TestListenableWorkerBuilder<DailyMaintenanceWorker>(context).build().doWork()
             assertTrue(BackgroundJob.DownloadArticles in (koin.get<BackgroundJobs>() as FakeBackgroundJobs).scheduled)
+        }
+    }
+
+    @Test
+    fun aBackupIsLookedForOnceADayOnTheNetworkTheUserAllowsWithTheBatteryNotLow() {
+        jobs.schedule(BackgroundJob.Backup(wifiOnly = true))
+        val wifi = unique(WorkManagerBackgroundJobs.BACKUP).single()
+        assertEquals(NetworkType.UNMETERED, wifi.constraints.requiredNetworkType)
+        assertTrue(wifi.constraints.requiresBatteryNotLow())
+        assertEquals(TimeUnit.DAYS.toMillis(1), wifi.periodicityInfo?.repeatIntervalMillis)
+        // The test driver never reports the constraints met, so the job is still waiting.
+        assertEquals(WorkInfo.State.ENQUEUED, wifi.state)
+
+        jobs.schedule(BackgroundJob.Backup(wifiOnly = false))
+        val any = unique(WorkManagerBackgroundJobs.BACKUP).single()
+        assertEquals(wifi.id, any.id, "the same job with another network, not a second one")
+        assertEquals(NetworkType.CONNECTED, any.constraints.requiredNetworkType)
+        assertTrue(any.constraints.requiresBatteryNotLow())
+    }
+
+    @Test
+    fun aCancelledBackupJobIsGoneAndANewOneStartsAfresh() {
+        jobs.cancelBackup()
+        jobs.schedule(BackgroundJob.Backup(wifiOnly = true))
+        val first = unique(WorkManagerBackgroundJobs.BACKUP).single()
+        jobs.cancelBackup()
+        assertEquals(WorkInfo.State.CANCELLED, unique(WorkManagerBackgroundJobs.BACKUP).single().state)
+        jobs.schedule(BackgroundJob.Backup(wifiOnly = true))
+        val again = unique(WorkManagerBackgroundJobs.BACKUP).single()
+        assertNotEquals(first.id, again.id)
+        assertEquals(WorkInfo.State.ENQUEUED, again.state)
+    }
+
+    @Test
+    fun theBackupWorkerIsDoneWhenNothingIsDueAndRetriesWhenItHasNoNetwork() = runTest {
+        withStashKoin { koin ->
+            koin.loadModules(listOf(module { single<Connectivity> { FakeConnectivity(online = false) } }))
+            suspend fun run() = TestListenableWorkerBuilder<BackupWorker>(context).build().doWork()
+            assertEquals(ListenableWorker.Result.success(), run(), "switched off")
+            val capture = (LinkCapturePolicy.validateManual("https://example.org/backup") as ManualLink.Valid).capture
+            val bus = koin.get<CommandBus>()
+            bus.dispatch(Command.SaveLink(capture, null))
+            val before = koin.get<SettingsRepository>().preferences.first().backup
+            try {
+                bus.dispatch(Command.ChangeSetting { it.copy(backup = BackupPreferences(on = true)) })
+                assertEquals(ListenableWorker.Result.retry(), run())
+            } finally {
+                bus.dispatch(Command.ChangeSetting { it.copy(backup = before) })
+            }
         }
     }
 

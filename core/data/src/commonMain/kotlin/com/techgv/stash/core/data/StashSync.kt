@@ -40,6 +40,7 @@ class StashSync internal constructor(
     private val effects: SideEffects,
     private val jobs: BackgroundJobs,
     private val ticks: LocalTicks,
+    private val backups: BackupEngine,
     private val maxCacheBytes: Long = ARTICLE_CACHE_MAX_BYTES,
 ) {
     private val running = Mutex()
@@ -56,8 +57,9 @@ class StashSync internal constructor(
      * republish the widget, schedule the next `DailyMaintenance`. Then fetch metadata for pending items, least recently
      * attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
      * steps, and the fetching one reads the pending list again when its pass ends, skipping the items it already
-     * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. The
-     * call that fetched then downloads articles for reading offline ([downloadArticles]).
+     * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. Then a
+     * backup that is overdue runs, with the details just fetched in it, and the call that fetched downloads articles for
+     * reading offline ([downloadArticles]).
      */
     suspend fun onForeground() = catchUp(localSteps = true)
 
@@ -87,7 +89,9 @@ class StashSync internal constructor(
             }
             isolated { jobs.schedule(BackgroundJob.DailyMaintenance) }
         }
-        if (fetchPending()) isolated { downloadArticles() }
+        val fetched = fetchPending()
+        if (localSteps) isolated { backups.catchUp() }
+        if (fetched) isolated { downloadArticles() }
     }
 
     /** False when another catch-up is fetching: it fetches this call's items too. */
@@ -118,6 +122,9 @@ class StashSync internal constructor(
      * and while the user's switch is on. False when it stopped early or could not start: run it again later.
      */
     suspend fun downloadArticles(): Boolean = downloader.run()
+
+    /** The `Backup` job: backs the shelf up if one is due. False when it failed in a way that may pass: run it again later. */
+    suspend fun backUp(): Boolean = backups.backUpIfDue()
 
     /** Pull to refresh: every failed item goes back to pending with a fresh set of attempts and is fetched now. */
     suspend fun refetchFailedMetadata() {

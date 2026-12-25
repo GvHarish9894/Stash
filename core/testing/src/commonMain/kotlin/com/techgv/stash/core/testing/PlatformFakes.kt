@@ -83,8 +83,17 @@ class FakeBackgroundJobs : BackgroundJobs {
     /** Every call, in order, including repeats; use `.toSet()` for what the OS would hold. */
     val scheduled = mutableListOf<BackgroundJob>()
 
+    /** The backup job the OS would hold now. */
+    var backup: BackgroundJob.Backup? = null
+        private set
+
     override fun schedule(job: BackgroundJob) {
         scheduled += job
+        if (job is BackgroundJob.Backup) backup = job
+    }
+
+    override fun cancelBackup() {
+        backup = null
     }
 }
 

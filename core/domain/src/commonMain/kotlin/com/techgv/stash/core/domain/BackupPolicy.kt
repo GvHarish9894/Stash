@@ -11,15 +11,10 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-enum class BackupDue {
-    Yes,
-
-    /** Due, but the user's network choice does not allow the connection there is. */
-    NoNetwork,
-    No,
-}
-
-/** When a scheduled backup runs, which backups make room for a new one, and when the user hears of a failure. */
+/**
+ * When a scheduled backup runs (it is due, and no [networkProblem] keeps it back), which backups make room for a new one,
+ * and when the user hears of a failure.
+ */
 object BackupPolicy {
     /** How many backups of one installation are kept. */
     const val KEPT = 7
@@ -31,24 +26,24 @@ object BackupPolicy {
     val TOLD_AFTER: Duration = 3.days
 
     /**
-     * Counts local days, not hours: a daily job that runs a few minutes earlier than the day before must still find its
-     * backup due. A last backup dated after [now] was made before the clock was set back; its date says nothing, so it
-     * holds nothing up. [changed] is asked last: whether the shelf holds anything the last backup does not.
+     * Switched on, the interval has passed and something [changed] since the last backup, which is asked only when the
+     * rest says yes. The interval counts local days, not hours: a daily job that runs a few minutes earlier than the day
+     * before must still find its backup due. A last backup dated after [now] was made before the clock was set back; its
+     * date says nothing, so it holds nothing up.
      */
-    inline fun due(
-        backup: BackupPreferences,
-        online: Boolean,
-        unmetered: Boolean,
-        now: Instant,
-        zone: TimeZone,
-        changed: () -> Boolean,
-    ): BackupDue {
+    suspend fun isDue(backup: BackupPreferences, now: Instant, zone: TimeZone, changed: suspend () -> Boolean): Boolean {
         val interval = backup.frequency.days
-        if (!backup.on || interval == null) return BackupDue.No
+        if (!backup.on || interval == null) return false
         val last = backup.lastSuccess?.at
-        if (last != null && last <= now && StreakEngine.dayOf(last, zone).daysUntil(StreakEngine.dayOf(now, zone)) < interval) return BackupDue.No
-        if (!changed()) return BackupDue.No
-        return if (if (backup.wifiOnly) unmetered else online) BackupDue.Yes else BackupDue.NoNetwork
+        val passed = last == null || last > now || StreakEngine.dayOf(last, zone).daysUntil(StreakEngine.dayOf(now, zone)) >= interval
+        return passed && changed()
+    }
+
+    /** What keeps a scheduled backup off the network there is now; null when nothing does. */
+    fun networkProblem(backup: BackupPreferences, online: Boolean, unmetered: Boolean): BackupProblem? = when {
+        !online -> BackupProblem.Offline
+        backup.wifiOnly && !unmetered -> BackupProblem.NoWifi
+        else -> null
     }
 
     fun justFailed(failure: BackupFailure?, now: Instant): Boolean =
@@ -62,8 +57,23 @@ object BackupPolicy {
     fun expired(stored: List<StoredBackup>, installationId: String): List<StoredBackup> =
         stored.filter { it.facts.installationId == installationId }.drop(KEPT - 1)
 
-    /** What Settings asks the user to look at: at once what only they can solve, anything else after [TOLD_AFTER]. */
-    fun problemToTell(failure: BackupFailure?, now: Instant): BackupProblem? = failure?.problem?.takeIf {
-        it == BackupProblem.AccessLost || it == BackupProblem.StorageFull || now - failure.since >= TOLD_AFTER
+    /**
+     * What to remember after one more failure, [last] being the one remembered since the last success. Not getting as far
+     * as the storage says nothing about a problem there, so one that only the user can solve stays.
+     */
+    fun failureAfter(last: BackupFailure?, problem: BackupProblem, now: Instant): BackupFailure {
+        val noNetwork = problem == BackupProblem.Offline || problem == BackupProblem.NoWifi
+        return BackupFailure(
+            problem = last?.problem?.takeIf { noNetwork && it.isForTheUser } ?: problem,
+            since = minOf(last?.since ?: now, now),
+            at = now,
+        )
     }
+
+    /** What Settings asks the user to look at: at once what only they can solve, anything else after [TOLD_AFTER]. */
+    fun problemToTell(failure: BackupFailure?, now: Instant): BackupProblem? =
+        failure?.problem?.takeIf { it.isForTheUser || now - failure.since >= TOLD_AFTER }
+
+    /** Whether trying again is of no use before the user did something about it. */
+    val BackupProblem.isForTheUser: Boolean get() = this == BackupProblem.AccessLost || this == BackupProblem.StorageFull
 }

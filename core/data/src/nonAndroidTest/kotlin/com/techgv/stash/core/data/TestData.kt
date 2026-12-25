@@ -25,6 +25,7 @@ import com.techgv.stash.core.model.SharedPayload
 import com.techgv.stash.core.model.WidgetSnapshot
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
+import com.techgv.stash.core.platform.DeviceInfo
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.platform.ShareInbox
@@ -84,6 +85,9 @@ internal class TestData(
     val clock: TestClock = TestClock(),
     var network: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { throw IOException("offline") },
     settingsFile: DataStore<Preferences>? = null,
+    /** Where backups go; hand one to two phones of the same user. */
+    val cloud: FakeBackupBackend = FakeBackupBackend(),
+    backend: (SettingsStore) -> BackupBackend = { cloud },
 ) {
     val zones = ZoneProvider { zone }
     val ids = SequenceIdGenerator()
@@ -124,6 +128,7 @@ internal class TestData(
     }
     private val jobsOrFailure = object : BackgroundJobs {
         override fun schedule(job: BackgroundJob) = if ("jobs" in failing) error("jobs down") else jobs.schedule(job)
+        override fun cancelBackup() = jobs.cancelBackup()
     }
     val inbox = FakeShareInbox()
     val ticks = LocalTicks(clock, zones)
@@ -136,7 +141,17 @@ internal class TestData(
     val reader = StashReaderRepository(database, ReaderFetcher(client), clock, maxCacheBytes = 10_000)
     val downloader = ArticleDownloader(database, ReaderFetcher(client), clock, settings, connectivity, maxCacheBytes = 10_000)
     val recentSearches = StashRecentSearchRepository(database, clock)
-    val sync = StashSync(inboxOrFailure, bus, metadata, downloader, database, settings, clock, effects, jobsOrFailure, ticks, maxCacheBytes = 10_000)
+
+    /** Exists only once a test creates it: [BackupEngineTest] and its like do. */
+    val backupDirectory = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-backups-${Random.nextLong().toULong()}"
+    val shelfTransfer: StashShelfTransfer by lazy {
+        StashShelfTransfer(database, settings, LinkImporter(database, SequenceIdGenerator("imported"), clock, zones), clock, zones, effects, sync, appScope)
+    }
+    val backups = BackupEngine(
+        backend(settings), lazy { shelfTransfer }, database, settings, effects, connectivity, DeviceInfo("Test phone", "1.1.0"),
+        { "installation-${Random.nextLong().toULong()}" }, clock, zones, backupDirectory,
+    )
+    val sync: StashSync = StashSync(inboxOrFailure, bus, metadata, downloader, database, settings, clock, effects, jobsOrFailure, ticks, backups, maxCacheBytes = 10_000)
 
     /** Runs the work a command started on the test scheduler, including the fan-out after its coalescing window. */
     fun settle() {

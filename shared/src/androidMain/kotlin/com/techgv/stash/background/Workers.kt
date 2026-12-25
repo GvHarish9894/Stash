@@ -45,6 +45,13 @@ class DownloadArticlesWorker(context: Context, params: WorkerParameters) : Corou
     override suspend fun doWork(): Result = if (sync.downloadArticles()) Result.success() else Result.retry()
 }
 
+/** `BackgroundJob.Backup`: retried with backoff only while the failure may pass by itself; else tomorrow's run is soon enough. */
+class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), KoinComponent {
+    private val sync: StashSync by inject()
+
+    override suspend fun doWork(): Result = if (sync.backUp()) Result.success() else Result.retry()
+}
+
 /**
  * `BackgroundJob.DailyMaintenance`: the same catch-up the app runs on every foreground. It has no constraints, so the
  * articles it could not download on a metered network are left to the job that waits for an unmetered one.
