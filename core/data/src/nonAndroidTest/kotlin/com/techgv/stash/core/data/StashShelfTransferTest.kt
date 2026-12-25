@@ -83,7 +83,7 @@ class StashShelfTransferTest {
         savedItem("unread", addedAt = FIXTURE_NOW - 1.days, description = "हिंदी, “quotes”\n\"and\" \\ 📚", imageUrl = "https://img/1.jpg", faviconUrl = "https://f/1.ico", sourceApp = "com.android.chrome"),
         savedItem("pending", addedAt = FIXTURE_NOW - 2.days, readingMinutes = null, fetchStatus = FetchStatus.Pending),
         savedItem("failed", addedAt = FIXTURE_NOW - 2.days, fetchStatus = FetchStatus.Failed, contentType = ContentType.Video),
-        savedItem("read", ItemLifecycle.Read, addedAt = FIXTURE_NOW - 3.days),
+        savedItem("read", ItemLifecycle.Read, addedAt = FIXTURE_NOW - 3.days, readProgress = 0.4f),
         savedItem("archived", ItemLifecycle.Archived, addedAt = FIXTURE_NOW - 9.days, contentType = ContentType.Repository),
         savedItem("deleted", ItemLifecycle.Deleted, addedAt = FIXTURE_NOW - 9.days),
     )
@@ -568,6 +568,45 @@ class StashShelfTransferTest {
         here.import(exportText(streak = """{"days":[],"unreadZeroSince":"-1000000000-01-01T00:00:00Z"}""").encodeToByteArray())
         assertEquals(Instant.fromEpochMilliseconds(0), here.database.appStateDao().unreadZeroSince())
         assertEquals(0, here.streak.observeStreak().first().count)
+    }
+
+    // ---- reading progress ----------------------------------------------------------------------------------------
+
+    @Test
+    fun theProgressIsANumberInTheFileAndLeftOutWhenThereIsNone() = runTest {
+        val data = TestData(this)
+        data.insert(savedItem("half", readProgress = 0.4f), savedItem("new"))
+        val text = data.export().decodeToString()
+        assertTrue(""""updatedAt":"2026-11-12T10:00:00Z","readProgress":0.4}""" in text, text)
+        assertEquals(1, text.split("readProgress").size - 1, "only on the item that has one")
+        assertTrue(""""version":1,""" in text, "an older app can still read the file")
+    }
+
+    @Test
+    fun onlyANumberFromTheMiddleOfAnArticleIsTakenAsProgress() = runTest {
+        val cases = mapOf(
+            "0.4" to 0.4f, "4e-1" to 0.4f, "0.03" to 0.03f,
+            // The top and the end of the page, like in the app.
+            "0" to null, "1" to null,
+            "-0.4" to null, "40" to null, "1e999" to null, "\"0.4\"" to null, "\"half\"" to null, "true" to null, "null" to null,
+            "[0.4]" to null, "{\"share\":0.4}" to null,
+        )
+        for ((json, expected) in cases) {
+            val here = TestData(this)
+            assertEquals(ImportResult.Done(1, 0), here.import(exportText(itemText(more = ""","readProgress":$json""")).encodeToByteArray()), json)
+            assertEquals(expected, here.item("a")!!.readProgress, json)
+            here.close()
+        }
+    }
+
+    @Test
+    fun anOlderFileWithoutProgressKeepsTheProgressThisPhoneHas() = runTest {
+        val here = TestData(this)
+        here.insert(savedItem("a", addedAt = FIXTURE_NOW - 5.days, readProgress = 0.4f))
+        // Without the member, and changed later than the copy here.
+        assertEquals(ImportResult.Done(imported = 0, alreadyThere = 1), here.import(exportText(itemText()).encodeToByteArray()))
+        assertEquals("A", here.item("a")!!.title)
+        assertEquals(0.4f, here.item("a")!!.readProgress)
     }
 
     // ---- what the file tells about the user ----------------------------------------------------------------------
