@@ -79,6 +79,16 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+/** What an import brought, from a file or from a backup. */
+internal fun ImportResult.message(): UiText = when (this) {
+    is ImportResult.Done -> {
+        val new = plural(Res.plurals.toast_imported, imported, grouped(imported))
+        val already = plural(Res.plurals.toast_import_already, alreadyThere, grouped(alreadyThere))
+        if (alreadyThere == 0) new else text(Res.string.toast_import_summary, new, already)
+    }
+    ImportResult.Failed -> text(Res.string.toast_import_failed)
+}
+
 class SettingsViewModel(
     private val settings: SettingsRepository,
     private val items: ItemRepository,
@@ -348,15 +358,7 @@ class SettingsViewModel(
         ui.update { it.copy(importConfirm = null, fileWork = ShelfFileWork.Importing) }
         val result = transfer.import(content)
         ui.update { it.copy(fileWork = null) }
-        val message = when (result) {
-            is ImportResult.Done -> {
-                val imported = plural(Res.plurals.toast_imported, result.imported, grouped(result.imported))
-                val already = plural(Res.plurals.toast_import_already, result.alreadyThere, grouped(result.alreadyThere))
-                if (result.alreadyThere == 0) imported else text(Res.string.toast_import_summary, imported, already)
-            }
-            ImportResult.Failed -> text(Res.string.toast_import_failed)
-        }
-        toast(message, FILE_TOAST_DURATION)
+        toast(result.message(), FILE_TOAST_DURATION)
     }
 
     private fun cancelImport() {

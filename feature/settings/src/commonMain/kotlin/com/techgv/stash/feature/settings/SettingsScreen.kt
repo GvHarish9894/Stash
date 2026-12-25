@@ -105,6 +105,7 @@ import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
+import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.ReminderLevel
@@ -178,6 +179,7 @@ import com.techgv.stash.core.resources.settings_preview_note
 import com.techgv.stash.core.resources.settings_preview_reminder
 import com.techgv.stash.core.resources.settings_preview_reminder_body
 import com.techgv.stash.core.resources.settings_privacy
+import com.techgv.stash.core.resources.settings_privacy_backup_body
 import com.techgv.stash.core.resources.settings_privacy_body
 import com.techgv.stash.core.resources.settings_reader_default
 import com.techgv.stash.core.resources.settings_reader_default_body
@@ -230,7 +232,8 @@ import kotlin.time.Duration
  * list on the start side and the selected group beside it. [initialSection] scrolls to (or selects) a group, e.g. the
  * streak sheet's "Reminders". Values the OS owns arrive as parameters: [canChangeIcon] hides the app-icon block,
  * [languageInApp] picks between the language picker and a row that opens the system settings, [currentLanguageTag]
- * marks the selected language, [previewTimeout] gives how long a reminder preview stays (asked for each preview).
+ * marks the selected language, [previewTimeout] gives how long a reminder preview stays (asked for each preview). The
+ * backup rows have a state and intents of their own.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -243,13 +246,16 @@ fun SettingsScreen(
     currentLanguageTag: String?,
     appVersion: String,
     previewTimeout: () -> Duration,
+    backup: BackupState,
+    onBackup: (BackupIntent) -> Unit,
     modifier: Modifier = Modifier,
     initialSection: SettingsSection? = null,
 ) {
     val c = Stash.colors
+    BackHandler(enabled = backup.hasTopLayer) { onBackup(BackupIntent.CloseTopLayer) }
     BackHandler(enabled = state.hasTopLayer) { onIntent(SettingsIntent.DismissTopLayer) }
     val group: @Composable (SettingsSection) -> Unit = { section ->
-        SettingsGroupFor(section, state, onIntent, canChangeIcon, languageInApp, currentLanguageTag, appVersion, previewTimeout)
+        SettingsGroupFor(section, state, onIntent, canChangeIcon, languageInApp, currentLanguageTag, appVersion, previewTimeout, backup, onBackup)
     }
     // Opening the screen moves focus to its back button (the first focusable child of the header).
     val headerFocus = remember { FocusRequester() }
@@ -280,7 +286,7 @@ fun SettingsScreen(
                 )
             }
         }
-        ToastHost(state.toast?.resolve().orEmpty(), 32.dp)
+        ToastHost((state.toast ?: backup.toast)?.resolve().orEmpty(), 32.dp)
     }
 }
 
@@ -361,6 +367,8 @@ private fun SettingsGroupFor(
     currentLanguageTag: String?,
     appVersion: String,
     previewTimeout: () -> Duration,
+    backup: BackupState,
+    onBackup: (BackupIntent) -> Unit,
 ) {
     val c = Stash.colors
     val p = state.prefs
@@ -524,12 +532,17 @@ private fun SettingsGroupFor(
                     )
                 }
             }
-            // Decision D1: the two "Phase 2" rows stay as they were and do nothing.
             SettingsSection.Account -> {
-                SettingsRow(str(Res.string.settings_sign_in), str(Res.string.settings_sign_in_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
-                SettingsDivider()
-                SettingsRow(str(Res.string.settings_drive_backup), str(Res.string.settings_drive_backup_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
-                SettingsDivider()
+                if (backup.availability == BackupAvailability.Unsupported) {
+                    // Decision D1: on iOS the two "Phase 2" rows stay as they were and do nothing.
+                    SettingsRow(str(Res.string.settings_sign_in), str(Res.string.settings_sign_in_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
+                    SettingsDivider()
+                    SettingsRow(str(Res.string.settings_drive_backup), str(Res.string.settings_drive_backup_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
+                    SettingsDivider()
+                } else if (backup.availability != null) {
+                    BackupRows(backup, onBackup)
+                    SettingsDivider()
+                }
                 ShelfFileRows(state, onIntent)
             }
             SettingsSection.Data -> {
@@ -563,7 +576,7 @@ private fun SettingsGroupFor(
                     trailingIcon = StashIcons.external(),
                 )
                 SettingsDivider()
-                SettingsRow(str(Res.string.settings_privacy), str(Res.string.settings_privacy_body))
+                SettingsRow(str(Res.string.settings_privacy), str(if (backup.prefs.on) Res.string.settings_privacy_backup_body else Res.string.settings_privacy_body))
                 SettingsDivider()
                 SettingsRow(str(Res.string.settings_version)) { Txt(appVersion, Stash.type.callout, c.inkFaded) }
             }
@@ -600,16 +613,15 @@ private fun ShelfFileRows(state: SettingsState, onIntent: (SettingsIntent) -> Un
             enabled = work == null, chevron = false,
         )
     } else {
-        Box(Modifier.padding(horizontal = Stash.spacing.xxs, vertical = 2.dp)) {
-            InlineConfirm(
-                importQuestion(confirm), importDetail(confirm),
-                str(Res.string.common_cancel), { onIntent(SettingsIntent.CancelImport) },
-                str(Res.string.settings_import_action), { onIntent(SettingsIntent.ConfirmImport) }, Stash.colors.primary, Color.Transparent, bordered = false,
-                focusRequester = remember { FocusRequester() },
-            )
-        }
+        ImportQuestion(confirm, { onIntent(SettingsIntent.CancelImport) }, { onIntent(SettingsIntent.ConfirmImport) })
     }
 }
+
+@Composable
+internal fun ImportQuestion(confirm: ImportConfirm, onCancel: () -> Unit, onImport: () -> Unit) = Question(
+    importQuestion(confirm), importDetail(confirm),
+    str(Res.string.common_cancel), onCancel, str(Res.string.settings_import_action), onImport, Stash.colors.primary,
+)
 
 /** "Import 1,240 links from this Pocket file?", in the words that fit what wrote the file. */
 @Composable

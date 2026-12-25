@@ -1,7 +1,10 @@
 package com.techgv.stash.core.testing
 
+import com.techgv.stash.core.domain.BackupRepository
+import com.techgv.stash.core.domain.BackupResult
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
+import com.techgv.stash.core.domain.Connected
 import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.ImportCheck
 import com.techgv.stash.core.domain.ImportContent
@@ -13,11 +16,16 @@ import com.techgv.stash.core.domain.RecentSearches
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.domain.ShelfTransfer
+import com.techgv.stash.core.model.BackupAvailability
+import com.techgv.stash.core.model.BackupException
+import com.techgv.stash.core.model.BackupPreferences
+import com.techgv.stash.core.model.BackupProblem
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.PlannedNotification
 import com.techgv.stash.core.model.ReaderArticle
 import com.techgv.stash.core.model.RecentSearch
+import com.techgv.stash.core.model.StoredBackup
 import com.techgv.stash.core.model.UserPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -99,5 +107,55 @@ class FakeShelfTransfer(
     override suspend fun import(content: ImportContent): ImportResult {
         imported += content
         return result(content)
+    }
+}
+
+/**
+ * Scripts what each function returns. Like the data layer, [connect] and [disconnect] write to [settings]. [calls] records
+ * every call; set [failure] to make them throw.
+ */
+class FakeBackupRepository(private val settings: FakeSettingsRepository = FakeSettingsRepository()) : BackupRepository {
+    var availability = BackupAvailability.Available
+    override val running = MutableStateFlow(false)
+    val calls = mutableListOf<String>()
+    var failure: BackupProblem? = null
+
+    /** Runs in the middle of each call; suspend here to look at the screen meanwhile. */
+    var during: suspend (call: String) -> Unit = {}
+
+    var account = "reader@example.com"
+    var connected: Connected? = Connected(offer = null)
+    var result: BackupResult = BackupResult.Done(links = 1)
+    var stored: List<StoredBackup> = emptyList()
+    var opened: (StoredBackup) -> ImportCheck = { ImportCheck.Unreadable }
+    var restored: (ImportContent) -> ImportResult = { ImportResult.Done(imported = it.linkCount, alreadyThere = 0) }
+
+    private suspend fun <T> call(name: String, answer: () -> T): T {
+        calls += name
+        during(name)
+        failure?.let { throw BackupException(it) }
+        return answer()
+    }
+
+    override suspend fun availability(): BackupAvailability = availability
+
+    override suspend fun connect(): Connected? = call("connect") {
+        connected.also { if (it != null) change { backup -> backup.copy(on = true, account = account, lastFailure = null) } }
+    }
+
+    override suspend fun disconnect() = call("disconnect") {
+        change { it.copy(on = false, account = null, lastSuccess = null, lastFailure = null) }
+    }
+
+    override suspend fun backUpNow(): BackupResult = call("backUpNow") { result }
+
+    override suspend fun list(): List<StoredBackup> = call("list") { stored }
+
+    override suspend fun open(backup: StoredBackup): ImportCheck = call("open ${backup.id}") { opened(backup) }
+
+    override suspend fun restore(content: ImportContent): ImportResult = call("restore") { restored(content) }
+
+    private fun change(transform: (BackupPreferences) -> BackupPreferences) {
+        settings.preferences.value = settings.preferences.value.let { it.copy(backup = transform(it.backup)) }
     }
 }

@@ -477,6 +477,72 @@
     <string name="settings_privacy_body">Everything stays on this device. No account, no tracking.</string>
     <string name="settings_version">Version</string>
 
+    <!-- Settings: backup to Google Drive (Android). Title and description of its switch are settings_drive_backup(_body). -->
+    <string name="settings_backup_no_play_services">Needs Google Play services, which are missing or out of date on this device.</string>
+    <string name="settings_backup_connecting">Connecting to Google Drive…</string>
+    <!-- 1: the e-mail of the Google account. -->
+    <string name="settings_backup_account">Connected as %1$s</string>
+    <!-- 2: a date, such as "Nov 10, 2026". -->
+    <plurals name="settings_backup_offer">
+        <item quantity="one">Restore %1$s link from %2$s?</item>
+        <item quantity="other">Restore %1$s links from %2$s?</item>
+    </plurals>
+    <string name="settings_backup_offer_detail">Your shelf is empty, and this is the newest backup in your Google Drive.</string>
+    <string name="settings_backup_restore_action">Restore</string>
+    <string name="settings_backup_paused">Backup is paused</string>
+    <string name="settings_backup_paused_access">Stash may no longer use its folder in your Google Drive. Tap to connect again.</string>
+    <string name="settings_backup_paused_full">Your Google Drive is full. Free up some space there, then tap to try again.</string>
+    <string name="settings_backup_paused_wifi">There was no Wi-Fi for three days or more. Connect to Wi-Fi, or tap to back up over mobile data now.</string>
+    <string name="settings_backup_paused_offline">Google Drive could not be reached for three days or more. Check your internet connection, then tap to try again.</string>
+    <string name="settings_backup_paused_other">It has not worked for three days or more. Tap to try again.</string>
+    <string name="settings_backup_last">Last backup</string>
+    <string name="settings_backup_last_none">None yet</string>
+    <plurals name="settings_backup_links">
+        <item quantity="one">%1$s link</item>
+        <item quantity="other">%1$s links</item>
+    </plurals>
+    <string name="settings_backup_size_kb">%1$d KB</string>
+    <!-- 1: whole megabytes, 2: tenths. -->
+    <string name="settings_backup_size_mb">%1$d.%2$d MB</string>
+    <string name="settings_backup_now">Back up now</string>
+    <string name="settings_backup_now_body">Right away, also over mobile data</string>
+    <string name="settings_backup_running">Backing up…</string>
+    <string name="settings_backup_frequency">How often</string>
+    <string name="backup_frequency_daily">Daily</string>
+    <string name="backup_frequency_weekly">Weekly</string>
+    <string name="backup_frequency_by_hand">Manual</string>
+    <string name="settings_backup_wifi_only">Wi-Fi only</string>
+    <string name="settings_backup_wifi_only_body">Scheduled backups never use mobile data</string>
+    <string name="settings_backup_restore">Restore from a backup</string>
+    <string name="settings_backup_restore_body">Adds its links to your shelf and removes none</string>
+    <string name="settings_backup_listing">Looking for your backups…</string>
+    <string name="settings_backup_opening">Getting the backup…</string>
+    <string name="settings_backup_restoring">Restoring…</string>
+    <string name="settings_backup_list_empty">There are no backups in your Google Drive yet</string>
+    <string name="settings_backup_disconnect">Disconnect Google Drive</string>
+    <string name="settings_backup_disconnect_body">Stops backing up and gives the permission back</string>
+    <!-- 1: the e-mail of the Google account. -->
+    <string name="settings_backup_disconnect_confirm">Disconnect %1$s?</string>
+    <string name="settings_backup_disconnect_detail">Stash stops backing up. The backups you have stay in your Google Drive.</string>
+    <string name="settings_backup_disconnect_action">Disconnect</string>
+    <!-- Instead of settings_privacy_body while the backup is on. -->
+    <string name="settings_privacy_backup_body">Your shelf stays on this device and, as a backup, in your own Google Drive. No tracking.</string>
+    <string name="toast_backup_declined">Stash was not allowed to use your Google Drive, so nothing is backed up.</string>
+    <string name="toast_backup_connect_failed">Couldn't connect to Google Drive, so nothing is backed up.</string>
+    <string name="toast_backup_disconnected">Google Drive is disconnected</string>
+    <plurals name="toast_backup_done">
+        <item quantity="one">Backed up %1$s link</item>
+        <item quantity="other">Backed up %1$s links</item>
+    </plurals>
+    <string name="toast_backup_up_to_date">Nothing new since the last backup</string>
+    <string name="toast_backup_empty">Your shelf is empty, so there is nothing to back up</string>
+    <string name="toast_backup_access">Stash may no longer use its folder in your Google Drive. Connect again.</string>
+    <string name="toast_backup_full">Your Google Drive is full. Free up some space there and try again.</string>
+    <string name="toast_backup_offline">Couldn't reach Google Drive. Check your internet connection and try again.</string>
+    <string name="toast_backup_missing">That backup is no longer in your Google Drive</string>
+    <string name="toast_backup_failed">Google Drive couldn't do that. Try again later.</string>
+    <string name="toast_backup_damaged">This backup is damaged. Choose an older one.</string>
+
     <!-- Setting option labels -->
     <string name="theme_auto">Auto</string>
     <string name="theme_parchment">Parchment</string>

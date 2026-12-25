@@ -4,6 +4,7 @@ import com.techgv.stash.AppInfo
 import com.techgv.stash.core.data.APPLICATION_SCOPE
 import com.techgv.stash.core.data.StashSync
 import com.techgv.stash.core.database.StashDatabase
+import com.techgv.stash.core.domain.BackupRepository
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.ReaderRepository
@@ -91,7 +92,7 @@ suspend fun assertStashGraphResolves(setUp: KoinApplication.() -> Unit = {}, var
         listOf(
             CommandBus::class, ItemRepository::class, SettingsRepository::class, StreakRepository::class,
             ReminderRepository::class, ReaderRepository::class, RecentSearchRepository::class, StashSync::class,
-            ShelfTransfer::class, ZoneProvider::class, Clock::class, ReminderTextRenderer::class,
+            ShelfTransfer::class, BackupRepository::class, ZoneProvider::class, Clock::class, ReminderTextRenderer::class,
             ShareInbox::class, NotificationScheduler::class, WidgetPublisher::class, BackgroundJobs::class,
             Connectivity::class, BrowserLauncher::class, ShareSheet::class, Clipboard::class, WidgetPinner::class,
             AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, FilePicker::class, DriveAccess::class,

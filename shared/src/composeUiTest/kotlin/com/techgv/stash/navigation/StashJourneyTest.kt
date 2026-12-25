@@ -52,12 +52,14 @@ import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.SwipeAction
 import com.techgv.stash.core.platform.A11yPrefs
 import com.techgv.stash.core.platform.BrowserLauncher
+import com.techgv.stash.core.platform.DriveAccess
 import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.testing.FakeA11yPrefs
 import com.techgv.stash.core.testing.FakeBrowserLauncher
+import com.techgv.stash.core.testing.FakeDriveAccess
 import com.techgv.stash.core.testing.FakeFilePicker
 import com.techgv.stash.core.testing.FakeNotificationPermission
 import com.techgv.stash.core.testing.FakePickedFile
@@ -366,6 +368,31 @@ class StashJourneyTest {
             // The import fetched the link's details, and a page's own title replaces the one from the file.
             waitFor(labelled("Title-of-the-page"))
         }
+    }
+
+    @Test
+    fun aBackupThatCannotBeConnectedSaysSoAndStaysOffAlsoAfterLeavingSettings() = journeyTest {
+        val drive = koin.get<DriveAccess>() as FakeDriveAccess
+        val switch = hasText("Back up to Google Drive") and isToggleable()
+        drive.agrees = false
+        test.onNodeWithContentDescription("Settings").performClick()
+        settingsRow("Back up to Google Drive")
+        test.onNode(switch).assertIsOff().performClick()
+        waitForText("Stash was not allowed to use your Google Drive, so nothing is backed up.")
+        test.onNode(switch).assertIsOff()
+
+        // The user agrees, but no Drive answers: the mock network serves pages.
+        drive.agrees = true
+        test.onNode(switch).performClick()
+        waitForText("Couldn't connect to Google Drive, so nothing is backed up.")
+        test.onNode(switch).assertIsOff()
+        assertFalse(koin.get<SettingsRepository>().preferences.first().backup.on)
+
+        pressBack()
+        waitFor(searchPill)
+        test.onNodeWithContentDescription("Settings").performClick()
+        settingsRow("Back up to Google Drive")
+        test.onNode(switch).assertIsOff()
     }
 
     @Test

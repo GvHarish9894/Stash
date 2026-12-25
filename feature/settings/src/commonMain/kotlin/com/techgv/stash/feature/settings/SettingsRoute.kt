@@ -59,6 +59,8 @@ fun SettingsRoute(
 ) {
     val viewModel = koinViewModel<SettingsViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val backupViewModel = koinViewModel<BackupViewModel>()
+    val backup by backupViewModel.state.collectAsStateWithLifecycle()
     val requestPermission by rememberUpdatedState(requestNotificationPermission)
     val applyIcon by rememberUpdatedState(setAppIcon)
     LaunchedEffect(viewModel) {
@@ -87,6 +89,6 @@ fun SettingsRoute(
     val previewTimeout = remember(recommendedTimeout) { { recommendedTimeout(ReminderPreviewTimeout) } }
     SettingsScreen(
         state, viewModel::onIntent, widthClass, canChangeIcon, languageInApp, currentLanguageTag, appVersion, previewTimeout,
-        modifier, initialSection,
+        backup, backupViewModel::onIntent, modifier, initialSection,
     )
 }
