@@ -1,5 +1,6 @@
 package com.techgv.stash.di
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
@@ -58,9 +59,13 @@ actual val platformModule: Module = module {
     single<NotificationPermission> { AndroidNotificationPermission(androidContext()) }
     single<FilePicker> { SafFilePicker(androidContext()) }
     single<DriveAccess> { GoogleDriveAccess(androidContext()) }
-    single { DeviceInfo(deviceName(androidContext()), get<AppInfo>().version) }
+    single { DeviceInfo(deviceId(androidContext()), deviceName(androidContext()), get<AppInfo>().version) }
     single { AppInfo(androidContext().packageManager.getPackageInfo(androidContext().packageName, 0).versionName.orEmpty()) }
 }
+
+/** Android makes one per app and device, and keeps it outside the app's data. Only ever used hashed with something random. */
+@SuppressLint("HardwareIds")
+private fun deviceId(context: Context): String = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
 
 /** The name its owner gave the device in the system settings, or the model without one. */
 private fun deviceName(context: Context): String =

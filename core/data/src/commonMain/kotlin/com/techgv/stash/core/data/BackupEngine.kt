@@ -211,8 +211,14 @@ internal class BackupEngine(
         return "$shelf $exported".encodeUtf8().sha256().hex()
     }
 
-    private suspend fun installationId(): String =
-        checkNotNull(change { if (it.installationId == null) it.copy(installationId = ids.next()) else it }.installationId)
+    /**
+     * The stored random id mixed with the device: some manufacturers copy an app's data to a new phone, and the two must
+     * not delete each other's backups.
+     */
+    private suspend fun installationId(): String {
+        val made = change { if (it.installationId == null) it.copy(installationId = ids.next()) else it }.installationId
+        return "$made ${device.id}".encodeUtf8().sha256().hex().take(INSTALLATION_ID_LENGTH)
+    }
 
     private fun networkProblem(backup: BackupPreferences): BackupProblem? =
         BackupPolicy.networkProblem(backup, connectivity.isOnline(), connectivity.isUnmetered())
@@ -255,5 +261,8 @@ internal class BackupEngine(
 
     private companion object {
         const val PIECE = 64 * 1024
+
+        /** 128 bits in hexadecimal. */
+        const val INSTALLATION_ID_LENGTH = 32
     }
 }

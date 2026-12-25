@@ -90,6 +90,9 @@ actual val platformModule: Module = module {
     single<A11yPrefs> { IosA11yPrefs() }
     single<FilePicker> { IosFilePicker() }
     single<DriveAccess> { IosDriveAccess }
-    single { DeviceInfo(UIDevice.currentDevice.name, get<AppInfo>().version) }
+    single {
+        val device = UIDevice.currentDevice
+        DeviceInfo(device.identifierForVendor?.UUIDString.orEmpty(), device.name, get<AppInfo>().version)
+    }
     single { AppInfo(NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "") }
 }

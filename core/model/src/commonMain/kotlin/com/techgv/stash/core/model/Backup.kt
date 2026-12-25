@@ -13,7 +13,7 @@ data class BackupPreferences(
     val wifiOnly: Boolean = true,
     /** The connected account's e-mail; it stays while the backup is only switched off. */
     val account: String? = null,
-    /** Random and made once: tells this installation's backups from the others in the same storage. */
+    /** Random and made once: with the device, it tells this installation's backups from the others in the same storage. */
     val installationId: String? = null,
     val lastSuccess: BackupSuccess? = null,
     /** Null again after the next success. */

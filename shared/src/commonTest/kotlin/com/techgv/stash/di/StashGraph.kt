@@ -72,7 +72,7 @@ val fakeCapabilitiesModule = module {
     single<NotificationPermission> { FakeNotificationPermission() }
     single<FilePicker> { FakeFilePicker() }
     single<DriveAccess> { FakeDriveAccess() }
-    single { DeviceInfo("Test phone", "test") }
+    single { DeviceInfo("test-device", "Test phone", "test") }
     single { AppInfo("test") }
 }
 

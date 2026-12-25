@@ -180,6 +180,24 @@ class BackupEngineTest {
     }
 
     @Test
+    fun aPhoneSetUpFromACopyOfAnotherDoesNotCountTheOthersBackupsAsItsOwn() = runTest {
+        val old = connectedPhone()
+        repeat(6) { old.dayWithALink(it) }
+        val theirs = old.cloud.ids
+
+        // Some manufacturers copy an app's whole data to the new phone, its settings file with the installation id included.
+        val new = phone(old.cloud)
+        new.clock.now = old.clock.now
+        val copied = old.settings.preferences.first()
+        new.settings.update { copied }
+        assertEquals(old.state().installationId, new.state().installationId)
+        repeat(8) { new.dayWithALink(100 + it) }
+
+        assertEquals(theirs, old.cloud.ids.takeLast(theirs.size))
+        assertEquals(BackupPolicy.KEPT + theirs.size, old.cloud.ids.size)
+    }
+
+    @Test
     fun aBackupThatCannotBeStoredCostsNoOldOne() = runTest {
         val phone = connectedPhone()
         repeat(8) { phone.dayWithALink(it) }
@@ -324,8 +342,9 @@ class BackupEngineTest {
         assertEquals(BackupResult.Done(links = 2), phone.backups.backUpNow())
 
         val stored = phone.cloud.stored.single()
-        val installation = assertNotNull(phone.state().installationId)
-        assertEquals(BackupFacts(installation, "Test phone", links = 2, FIXTURE_NOW, StashExportFormat.VERSION), stored.backup.facts)
+        val facts = stored.backup.facts
+        assertEquals(BackupFacts(facts.installationId, "Test phone", links = 2, FIXTURE_NOW, StashExportFormat.VERSION), facts)
+        assertTrue(facts.installationId.matches(Regex("[0-9a-f]{32}")), "nothing in it tells the device: ${facts.installationId}")
         with(assertNotNull(phone.state().lastSuccess)) {
             assertEquals(FIXTURE_NOW, at)
             assertEquals(2, links)

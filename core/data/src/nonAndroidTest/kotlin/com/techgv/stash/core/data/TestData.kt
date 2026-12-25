@@ -88,6 +88,7 @@ internal class TestData(
     /** Where backups go; hand one to two phones of the same user. */
     val cloud: FakeBackupBackend = FakeBackupBackend(),
     backend: (SettingsStore) -> BackupBackend = { cloud },
+    device: String = "device-${Random.nextLong().toULong()}",
 ) {
     val zones = ZoneProvider { zone }
     val ids = SequenceIdGenerator()
@@ -148,7 +149,7 @@ internal class TestData(
         StashShelfTransfer(database, settings, LinkImporter(database, SequenceIdGenerator("imported"), clock, zones), clock, zones, effects, sync, appScope)
     }
     val backups = BackupEngine(
-        backend(settings), lazy { shelfTransfer }, database, settings, effects, connectivity, DeviceInfo("Test phone", "1.1.0"),
+        backend(settings), lazy { shelfTransfer }, database, settings, effects, connectivity, DeviceInfo(device, "Test phone", "1.1.0"),
         { "installation-${Random.nextLong().toULong()}" }, clock, zones, backupDirectory,
     )
     val sync: StashSync = StashSync(inboxOrFailure, bus, metadata, downloader, database, settings, clock, effects, jobsOrFailure, ticks, backups, maxCacheBytes = 10_000)

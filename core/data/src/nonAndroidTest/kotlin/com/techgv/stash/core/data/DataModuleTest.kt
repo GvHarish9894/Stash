@@ -78,7 +78,7 @@ class DataModuleTest {
                     single<BackgroundJobs> { FakeBackgroundJobs() }
                     single<Connectivity> { FakeConnectivity() }
                     single<DriveAccess> { FakeDriveAccess() }
-                    single { DeviceInfo("Test phone", "1.1.0") }
+                    single { DeviceInfo("test-device", "Test phone", "1.1.0") }
                     single<ReminderTextRenderer> { testRenderer }
                     single(APPLICATION_SCOPE) { appScope }
                 },
