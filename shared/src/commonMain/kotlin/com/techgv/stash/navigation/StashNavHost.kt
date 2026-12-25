@@ -170,6 +170,9 @@ internal fun StashNavHost() {
     val settings = koinInject<SettingsRepository>()
     val items = koinInject<ItemRepository>()
     val reminders = koinInject<ReminderRepository>()
+    // The view models of [ShelfRoute] and [StreakSheetRoute]: a link into the app does what their buttons do.
+    val shelf = koinViewModel<ShelfViewModel>()
+    val streak = koinViewModel<StreakSheetViewModel>()
 
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailMarkedRead by rememberSaveable { mutableStateOf(false) }
@@ -198,7 +201,8 @@ internal fun StashNavHost() {
         if (from == ReaderOrigin.Link) navController.popBackStack<Shelf>(inclusive = false)
         // A second tap that lands before the first reader covers the list (a double tap) opens no second reader.
         if (navController.currentBackStackEntry?.layer() == Layer.Reader) return
-        if (expanded && navController.currentBackStackEntry?.layer() == Layer.Home) {
+        // An open sheet covers the reader pane: a link then opens the reader over the sheet, as on a phone.
+        if (expanded && navController.currentBackStackEntry?.layer() == Layer.Home && !shelf.sheetOpen) {
             detailId = id.value
             detailMarkedRead = markedRead
             detailReaderMode = null
@@ -215,9 +219,6 @@ internal fun StashNavHost() {
     fun openInBrowser(url: String): Boolean = browser.open(url, colors.primary.toArgb(), colors.dark)
     val undoTimeout = remember(a11y) { { a11y.recommendedTimeout(DefaultUndoTimeout) } }
 
-    // The view models of [ShelfRoute] and [StreakSheetRoute]: a link does what their buttons do.
-    val shelf = koinViewModel<ShelfViewModel>()
-    val streak = koinViewModel<StreakSheetViewModel>()
     val searchField = remember { FocusRequester() }
     val window = LocalWindowInfo.current
     LaunchedEffect(Unit) {

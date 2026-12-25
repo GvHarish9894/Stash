@@ -74,6 +74,10 @@ class ShelfViewModel(
 
     // What this screen owns. Its `filter` is the user's selection; [state] reports the filter actually applied.
     private val local = MutableStateFlow(ShelfState(clock.now(), zones.zone()))
+
+    /** [ShelfState.sheetOpen] right now: [state] follows a moment later. */
+    val sheetOpen: Boolean get() = local.value.sheetOpen
+
     private val timers = mutableMapOf<String, Job>()
 
     /** The torn item whose Remove has not gone out yet: the card's `onTorn` and the fallback timer send it once. */

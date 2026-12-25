@@ -225,6 +225,34 @@ class LinkJourneyTest {
     }
 
     @Test
+    fun anItemsLinkOpensOverASheetOnAnExpandedWindowTooAndWhatIsTypedStays() {
+        var id = ItemId("")
+        for (link in listOf<() -> String>({ READ_SHORT }, { "stash://reader/${id.value}" })) {
+            journeyTest(width = TabletWidth, seed = {
+                settings { it.copy(readerModeDefault = true) }
+                // Today's read already happened, so no celebration covers the reader.
+                bus.dispatch(Command.OpenItem(save("https://example.org/Read-already")))
+                id = saveFetched("https://example.org/Over-the-sheet")
+            }) {
+                waitFor(cardMatcher(id))
+                open(ADD)
+                waitFor(addSheet)
+                test.onNodeWithContentDescription("URL").performTextInput("https://example.org/Half-ty")
+
+                open(link())
+                waitForText("Paragraph 1 of Over-the-sheet", substring = true)
+                test.onNode(addSheet).assertDoesNotExist()
+
+                // Back closes the reader on top, then the sheet is there as it was.
+                pressBack()
+                waitGone(readerClose)
+                waitFor(addSheet)
+                test.onNode(hasSetTextAction() and hasText("https://example.org/Half-ty")).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     fun theReaderPaneStaysOpenBesideTheAddLinkSheetAndKeepsItsCelebration() {
         var id = ItemId("")
         journeyTest(width = TabletWidth, seed = {
