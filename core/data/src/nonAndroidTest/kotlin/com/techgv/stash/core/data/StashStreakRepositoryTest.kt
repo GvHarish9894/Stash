@@ -287,6 +287,14 @@ class StashStreakRepositoryTest {
     }
 
     @Test
+    fun aVideoOfAbsurdLengthDoesNotMakeTheMinutesNegative() = runTest {
+        val data = TestData(this)
+        data.readAt(FIXTURE_NOW, minutes = Int.MAX_VALUE) // what the fetcher stores when a page claims an endless video
+        data.readAt(FIXTURE_NOW, minutes = 5)
+        assertEquals(Int.MAX_VALUE, data.streak.recap().minutesRead)
+    }
+
+    @Test
     fun theWeekIsTheStripsFromTheMidnightBeforeItsOldestDayToTheOneAfterToday() = runTest {
         val data = TestData(this)
         data.readAt(Instant.parse("2026-11-05T23:59:59.999Z"), minutes = 1)
