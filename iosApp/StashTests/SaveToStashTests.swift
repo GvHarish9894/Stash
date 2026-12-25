@@ -16,7 +16,7 @@ final class SaveToStashTests: XCTestCase {
     }
 
     func testWritesOneShareWithTheLinkForTheAppToDrain() throws {
-        try SaveToStash.save(XCTUnwrap(URL(string: "HTTPS://example.com/a?b=1#c")), to: inbox)
+        try SaveToStash.save(" HTTPS://example.com/a?b=1#c\n", to: inbox)
 
         let file = try XCTUnwrap(files().first)
         XCTAssertEqual(files().count, 1)
@@ -24,20 +24,20 @@ final class SaveToStashTests: XCTestCase {
         XCTAssertEqual(entry, InboxEntry(text: "HTTPS://example.com/a?b=1#c", subject: nil, sourceApp: nil, at: entry.at))
     }
 
-    func testRefusesWhatIsNoWebLinkAndWritesNothing() throws {
+    func testRefusesWhatIsNotOneWebLinkAndWritesNothing() {
         for text in [
-            "just%20words", "example.com/a", "https://", "ftp://example.com/file", "file:///etc/hosts", "stash://add",
-            // A web link inside another one is not what the user passed.
+            "", "just words", "example.com/a", "https://", "https://exa mple.com", "ftp://example.com/file", "stash://add",
             "mailto:someone@example.com?body=https://example.com",
+            // The app would keep only the last link of a longer text.
+            "Read https://example.com/a", "https://example.com/a https://example.com/b", "https://example.com/a\nhttps://example.com/b",
         ] {
-            let url = try XCTUnwrap(URL(string: text), text)
-            XCTAssertThrowsError(try SaveToStash.save(url, to: inbox), text) { XCTAssertEqual($0 as? SaveToStash.Failure, .notALink, text) }
+            XCTAssertThrowsError(try SaveToStash.save(text, to: inbox), text) { XCTAssertEqual($0 as? SaveToStash.Failure, .notALink, text) }
         }
         XCTAssertEqual(files(), [])
     }
 
     func testSaysSoWhenTheInboxCannotBeWritten() throws {
-        let link = try XCTUnwrap(URL(string: "https://example.com/a"))
+        let link = "https://example.com/a"
         // Signed without the App Group.
         XCTAssertThrowsError(try SaveToStash.save(link, to: nil)) { XCTAssertEqual($0 as? SaveToStash.Failure, .notSaved) }
         // A file where the directory should be.

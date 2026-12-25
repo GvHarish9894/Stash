@@ -6,8 +6,10 @@ struct SaveToStash: AppIntent {
     static let title: LocalizedStringResource = "Save to Stash"
     static let description: IntentDescription? = IntentDescription("Puts a link on your shelf without opening Stash.")
 
-    @Parameter(title: "Link")
-    var link: URL
+    /// Text, not a URL: for words typed into a URL parameter the Shortcuts app closes its question without running the action,
+    /// so nobody would say what was wrong. A page shared from Safari arrives as its address.
+    @Parameter(title: "Link", inputOptions: .init(keyboardType: .URL, capitalizationType: .none, autocorrect: false))
+    var link: String
 
     static var parameterSummary: some ParameterSummary {
         Summary("Save \(\.$link) to Stash")
@@ -20,10 +22,11 @@ struct SaveToStash: AppIntent {
     }
 
     /// Throws instead of answering like a success, so a shortcut stops before a step that counts on the link being saved.
-    static func save(_ link: URL, to inbox: URL?) throws {
-        // The scheme as well: SharedLink also finds a web link inside another URL, such as a mailto.
-        guard ["http", "https"].contains(link.scheme?.lowercased()), SharedLink.containsWebURL(link.absoluteString) else { throw Failure.notALink }
-        guard let inbox, (try? InboxWriter.write(text: link.absoluteString, subject: nil, sourceApp: nil, to: inbox)) != nil else { throw Failure.notSaved }
+    static func save(_ text: String, to inbox: URL?) throws {
+        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // One link and nothing else: of a longer text the app would keep only the last link.
+        guard link.wholeMatch(of: #/https?://\S+/#.ignoresCase()) != nil, SharedLink.containsWebURL(link) else { throw Failure.notALink }
+        guard let inbox, (try? InboxWriter.write(text: link, subject: nil, sourceApp: nil, to: inbox)) != nil else { throw Failure.notSaved }
     }
 
     /// The Shortcuts app and Siri show or say the text.
