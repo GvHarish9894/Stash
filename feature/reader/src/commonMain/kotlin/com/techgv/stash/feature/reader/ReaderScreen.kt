@@ -62,6 +62,7 @@ import com.techgv.stash.core.designsystem.component.StashIcons
 import com.techgv.stash.core.designsystem.component.TextOptionsSheet
 import com.techgv.stash.core.designsystem.component.Toast
 import com.techgv.stash.core.designsystem.component.Txt
+import com.techgv.stash.core.designsystem.component.WindowSheet
 import com.techgv.stash.core.designsystem.component.coveredByModal
 import com.techgv.stash.core.designsystem.component.enter
 import com.techgv.stash.core.designsystem.component.exit
@@ -96,7 +97,8 @@ typealias WebViewSlot = @Composable (url: String, onEvent: (WebEvent) -> Unit, m
 
 /**
  * The reader: [ReaderTopBar], then the web page or reader mode with its text options, the offline and missing-item states
- * and the toasts. Fills the space it is given, so it works as a full screen or as the detail pane.
+ * and the toasts. Fills the space it is given, so it works as a full screen or as the detail pane; its sheet covers the
+ * window either way.
  */
 @Composable
 fun ReaderScreen(
@@ -107,10 +109,6 @@ fun ReaderScreen(
     webView: WebViewSlot = { url, onEvent, m -> PlatformWebView(url, onEvent, m) },
 ) {
     val c = Stash.colors
-    // Only while the sheet is open: otherwise system back is the web page's or the navigation host's.
-    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = state.showTextOptions) {
-        onIntent(ReaderIntent.CloseTextOptions)
-    }
     Box(modifier.fillMaxSize().background(c.bg)) {
         if (state.missing) {
             MissingItem(onClose = { onIntent(ReaderIntent.Close) })
@@ -160,14 +158,22 @@ fun ReaderScreen(
                 }
             }
         }
-        TextOptionsSheet(
-            state.showTextOptions,
-            state.font, { onIntent(ReaderIntent.ChooseFont(it)) },
-            state.lineSpacing, { onIntent(ReaderIntent.ChooseLineSpacing(it)) },
-            state.background, { onIntent(ReaderIntent.ChooseBackground(it)) },
-            onDismiss = { onIntent(ReaderIntent.CloseTextOptions) },
-        )
-        ToastHost(state.toast, widthClass)
+        // Above the sheet while it is open, wherever that is drawn: a choice that did not save has to be seen and announced.
+        if (!state.showTextOptions) ToastHost(state.toast, widthClass)
+        WindowSheet(state.showTextOptions) { open ->
+            // Only while the sheet is open: otherwise system back is the web page's or the navigation host's.
+            NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = open) {
+                onIntent(ReaderIntent.CloseTextOptions)
+            }
+            TextOptionsSheet(
+                open,
+                state.font, { onIntent(ReaderIntent.ChooseFont(it)) },
+                state.lineSpacing, { onIntent(ReaderIntent.ChooseLineSpacing(it)) },
+                state.background, { onIntent(ReaderIntent.ChooseBackground(it)) },
+                onDismiss = { onIntent(ReaderIntent.CloseTextOptions) },
+            )
+            if (open) Box(Modifier.fillMaxSize()) { ToastHost(state.toast, widthClass) }
+        }
     }
 }
 
