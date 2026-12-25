@@ -73,6 +73,29 @@
     <string name="shelf_no_match_title">Nothing matches</string>
     <string name="shelf_no_match_body">Try another word or tap All to see your whole shelf.</string>
 
+    <!-- Selecting several links on the shelf. The numbers come with a thousands separator. -->
+    <string name="menu_select">Select</string>
+    <string name="selection_leave">Stop selecting</string>
+    <string name="selection_all">Select all</string>
+    <plurals name="selection_count">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
+    <!-- What a screen reader says for a card that is not selected. For one that is, it says so by itself. -->
+    <string name="card_not_selected">Not selected</string>
+    <plurals name="undo_archived_links">
+        <item quantity="one">Archived %1$s link</item>
+        <item quantity="other">Archived %1$s links</item>
+    </plurals>
+    <!-- While thousands of links take longer than a moment. -->
+    <string name="toast_archiving">Archiving…</string>
+    <string name="toast_bringing_back">Bringing them back…</string>
+    <!-- After Undo, when the other links changed in the meantime. %2$s links were archived. -->
+    <plurals name="toast_partly_back">
+        <item quantity="one">%1$s of %2$s link is back</item>
+        <item quantity="other">%1$s of %2$s links are back</item>
+    </plurals>
+
     <!-- Filter chips: "Medium · 6". -->
     <string name="chip_all">All</string>
     <string name="chip_unread">Unread</string>
