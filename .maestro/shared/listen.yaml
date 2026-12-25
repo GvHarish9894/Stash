@@ -1,0 +1,62 @@
+# "Listen" reads an article aloud in reader mode: the bar comes with the voice, the text follows it, pause and play swap,
+# stop takes the bar away, and at the end of the article it goes by itself. Needs the network and a speech engine. That
+# something is heard, and that other apps get the sound back, is checked by hand (`dumpsys audio`).
+appId: com.techgv.stash
+name: listen
+tags:
+  - listen
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Dog_ears"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Dog ears.*"
+    timeout: 30000
+- tapOn: "Unread\\. Dog ears.*"
+- assertVisible: "Reader mode.*"
+- assertNotVisible: "Listen" # only in reader mode
+- tapOn: "Reader mode.*"
+- extendedWaitUntil:
+    visible: "Listen"
+    timeout: 15000
+- assertNotVisible: "There are some arguments in favor of dog ears.*"
+- tapOn: "Listen"
+- assertVisible: "Pause"
+- assertVisible: "Previous paragraph"
+- assertVisible: "Stop listening"
+- takeScreenshot: listen-headline
+# Nobody scrolls: the paragraph further down comes into view because it is read
+- repeat:
+    times: 12
+    while:
+      notVisible: "There are some arguments in favor of dog ears.*"
+    commands:
+      - tapOn: "Next paragraph"
+- assertVisible: "There are some arguments in favor of dog ears.*"
+- assertVisible: "Pause"
+- takeScreenshot: listen-follows
+- tapOn: "Pause"
+- assertVisible: "Play"
+- tapOn: "Previous paragraph"
+- assertVisible: "Play" # a paused reading stays paused
+- takeScreenshot: listen-paused
+- tapOn: "Play"
+- assertVisible: "Pause"
+- tapOn: "Stop listening"
+- assertNotVisible: "Stop listening"
+- assertVisible: "Listen"
+# From the first paragraph on the screen to the end, where it stops by itself
+- scrollUntilVisible:
+    element: "The dictionary definition of dog-ear.*"
+    direction: DOWN
+- tapOn: "Listen"
+- assertVisible: "Pause"
+- takeScreenshot: listen-near-the-end
+- extendedWaitUntil:
+    notVisible: "Stop listening"
+    timeout: 180000
+- assertVisible: "Listen"
+- takeScreenshot: listen-ended

@@ -1,0 +1,52 @@
+# Turning the phone does not interrupt "Listen"; leaving the app pauses it, and it does not go on by itself; closing the
+# reader ends it. Needs the network and a speech engine.
+appId: com.techgv.stash
+name: listen-interrupted
+tags:
+  - listen
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000
+- tapOn: "Unread\\. Bookbinding.*"
+- tapOn: "Reader mode.*"
+- extendedWaitUntil:
+    visible: "Listen"
+    timeout: 15000
+- tapOn: "Listen"
+- assertVisible: "Pause"
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 10000
+- takeScreenshot: listen-turned
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 10000
+- pressKey: Home
+- extendedWaitUntil:
+    notVisible: "Stop listening"
+    timeout: 5000
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 10000
+- takeScreenshot: listen-back-in-the-app
+- tapOn: "Play"
+- assertVisible: "Pause"
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- tapOn: "Read\\. Bookbinding.*"
+- tapOn: "Reader mode.*"
+- extendedWaitUntil:
+    visible: "Listen"
+    timeout: 15000
+- assertNotVisible: "Stop listening"

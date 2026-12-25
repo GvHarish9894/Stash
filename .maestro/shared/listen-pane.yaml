@@ -1,0 +1,48 @@
+# On a tablet another article picked beside the reader pane ends "Listen", and the text options cover its bar. Does nothing
+# on a phone: run it with `scripts/e2e.sh android-tablet --include-tags listen`. Needs the network and a speech engine.
+appId: com.techgv.stash
+name: listen-pane
+tags:
+  - listen
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    when:
+      visible: "Nothing open yet"
+    commands:
+      - runFlow:
+          file: ../helpers/export-import-add-link.yaml
+          env:
+            URL: "en.wikipedia.org/wiki/Dog_ears"
+      - runFlow: ../helpers/allow-notifications.yaml
+      - extendedWaitUntil:
+          visible: "Unread\\. Dog ears.*"
+          timeout: 30000
+      - runFlow:
+          file: ../helpers/export-import-add-link.yaml
+          env:
+            URL: "en.wikipedia.org/wiki/Bookbinding"
+      - extendedWaitUntil:
+          visible: "Unread\\. Bookbinding.*"
+          timeout: 30000
+      - tapOn: "Unread\\. Dog ears.*"
+      - tapOn: "Reader mode.*"
+      - extendedWaitUntil:
+          visible: "Listen"
+          timeout: 15000
+      - tapOn: "Listen"
+      - assertVisible: "Pause"
+      - takeScreenshot: listen-pane
+      - tapOn: "Text options.*"
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - assertVisible: "Line spacing"
+      - assertNotVisible: "Stop listening"
+      - takeScreenshot: listen-pane-text-options
+      - tapOn: "Close"
+      - assertVisible: "Pause"
+      - tapOn: "Unread\\. Bookbinding.*"
+      - extendedWaitUntil:
+          notVisible: "Stop listening"
+          timeout: 5000
+      - takeScreenshot: listen-pane-another-article
