@@ -101,10 +101,20 @@ object StreakEngine {
     fun count(days: List<StreakDay>, unreadZeroSince: Instant?, today: LocalDate, zone: TimeZone): Int =
         countKept(keptDays(days, unreadZeroSince, today, zone), today)
 
+    /** Read days in the longest chain there has ever been, by the rules of [count] and so never fewer than it. */
+    fun best(days: List<StreakDay>, unreadZeroSince: Instant?, today: LocalDate, zone: TimeZone): Int {
+        val kept = keptDays(days, unreadZeroSince, today, zone)
+        return kept.keys.filter { it.plus(1, DateTimeUnit.DAY) !in kept }.maxOfOrNull { chainEndingAt(it, kept) } ?: 0
+    }
+
     /** The chain is alive while its latest day is yesterday or later; a day after today can exist after travelling west. */
     private fun countKept(kept: Map<LocalDate, StreakDay>, today: LocalDate): Int {
-        var date = kept.keys.maxOrNull() ?: return 0
-        if (date < today.minus(1, DateTimeUnit.DAY)) return 0
+        val latest = kept.keys.maxOrNull() ?: return 0
+        return if (latest < today.minus(1, DateTimeUnit.DAY)) 0 else chainEndingAt(latest, kept)
+    }
+
+    private fun chainEndingAt(last: LocalDate, kept: Map<LocalDate, StreakDay>): Int {
+        var date = last
         var count = 0
         while (true) {
             val day = kept[date] ?: return count
