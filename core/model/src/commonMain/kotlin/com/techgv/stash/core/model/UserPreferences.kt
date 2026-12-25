@@ -30,6 +30,7 @@ data class UserPreferences(
     val readerTextStep: Int = 1,
     /** The app asked for notification permission on its own, once (decision D27); a denial is never asked again. */
     val notificationPermissionAsked: Boolean = false,
+    val backup: BackupPreferences = BackupPreferences(),
 )
 
 enum class ThemeMode { Auto, Parchment, Night }

@@ -5,12 +5,18 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.model.BackupFailure
+import com.techgv.stash.core.model.BackupPreferences
+import com.techgv.stash.core.model.BackupProblem
+import com.techgv.stash.core.model.BackupSuccess
 import com.techgv.stash.core.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.time.Instant
 
 /**
  * [UserPreferences] over DataStore, one key per field. Enums are stored by constant name; a missing or unknown value
@@ -57,6 +63,18 @@ private object Keys {
     val gestureTipDismissed = booleanPreferencesKey("gesture_tip_dismissed")
     val readerTextStep = intPreferencesKey("reader_text_step")
     val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
+    val backupOn = booleanPreferencesKey("backup_on")
+    val backupFrequency = stringPreferencesKey("backup_frequency")
+    val backupWifiOnly = booleanPreferencesKey("backup_wifi_only")
+    val backupAccount = stringPreferencesKey("backup_account")
+    val backupInstallationId = stringPreferencesKey("backup_installation_id")
+    val backupLastAt = longPreferencesKey("backup_last_at")
+    val backupLastLinks = intPreferencesKey("backup_last_links")
+    val backupLastBytes = longPreferencesKey("backup_last_bytes")
+    val backupLastStamp = stringPreferencesKey("backup_last_stamp")
+    val backupProblem = stringPreferencesKey("backup_problem")
+    val backupFailedSince = longPreferencesKey("backup_failed_since")
+    val backupFailedAt = longPreferencesKey("backup_failed_at")
 }
 
 /**
@@ -64,9 +82,15 @@ private object Keys {
  * - [Keys.notificationPermissionAsked]: whether THIS install asked for the permission (decision D27);
  * - [Keys.appIcon]: mirrors the icon the OS shows, which only the icon switcher changes;
  * - [Keys.language]: the OS owns the app language (decision D25);
- * - [Keys.widgetSize]: the size last picked for this phone's home screen.
+ * - [Keys.widgetSize]: the size last picked for this phone's home screen;
+ * - the backup's: another device has not been given the permission, and has backups of its own.
  */
-private val deviceOnly = setOf<Preferences.Key<*>>(Keys.notificationPermissionAsked, Keys.appIcon, Keys.language, Keys.widgetSize)
+private val deviceOnly = setOf<Preferences.Key<*>>(
+    Keys.notificationPermissionAsked, Keys.appIcon, Keys.language, Keys.widgetSize,
+    Keys.backupOn, Keys.backupFrequency, Keys.backupWifiOnly, Keys.backupAccount, Keys.backupInstallationId,
+    Keys.backupLastAt, Keys.backupLastLinks, Keys.backupLastBytes, Keys.backupLastStamp,
+    Keys.backupProblem, Keys.backupFailedSince, Keys.backupFailedAt,
+)
 
 private fun UserPreferences.allValues(): MutablePreferences =
     mutablePreferencesOf().also { it.writeChanges(old = this, new = this, all = true) }
@@ -94,7 +118,9 @@ fun UserPreferences.withExport(values: Map<String, Any>): UserPreferences {
 private val READER_TEXT_STEPS = 0..3
 
 // `Preferences.get` casts unchecked, so a value of another type under the key would throw where it is used.
-private inline fun <reified T> Preferences.valueOr(key: Preferences.Key<T>, default: T): T = asMap()[key] as? T ?: default
+private inline fun <reified T> Preferences.valueOr(key: Preferences.Key<T>, default: T): T = valueOrNull(key) ?: default
+
+private inline fun <reified T> Preferences.valueOrNull(key: Preferences.Key<T>): T? = asMap()[key] as? T
 
 private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
     (asMap()[key] as? String)?.let { name -> enumValues<E>().firstOrNull { it.name == name } } ?: default
@@ -125,12 +151,41 @@ internal fun Preferences.toUserPreferences(): UserPreferences {
         gestureTipDismissed = valueOr(Keys.gestureTipDismissed, default.gestureTipDismissed),
         readerTextStep = valueOr(Keys.readerTextStep, default.readerTextStep).takeIf { it in READER_TEXT_STEPS } ?: default.readerTextStep,
         notificationPermissionAsked = valueOr(Keys.notificationPermissionAsked, default.notificationPermissionAsked),
+        backup = toBackupPreferences(),
+    )
+}
+
+private fun Preferences.toBackupPreferences(): BackupPreferences {
+    val default = BackupPreferences()
+    return BackupPreferences(
+        on = valueOr(Keys.backupOn, default.on),
+        frequency = enumOr(Keys.backupFrequency, default.frequency),
+        wifiOnly = valueOr(Keys.backupWifiOnly, default.wifiOnly),
+        account = valueOrNull(Keys.backupAccount),
+        installationId = valueOrNull(Keys.backupInstallationId),
+        lastSuccess = valueOrNull(Keys.backupLastAt)?.let { at ->
+            BackupSuccess(
+                at = Instant.fromEpochMilliseconds(at),
+                links = valueOr(Keys.backupLastLinks, 0),
+                bytes = valueOr(Keys.backupLastBytes, 0L),
+                stamp = valueOr(Keys.backupLastStamp, ""),
+            )
+        },
+        lastFailure = valueOrNull(Keys.backupFailedAt)?.let { at ->
+            BackupFailure(
+                problem = enumOr(Keys.backupProblem, BackupProblem.Other),
+                since = Instant.fromEpochMilliseconds(valueOr(Keys.backupFailedSince, at)),
+                at = Instant.fromEpochMilliseconds(at),
+            )
+        },
     )
 }
 
 private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPreferences, all: Boolean = false) {
-    fun <T> put(key: Preferences.Key<T>, value: T, previous: T) {
-        if (all || value != previous) this[key] = value
+    // A null has no stored form: the key goes.
+    fun <T> put(key: Preferences.Key<T>, value: T?, previous: T?) {
+        if (!all && value == previous) return
+        if (value == null) remove(key) else this[key] = value
     }
     put(Keys.theme, new.theme.name, old.theme.name)
     put(Keys.accent, new.accent.name, old.accent.name)
@@ -155,4 +210,16 @@ private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPrefe
     put(Keys.gestureTipDismissed, new.gestureTipDismissed, old.gestureTipDismissed)
     put(Keys.readerTextStep, new.readerTextStep, old.readerTextStep)
     put(Keys.notificationPermissionAsked, new.notificationPermissionAsked, old.notificationPermissionAsked)
+    put(Keys.backupOn, new.backup.on, old.backup.on)
+    put(Keys.backupFrequency, new.backup.frequency.name, old.backup.frequency.name)
+    put(Keys.backupWifiOnly, new.backup.wifiOnly, old.backup.wifiOnly)
+    put(Keys.backupAccount, new.backup.account, old.backup.account)
+    put(Keys.backupInstallationId, new.backup.installationId, old.backup.installationId)
+    put(Keys.backupLastAt, new.backup.lastSuccess?.at?.toEpochMilliseconds(), old.backup.lastSuccess?.at?.toEpochMilliseconds())
+    put(Keys.backupLastLinks, new.backup.lastSuccess?.links, old.backup.lastSuccess?.links)
+    put(Keys.backupLastBytes, new.backup.lastSuccess?.bytes, old.backup.lastSuccess?.bytes)
+    put(Keys.backupLastStamp, new.backup.lastSuccess?.stamp, old.backup.lastSuccess?.stamp)
+    put(Keys.backupProblem, new.backup.lastFailure?.problem?.name, old.backup.lastFailure?.problem?.name)
+    put(Keys.backupFailedSince, new.backup.lastFailure?.since?.toEpochMilliseconds(), old.backup.lastFailure?.since?.toEpochMilliseconds())
+    put(Keys.backupFailedAt, new.backup.lastFailure?.at?.toEpochMilliseconds(), old.backup.lastFailure?.at?.toEpochMilliseconds())
 }

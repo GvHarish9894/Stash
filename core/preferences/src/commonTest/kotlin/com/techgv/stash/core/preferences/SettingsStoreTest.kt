@@ -9,6 +9,11 @@ import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
+import com.techgv.stash.core.model.BackupFailure
+import com.techgv.stash.core.model.BackupFrequency
+import com.techgv.stash.core.model.BackupPreferences
+import com.techgv.stash.core.model.BackupProblem
+import com.techgv.stash.core.model.BackupSuccess
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.ReminderTime
@@ -32,6 +37,7 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Instant
 
 class SettingsStoreTest {
     private val path = (FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-settings-${Random.nextLong().toULong()}.preferences_pb").toString()
@@ -64,6 +70,19 @@ class SettingsStoreTest {
         gestureTipDismissed = true,
         readerTextStep = 3,
         notificationPermissionAsked = true,
+        backup = BackupPreferences(
+            on = true,
+            frequency = BackupFrequency.Weekly,
+            wifiOnly = false,
+            account = "reader@example.com",
+            installationId = "this-phone",
+            lastSuccess = BackupSuccess(Instant.fromEpochMilliseconds(1_794_477_600_123), links = 1_240, bytes = 5_000_000_000, stamp = "abc"),
+            lastFailure = BackupFailure(
+                BackupProblem.StorageFull,
+                since = Instant.fromEpochMilliseconds(1_794_477_700_001),
+                at = Instant.fromEpochMilliseconds(1_794_477_800_002),
+            ),
+        ),
     )
 
     @Test
@@ -83,17 +102,19 @@ class SettingsStoreTest {
 
     @Test
     fun anExportCarriesEverySettingExceptTheOnesOfThisDevice() {
-        val device = UserPreferences(appIcon = AppIcon.Night, notificationPermissionAsked = true)
+        val backup = BackupPreferences(on = true, account = "device@example.com", installationId = "device")
+        val device = UserPreferences(appIcon = AppIcon.Night, notificationPermissionAsked = true, backup = backup)
 
         // [changed] has every field away from its default, so a setting missing from the export shows here.
         val restored = device.withExport(changed.toExport())
 
         val deviceOnly = changed.copy(
             appIcon = AppIcon.Night, language = AppLanguage.System, widgetSize = WidgetSize.Medium, notificationPermissionAsked = true,
+            backup = backup,
         )
         assertEquals(deviceOnly, restored)
         val left = setOf("app_icon", "language", "widget_size", "notification_permission_asked")
-        assertEquals(emptySet(), changed.toExport().keys intersect left)
+        assertEquals(emptySet(), changed.toExport().keys.filterTo(HashSet()) { it in left || "backup" in it })
         // Defaults are written too: they replace what the device had.
         assertEquals(UserPreferences(), UserPreferences(theme = ThemeMode.Night).withExport(UserPreferences().toExport()))
     }
@@ -171,6 +192,28 @@ class SettingsStoreTest {
 
         assertEquals(UserPreferences(accent = Accent.Forest), store.preferences.first())
         assertEquals(UserPreferences(theme = ThemeMode.Night, accent = Accent.Forest), store.update { it.copy(theme = ThemeMode.Night) })
+    }
+
+    @Test
+    fun whatTheBackupForgetsIsGoneFromTheFile() = runTest {
+        val dataStore = createStashDataStore(path)
+        val store = SettingsStore(dataStore)
+        store.update { changed }
+        val kept = BackupPreferences(frequency = BackupFrequency.Weekly, wifiOnly = false, installationId = "this-phone")
+
+        assertEquals(kept, store.update { it.copy(backup = kept) }.backup)
+
+        val names = dataStore.data.first().asMap().keys.map { it.name }.filterTo(HashSet()) { "backup" in it }
+        assertEquals(setOf("backup_on", "backup_frequency", "backup_wifi_only", "backup_installation_id"), names, "no trace of the account")
+    }
+
+    @Test
+    fun aBackupProblemOfANewerVersionStillReadsAsAFailure() = runTest {
+        val dataStore = createStashDataStore(path)
+        val store = SettingsStore(dataStore)
+        store.update { changed }
+        dataStore.edit { it[stringPreferencesKey("backup_problem")] = "MoonPhase" }
+        assertEquals(changed.backup.lastFailure?.copy(problem = BackupProblem.Other), store.preferences.first().backup.lastFailure)
     }
 
     @Test
