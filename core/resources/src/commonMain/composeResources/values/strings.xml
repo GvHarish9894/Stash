@@ -386,7 +386,7 @@
     <string name="settings_mark_read_on_open">Mark read when opened</string>
     <string name="settings_mark_read_on_open_body">Or keep items unread until you mark them</string>
     <string name="settings_reader_default">Open in reader mode</string>
-    <string name="settings_reader_default_body">Clean serif text instead of the full web page</string>
+    <string name="settings_reader_default_body">Clean text instead of the full web page</string>
     <string name="settings_open_links_in">Open links in</string>
     <string name="settings_save_offline">Save articles for offline</string>
     <string name="settings_save_offline_body">Downloads the text of your newest unread links on Wi-Fi</string>
