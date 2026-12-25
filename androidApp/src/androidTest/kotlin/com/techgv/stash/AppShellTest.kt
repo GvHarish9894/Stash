@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor
 import com.techgv.stash.core.platform.ClipboardLink
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.model.WidgetSize
+import com.techgv.stash.navigation.DeepLink
 import com.techgv.stash.navigation.DeepLinks
 import com.techgv.stash.widget.openAppIntent
 import android.content.Intent
@@ -26,6 +27,7 @@ import org.koin.core.context.GlobalContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -63,6 +65,18 @@ class AppShellTest {
         } finally {
             restoreLeather()
         }
+    }
+
+    @Test
+    fun otherAppsCanOpenTheLinksButNoWebPageCanAndNothingOpensReadSomethingShort() {
+        fun opens(url: String, category: String) = context.packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(category), 0).map { it.activityInfo.name }
+        for (url in listOf("stash://reader/some-id", "stash://add", "stash://search")) {
+            assertEquals(listOf(MainActivity::class.java.name), opens(url, Intent.CATEGORY_DEFAULT), url)
+            // What a browser adds to a link on a page.
+            assertEquals(emptyList(), opens(url, Intent.CATEGORY_BROWSABLE), url)
+        }
+        for (url in listOf("stash-shortcut://read-short", "stash://read-short")) assertEquals(emptyList(), opens(url, Intent.CATEGORY_DEFAULT), url)
     }
 
     @Test
@@ -174,8 +188,9 @@ class AppShellTest {
     fun aDeepLinkOpensOnceAndNotAgainWhenTheActivityIsRecreated() {
         val link = Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/recreate-test")).setClass(context, MainActivity::class.java)
         ActivityScenario.launch<MainActivity>(link).use { scenario ->
-            assertEquals("recreate-test", DeepLinks.pending.value)
-            DeepLinks.consumed("recreate-test")
+            val opened = assertIs<DeepLink.Reader>(DeepLinks.pending.value)
+            assertEquals("recreate-test", opened.itemId)
+            DeepLinks.consumed(opened)
             scenario.recreate()
             assertNull(DeepLinks.pending.value, "a rotation must not reopen the reader")
             // A link arriving while the activity is on top goes through onNewIntent (singleTop).
@@ -183,8 +198,9 @@ class AppShellTest {
                 Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/second")).setPackage(context.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
-            assertEquals("second", waitFor { DeepLinks.pending.value })
-            DeepLinks.consumed("second")
+            val second = assertIs<DeepLink.Reader>(waitFor { DeepLinks.pending.value })
+            assertEquals("second", second.itemId)
+            DeepLinks.consumed(second)
         }
     }
 

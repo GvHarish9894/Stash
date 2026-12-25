@@ -27,10 +27,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,13 +89,18 @@ import com.techgv.stash.feature.reader.ReaderRoute
 import com.techgv.stash.feature.search.SearchRoute
 import com.techgv.stash.feature.settings.SettingsRoute
 import com.techgv.stash.feature.settings.SettingsSection
+import com.techgv.stash.feature.shelf.ShelfIntent
 import com.techgv.stash.feature.shelf.ShelfRoute
+import com.techgv.stash.feature.shelf.ShelfViewModel
 import com.techgv.stash.feature.streak.CelebrationHost
+import com.techgv.stash.feature.streak.StreakSheetIntent
 import com.techgv.stash.feature.streak.StreakSheetRoute
+import com.techgv.stash.feature.streak.StreakSheetViewModel
 import com.techgv.stash.feature.widgetpreview.WidgetPreviewRoute
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 
 /** Where a full-screen reader keeps its current mode, for a resize that moves its item to the reader pane. */
 private const val READER_MODE_KEY = "readerMode"
@@ -207,14 +215,43 @@ internal fun StashNavHost() {
     fun openInBrowser(url: String): Boolean = browser.open(url, colors.primary.toArgb(), colors.dark)
     val undoTimeout = remember(a11y) { { a11y.recommendedTimeout(DefaultUndoTimeout) } }
 
-    // Notification taps and widget rows: opening is a read like any other (D21); an unknown id shows the missing state.
+    // The view models of [ShelfRoute] and [StreakSheetRoute]: a link does what their buttons do.
+    val shelf = koinViewModel<ShelfViewModel>()
+    val streak = koinViewModel<StreakSheetViewModel>()
+    val searchField = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
     LaunchedEffect(Unit) {
-        DeepLinks.pending.filterNotNull().collect { id ->
-            val done = bus.dispatch(Command.OpenItem(ItemId(id))) as? DispatchResult.Done
+        DeepLinks.pending.filterNotNull().collect { link ->
+            if (link !is DeepLink.Reader) {
+                // The clipboard (Android) and the browser (iOS) answer only to the window in front, which a starting app is
+                // not yet. An Android activity that a shortcut replaces never is again: it leaves the link to the new one.
+                snapshotFlow { window.isWindowFocused }.first { it }
+                // Of two windows side by side on an iPad, one opens the link.
+                if (!DeepLinks.consumed(link)) return@collect
+            }
             streakOpen = false
-            openReader(ItemId(id), ReaderOrigin.Link, markedRead = done?.affected == 1)
-            done?.celebration?.let(::celebrate)
-            DeepLinks.consumed(id)
+            when (link) {
+                // Opening is a read like any other (D21); an unknown id shows the missing state.
+                is DeepLink.Reader -> {
+                    val id = ItemId(link.itemId)
+                    val done = bus.dispatch(Command.OpenItem(id)) as? DispatchResult.Done
+                    openReader(id, ReaderOrigin.Link, markedRead = done?.affected == 1)
+                    done?.celebration?.let(::celebrate)
+                    DeepLinks.consumed(link)
+                }
+                is DeepLink.Add -> {
+                    navController.popBackStack<Shelf>(inclusive = false)
+                    shelf.onIntent(ShelfIntent.OpenAddLink)
+                }
+                // Already open: its query stays, and the field takes the focus back.
+                is DeepLink.Search ->
+                    if (navController.currentBackStackEntry?.layer() == Layer.Search) searchField.requestFocus()
+                    else navController.navigate(Search) { popUpTo<Shelf>() }
+                is DeepLink.ReadShort -> {
+                    navController.popBackStack<Shelf>(inclusive = false)
+                    streak.onIntent(StreakSheetIntent.ReadShort)
+                }
+            }
         }
     }
 
@@ -362,7 +399,7 @@ internal fun StashNavHost() {
                             rememberSharedContentState(SEARCH_BAR_KEY), this,
                             boundsTransform = { _, _ -> StashMotion.enter(StashMotion.SEARCH_OPEN) },
                         )
-                        ScreenSurface(searchBar) {
+                        ScreenSurface(searchBar.focusRequester(searchField)) {
                             SearchRoute(
                                 widthClass = widthClass,
                                 undoTimeout = undoTimeout,

@@ -535,7 +535,7 @@ class StashJourneyTest {
         }) {
             waitFor(cardMatcher(id))
             test.onNodeWithContentDescription("Settings").performClick()
-            test.runOnIdle { DeepLinks.open(id.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${id.value}") }
             waitForText("Paragraph 1 of From-a-widget", substring = true)
             assertEquals(null, DeepLinks.pending.value)
             test.onNodeWithContentDescription(readerClose).performClick()
@@ -544,7 +544,7 @@ class StashJourneyTest {
             test.onNode(keepReading).performClick()
             waitFor(searchPill)
 
-            test.runOnIdle { DeepLinks.open("no-such-item") }
+            test.runOnIdle { DeepLinks.open("stash://reader/no-such-item") }
             waitForText("This link is gone")
             pressBack()
             waitFor(searchPill)
@@ -599,7 +599,7 @@ class StashJourneyTest {
             waitFor(cardMatcher(id))
             test.onNodeWithText("Add link").performClick()
             waitForText("Save to shelf")
-            test.runOnIdle { DeepLinks.open(id.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${id.value}") }
             waitForText("Paragraph 1 of Over-a-sheet", substring = true)
 
             // Back closes the reader on top, not the sheet hidden under it.
