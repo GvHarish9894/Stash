@@ -21,15 +21,20 @@ tags:
     timeout: 15000
 - tapOn: "Listen"
 - assertVisible: "Pause"
-- setOrientation: LANDSCAPE_LEFT
-- extendedWaitUntil:
-    visible: "Pause"
-    timeout: 10000
-- takeScreenshot: listen-turned
-- setOrientation: PORTRAIT
-- extendedWaitUntil:
-    visible: "Pause"
-    timeout: 10000
+# Not with the shelf beside the reader: turning a tablet moves the article to another reader, which ends "Listen"
+- runFlow:
+    when:
+      notVisible: "Search your shelf"
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - extendedWaitUntil:
+          visible: "Pause"
+          timeout: 10000
+      - takeScreenshot: listen-turned
+      - setOrientation: PORTRAIT
+      - extendedWaitUntil:
+          visible: "Pause"
+          timeout: 10000
 - pressKey: Home
 - extendedWaitUntil:
     notVisible: "Stop listening"
