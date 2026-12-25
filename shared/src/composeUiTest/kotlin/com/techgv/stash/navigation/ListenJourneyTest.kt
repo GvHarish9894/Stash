@@ -1,7 +1,11 @@
 package com.techgv.stash.navigation
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.domain.Command
@@ -22,12 +26,16 @@ class ListenJourneyTest {
 
     private val Journey.speaker get() = koin.get<Speaker>() as FakeSpeaker
 
-    /** The article [id] is open in reader mode and its headline is being read. */
-    private fun Journey.openAndListen(id: ItemId, title: String) {
+    private fun Journey.open(id: ItemId, title: String) {
         waitFor(cardMatcher(id))
         card(id).performClick()
         waitForText("Paragraph 1 of $title", substring = true)
         test.waitForIdle()
+    }
+
+    /** The article [id] is open in reader mode and its headline is being read. */
+    private fun Journey.openAndListen(id: ItemId, title: String) {
+        open(id, title)
         test.onNode(listen).performClick()
         waitFor(pause)
         assertEquals(title, speaker.speaking)
@@ -77,6 +85,32 @@ class ListenJourneyTest {
         waitForText("Nothing open yet")
         test.waitUntil(timeoutMillis = 5_000) { speaker.speaking == null }
         assertNull(speaker.speaking)
+    }
+
+    @Test
+    fun anArticleInThePaneDoesNotReadOnBehindOneOpenedFromSearch() = journey(TabletWidth) { first, second ->
+        openAndListen(first, "First-pick")
+        test.onNode(hasText("Search your shelf")).performClick()
+        test.onNodeWithContentDescription("Search saved items").performTextInput("second")
+        waitFor(cardMatcher(second))
+        assertEquals("First-pick", speaker.speaking, "over Search it reads on")
+        open(second, "Second-pick")
+        test.waitUntil(timeoutMillis = 5_000) { speaker.speaking == null }
+
+        test.onNode(listen).performClick()
+        waitFor(pause)
+        assertEquals(listOf("First-pick", "Second-pick"), speaker.spoken)
+        for (paragraph in 1..2) {
+            speaker.finish()
+            test.waitUntil(timeoutMillis = 5_000) { speaker.speaking?.startsWith("Paragraph $paragraph of Second-pick") == true }
+        }
+        pressBack()
+        waitFor(cardMatcher(second))
+        pressBack()
+        // Back at the pane: paused where it was.
+        waitFor(play)
+        test.waitUntil(timeoutMillis = 5_000) { speaker.speaking == null }
+        test.onNodeWithText("Paragraph 1 of First-pick", substring = true).assertExists()
     }
 
     @Test

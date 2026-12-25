@@ -169,8 +169,8 @@ fun ReaderTopBar(
  * its alt text. The text can be selected and copied. [scroll] is where the reader is in it. [font] sets the headline and
  * the text, [lineSpacing] the text only; the kicker and code keep their fonts. [ProvideReaderColors] around it sets the
  * page's colours. [onListen], when given, adds the "Listen" button and gets the first paragraph on the screen
- * ([SpokenParagraph.part]). The paragraph [spoken] is marked, and brought into view when it changes or is being read
- * ([speaking]) but not while the user scrolls. [listenFocusRequester] is attached to "Listen", so that keyboard focus can
+ * ([SpokenParagraph.part]). The paragraph [spoken] is marked, and brought into view when it changes and, while it is being
+ * read ([speaking]), when the lines break anew; but not while the user scrolls. [listenFocusRequester] is attached to "Listen", so that keyboard focus can
  * return there.
  */
 @Composable
@@ -212,7 +212,7 @@ fun ReaderModeView(
     val density = LocalDensity.current
     val follow = motionSpec<Float>(StashMotion.enter(StashMotion.PANEL_IN))
     val marked = remember { arrayOf(spoken) }
-    LaunchedEffect(spoken, speaking) {
+    LaunchedEffect(spoken, speaking, body, font, lineSpacing, parts.windowSize) {
         // Pausing, or turning the screen meanwhile, moves nothing: the user may have scrolled somewhere else.
         val stays = spoken == marked[0] && !speaking
         marked[0] = spoken

@@ -249,6 +249,23 @@ class ReaderListeningTest {
     }
 
     @Test
+    fun aTappedLinkAndAnotherReaderOverThisOnePauseIt() = test {
+        val viewModel = reader()
+        for (intent in listOf(ReaderIntent.OpenLink("https://example.com/more"), ReaderIntent.Covered)) {
+            viewModel.onIntent(ReaderIntent.Listen(4))
+            runCurrent()
+            // Nothing opens for this one.
+            viewModel.onIntent(ReaderIntent.OpenLink("mailto:someone@example.com"))
+            runCurrent()
+            assertEquals("Second", speaker.speaking)
+            viewModel.onIntent(intent)
+            runCurrent()
+            assertEquals(Listening(4, paused = true), viewModel.listening, "$intent")
+            assertNull(speaker.speaking, "$intent")
+        }
+    }
+
+    @Test
     fun theBackgroundPausesItAndComingBackDoesNotStartIt() = test {
         val viewModel = reader()
         viewModel.onIntent(ReaderIntent.Shown)

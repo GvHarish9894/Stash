@@ -63,6 +63,8 @@ import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ReaderArticle
 import com.techgv.stash.core.model.ReaderBlock
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.RichText
 import com.techgv.stash.core.model.TextSize
 import com.techgv.stash.core.model.ThemeMode
@@ -91,12 +93,14 @@ class ReaderListeningUiTest {
     private val item = savedItem("a", title = "The headline", siteName = "example.com", url = "https://example.com/a")
 
     /** Part n of the article is "Paragraph n."; part 0 is the headline, and there is no standfirst. */
-    private fun text(part: Int) = "Paragraph $part. A slow reader returns to a page one evening at a time, with a cup of tea."
-    private val article = ReaderArticle("The headline", "example.com", null, 9, List(40) { ReaderBlock.Paragraph(RichText(text(it + 2))) })
+    private fun text(part: Int) = "Paragraph $part." + " A slow reader returns to a page one evening at a time, with a cup of tea.".repeat(sentences)
+    private var sentences = 1
+    private val article get() = ReaderArticle("The headline", "example.com", null, 9, List(40) { ReaderBlock.Paragraph(RichText(text(it + 2))) })
 
     private var state by mutableStateOf(ReaderState(item = item, readerMode = true, article = ArticleState.Ready(article)))
 
-    /** The window's height; null: as [show] says. */
+    /** The window's size; null: as [show] says. */
+    private var otherWidth by mutableStateOf<Dp?>(null)
     private var otherHeight by mutableStateOf<Dp?>(null)
 
     private fun listen(part: Int, paused: Boolean = false) {
@@ -112,7 +116,7 @@ class ReaderListeningUiTest {
                 LocalDensity provides Density(LocalDensity.current.density, fontScale), LocalLayoutDirection provides direction,
                 LocalNavigationEventDispatcherOwner provides owner,
             ) {
-                Box(Modifier.size(width, otherHeight ?: height)) { ReaderScreen(state, WidthClass.Compact, { intents += it }, webView = { _, _, _, _ -> }) }
+                Box(Modifier.size(otherWidth ?: width, otherHeight ?: height)) { ReaderScreen(state, WidthClass.Compact, { intents += it }, webView = { _, _, _, _ -> }) }
             }
         }
     }
@@ -132,15 +136,20 @@ class ReaderListeningUiTest {
         onNodeWithText(text(part)).fetchSemanticsNode().let { Rect(it.positionInRoot, Offset(it.positionInRoot.x + it.size.width, it.positionInRoot.y + it.size.height)) }
 
     private fun ComposeUiTest.scrollingText() = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+    private fun ComposeUiTest.length(): Float = scrollingText().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
     private fun ComposeUiTest.offset(): Float = scrollingText().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     /** The lower edge of the top bar, where the text begins. */
     private fun ComposeUiTest.top() = scrollingText().boundsInRoot.top
 
-    private fun ComposeUiTest.assertInView(part: Int) {
+    /** Where the space begins that the text leaves to the floating buttons. */
+    private fun ComposeUiTest.bottom() = scrollingText().boundsInRoot.bottom - with(density) { 90.dp.toPx() }
+
+    private fun ComposeUiTest.assertInView(part: Int, message: String = "") {
         waitForIdle()
         val place = placeOf(part)
-        assertTrue(place.top >= top() && place.bottom <= boundsOf("Larger text").top, "part $part at $place")
+        assertTrue(place.top >= top() && place.bottom <= bottom(), "$message part $part at $place, room from ${top()} to ${bottom()}")
+        assertTrue(bottom() <= boundsOf("Larger text").top, "the floating buttons fit into their space")
     }
 
     // ---- the button -----------------------------------------------------------------------------------------------
@@ -198,7 +207,7 @@ class ReaderListeningUiTest {
     }
 
     @Test
-    fun theKeyboardReachesTheBarAndStopGivesTheFocusBackToListen() = runComposeUiTest {
+    fun theKeyboardReachesTheBarAndGetsBackToListenWhenItGoes() = runComposeUiTest {
         listen(2)
         show()
         runOnIdle { inputMode?.requestInputMode(InputMode.Keyboard) }
@@ -212,6 +221,14 @@ class ReaderListeningUiTest {
         state = state.copy(listening = null)
         waitForIdle()
         onNodeWithContentDescription("Listen").assertIsFocused()
+
+        // The article ends by itself while the focus is on something else, which keeps it.
+        listen(2)
+        waitForIdle()
+        onNodeWithContentDescription("Larger text").requestFocus()
+        state = state.copy(listening = null)
+        waitForIdle()
+        onNodeWithContentDescription("Larger text").assertIsFocused()
     }
 
     @Test
@@ -314,6 +331,77 @@ class ReaderListeningUiTest {
         assertTrue(placeOf(6).bottom < boundsOf("Pause").top && placeOf(6).bottom > boundsOf("Larger text").top)
         listen(6)
         assertInView(6)
+    }
+
+    /** Reads the lowest paragraph that is wholly on the screen, somewhere in the middle of the article. */
+    private fun ComposeUiTest.listenToALowParagraph(): Int {
+        listen(18)
+        waitForIdle()
+        val low = (19..41).last { placeOf(it).bottom <= bottom() }
+        listen(low)
+        waitForIdle()
+        return low
+    }
+
+    @Test
+    fun theParagraphStaysInViewWhenTheScreenIsTurned() = runComposeUiTest {
+        show()
+        for ((width, height) in listOf(844.dp to 390.dp, 390.dp to 844.dp)) {
+            val part = listenToALowParagraph()
+            otherWidth = width
+            otherHeight = height
+            assertInView(part)
+        }
+    }
+
+    @Test
+    fun theParagraphStaysInViewWhenTheLinesBreakAnew() = runComposeUiTest {
+        val height = 700.dp // less than the test's own window
+        show(height = height)
+        val smallest = state.copy(textStep = 0)
+        val changes = mapOf(
+            "larger text" to { state = state.copy(textStep = 1) },
+            "loose lines" to { state = state.copy(lineSpacing = ReaderLineSpacing.Loose) },
+            "sans" to { state = state.copy(font = ReaderFont.Sans) },
+            "a narrower window" to { otherWidth = 320.dp },
+        )
+        for ((name, change) in changes) {
+            sentences = 5 // long enough for the two fonts to need another number of lines
+            state = smallest.copy(article = ArticleState.Ready(article))
+            otherHeight = height
+            val part = listenToALowParagraph()
+            // The window ends right below it: the least growth of the text pushes it behind the floating buttons. In steps,
+            // because the text moves a little with the window's height.
+            repeat(8) {
+                otherHeight = checkNotNull(otherHeight) - with(density) { (bottom() - placeOf(part).bottom - 4f).toDp() }
+                waitForIdle()
+            }
+            assertEquals(4f, bottom() - placeOf(part).bottom, 2f, name)
+            val length = length()
+            change()
+            waitForIdle()
+            assertTrue(length() > length * 1.05f, "$name makes the text longer, from $length to ${length()}")
+            assertInView(part, name)
+        }
+    }
+
+    @Test
+    fun aPausedReadingDoesNotMoveTheTextWhenTheLinesBreakAnew() = runComposeUiTest {
+        show()
+        listen(30)
+        assertInView(30)
+        listen(30, paused = true)
+        onRoot().performTouchInput { swipe(Offset(centerX, 300.dp.toPx()), Offset(centerX, 700.dp.toPx()), durationMillis = 200) }
+        waitForIdle()
+        fun share() = scrollingText().config[SemanticsProperties.VerticalScrollAxisRange].let { it.value() / it.maxValue() }
+        val left = share()
+        otherWidth = 844.dp
+        otherHeight = 390.dp
+        waitForIdle()
+        assertEquals(left, share(), 0.005f)
+        state = state.copy(textStep = 3)
+        waitForIdle()
+        assertEquals(left, share(), 0.005f)
     }
 
     @Test

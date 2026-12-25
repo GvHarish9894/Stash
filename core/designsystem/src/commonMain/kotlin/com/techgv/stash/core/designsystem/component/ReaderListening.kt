@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -20,7 +23,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.designsystem.theme.Stash
@@ -42,12 +47,12 @@ val ListeningBarHeight = 56.dp
  * Like every player's, its controls keep their order and direction in right-to-left layouts.
  */
 @Composable
-fun ListeningBar(paused: Boolean, onPrevious: () -> Unit, onPauseOrPlay: () -> Unit, onNext: () -> Unit, onStop: () -> Unit) {
+fun ListeningBar(paused: Boolean, onPrevious: () -> Unit, onPauseOrPlay: () -> Unit, onNext: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
     val c = Stash.colors
     val target = Modifier.minimumInteractiveComponentSize()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            Modifier.fillMaxWidth().background(c.surface).drawBehind { drawLine(c.outline, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+            modifier.fillMaxWidth().background(c.surface).drawBehind { drawLine(c.outline, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
                 .navBarsPad().height(ListeningBarHeight),
             horizontalArrangement = Arrangement.spacedBy(Stash.spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
@@ -69,8 +74,12 @@ internal class SpokenParts(private val scroll: ScrollState) {
     private val places = mutableMapOf<Int, LayoutCoordinates>()
     private val modifiers = mutableMapOf<Int, Modifier>()
 
+    /** In another size the lines of the text break anew. */
+    var windowSize by mutableStateOf(IntSize.Zero)
+        private set
+
     /** For the scrolling text's window. */
-    val windowModifier = Modifier.onPlaced { window = it }
+    val windowModifier = Modifier.onSizeChanged { windowSize = it }.onPlaced { window = it }
 
     /** For the paragraph [part]: the same one each time, so that a new mark does not draw the whole article again. */
     fun modifier(part: Int): Modifier = modifiers.getOrPut(part) { Modifier.onPlaced { places[part] = it } }

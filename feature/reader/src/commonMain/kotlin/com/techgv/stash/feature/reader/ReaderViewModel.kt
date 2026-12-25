@@ -129,7 +129,10 @@ class ReaderViewModel(
             ReaderIntent.RetryArticle -> if (state.value.article == ArticleState.Offline) loadArticle()
             ReaderIntent.RetryWeb -> mutableState.update { it.copy(webFailed = false, webProgress = 0f) }
             ReaderIntent.OpenInBrowser -> state.value.item?.let { send(ReaderEffect.OpenInBrowser(it.url)) }
-            is ReaderIntent.OpenLink -> browserLink(intent.url)?.let { send(ReaderEffect.OpenInBrowser(it)) }
+            is ReaderIntent.OpenLink -> browserLink(intent.url)?.let {
+                pauseListening() // on iOS the page opens inside the app, which does not leave the screen
+                send(ReaderEffect.OpenInBrowser(it))
+            }
             is ReaderIntent.Scrolled -> if (state.value.readerMode == true) onScrolled(intent.share)
             ReaderIntent.Pause -> keepPlace()
             is ReaderIntent.Listen -> (state.value.article as? ArticleState.Ready)?.let { ready ->
@@ -142,6 +145,7 @@ class ReaderViewModel(
             ReaderIntent.PreviousParagraph -> goTo((reading - 1).coerceAtLeast(0))
             ReaderIntent.NextParagraph -> goTo(reading + 1)
             ReaderIntent.StopListening -> stopListening()
+            ReaderIntent.Covered -> pauseListening()
             ReaderIntent.Shown -> hiddenJob?.cancel()
             ReaderIntent.Hidden -> hiddenJob = viewModelScope.launch {
                 delay(TURNED_WITHIN_MILLIS)
@@ -240,7 +244,7 @@ class ReaderViewModel(
     private fun listen(index: Int) {
         listenJob?.cancel()
         listenJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val article = SpokenText.pieces(spoken.joinToString("\n") { it.text }).first()
+            val article = spoken.joinToString("\n") { it.text }.take(SpokenText.LONGEST_PIECE)
             for (paragraph in spoken.drop(index)) {
                 mutableState.update { it.copy(listening = Listening(paragraph.part)) }
                 for (piece in SpokenText.pieces(paragraph.text)) {

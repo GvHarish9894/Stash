@@ -46,6 +46,9 @@ sealed interface ReaderIntent {
     data object NextParagraph : ReaderIntent
     data object StopListening : ReaderIntent
 
+    /** Another reader opened over this one. */
+    data object Covered : ReaderIntent
+
     /** The reader is on the screen; or it is not, because the app went to the background or the screen is turned. */
     data object Shown : ReaderIntent
     data object Hidden : ReaderIntent

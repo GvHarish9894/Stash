@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
@@ -216,6 +218,9 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
             val listening = state.listening
             val speaking = listening?.paused == false
             val listenFocus = remember { FocusRequester() }
+            var barHasFocus by remember { mutableStateOf(false) }
+            // The bar goes, also by itself at the end of the article: keyboard focus that is in it returns to "Listen".
+            if (listening == null && barHasFocus) SideEffect { listenFocus.requestFocus() }
             Column(if (speaking) Modifier.keepScreenOn() else Modifier) {
                 // The bar under the text keeps clear of a navigation bar at the bottom for both.
                 val text = if (listening != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier
@@ -231,12 +236,8 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
                     ListeningBar(
                         listening.paused,
                         onPrevious = { onIntent(ReaderIntent.PreviousParagraph) }, onPauseOrPlay = { onIntent(ReaderIntent.PauseOrPlay) },
-                        onNext = { onIntent(ReaderIntent.NextParagraph) },
-                        onStop = {
-                            // The bar goes and takes the keyboard's focus with it.
-                            listenFocus.requestFocus()
-                            onIntent(ReaderIntent.StopListening)
-                        },
+                        onNext = { onIntent(ReaderIntent.NextParagraph) }, onStop = { onIntent(ReaderIntent.StopListening) },
+                        Modifier.onFocusChanged { barHasFocus = it.hasFocus },
                     )
                 }
             }

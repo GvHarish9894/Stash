@@ -328,6 +328,7 @@ internal fun StashNavHost() {
                                     speak = speaker::speak,
                                     readerMode = detailReaderMode,
                                     onReaderModeChange = { detailReaderMode = it },
+                                    covered = top?.layer() == Layer.Reader,
                                 )
                             }
                         }

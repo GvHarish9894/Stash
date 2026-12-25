@@ -21,7 +21,8 @@ import org.koin.core.parameter.parametersOf
  * the host returns to the opener; [onOpenInBrowser] opens an http(s) URL with `BrowserLauncher`. [speak] is
  * `Speaker.speak`: the ViewModel calls it, so it must not hold on to this composition. [readerMode] is the mode to start
  * in, null for the setting's default; [onReaderModeChange] reports the mode once known and on every change, so a host
- * that moves the item to another reader (a resize) can carry it over.
+ * that moves the item to another reader (a resize) can carry it over. [covered]: another reader lies over this one, which
+ * then pauses reading aloud.
  */
 @Composable
 fun ReaderRoute(
@@ -35,6 +36,7 @@ fun ReaderRoute(
     modifier: Modifier = Modifier,
     readerMode: Boolean? = null,
     onReaderModeChange: (Boolean) -> Unit = {},
+    covered: Boolean = false,
 ) {
     if (itemId == null) {
         ReaderEmptyPane(modifier)
@@ -48,6 +50,7 @@ fun ReaderRoute(
         viewModel.onIntent(ReaderIntent.Shown)
         onStopOrDispose { viewModel.onIntent(ReaderIntent.Hidden) }
     }
+    LaunchedEffect(viewModel, covered) { if (covered) viewModel.onIntent(ReaderIntent.Covered) }
     val modeChanged by rememberUpdatedState(onReaderModeChange)
     LaunchedEffect(state.readerMode) { state.readerMode?.let(modeChanged) }
     val close by rememberUpdatedState { onClose(from) }
