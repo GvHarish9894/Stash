@@ -10,6 +10,7 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -42,7 +43,10 @@ private val SavedWebViewSaver = Saver<SavedWebView, Bundle>(
 /** A [WebView] that tells [WebPlace] how far its page can scroll, which a view keeps to itself. */
 private class PlacedWebView(context: Context) : WebView(context), WebScroll {
     override val offset get() = scrollY.toFloat()
-    override val range get() = (computeVerticalScrollRange() - computeVerticalScrollExtent()).toFloat()
+
+    // Below 0 before the first layout.
+    override val range get() = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0).toFloat()
+    override val height get() = getHeight().toFloat()
     override var onArticle = true
 
     override fun moveTo(offset: Float) = scrollTo(scrollX, offset.roundToInt())
@@ -101,6 +105,10 @@ internal actual fun PlatformWebView(url: String, startAt: Float, onEvent: (WebEv
                         if (request.isForMainFrame) events(WebEvent.Failed)
                     }
 
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                        if (request.isForMainFrame) place.httpError()
+                    }
+
                     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                         handler.cancel()
                         if (error.url == mainUrl) events(WebEvent.Failed)
@@ -120,7 +128,7 @@ internal actual fun PlatformWebView(url: String, startAt: Float, onEvent: (WebEv
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean = true
                 }
                 saved.view = this
-                if (saved.restored?.let { restoreState(it) } == null) loadUrl(url) else place.reopened()
+                if (saved.restored?.let { restoreState(it) } == null) loadUrl(url)
             }
         },
         modifier = modifier.follow(place),

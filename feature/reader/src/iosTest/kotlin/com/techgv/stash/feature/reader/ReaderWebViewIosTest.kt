@@ -3,7 +3,11 @@ package com.techgv.stash.feature.reader
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSURL
 import platform.UIKit.UIEdgeInsetsMake
+import platform.WebKit.WKNavigationResponse
+import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import kotlin.test.Test
@@ -48,7 +52,43 @@ class ReaderWebViewIosTest {
         page.moveTo(1_000f)
         assertEquals(emptyList(), reported, "not the user")
         place.touched()
-        page.moveTo(2_500f)
-        assertEquals(listOf(0.25f), reported)
+        page.moveTo(1_500f)
+        assertEquals(listOf(0.15f), reported)
+        page.moveTo(4_000f)
+        assertEquals(listOf(0.15f), reported, "more than a screen at once is no finger")
     }
+
+    private class Answer(private val status: Long, private val shows: Boolean = true) : WKNavigationResponse() {
+        override fun response() = NSHTTPURLResponse(NSURL(string = "https://example.com"), status, null, null)
+        override fun isForMainFrame() = true
+        override fun canShowMIMEType() = shows
+    }
+
+    private fun answered(answer: Answer): WKNavigationResponsePolicy? {
+        var policy: WKNavigationResponsePolicy? = null
+        delegate.webView(view, decidePolicyForNavigationResponse = answer) { policy = it }
+        return policy
+    }
+
+    @Test
+    fun anErrorPageOfTheServerShowsButIsNotTheArticle() {
+        view.scrollView.delegate = delegate
+        place.page = page
+        pageIs(height = 10_700.0)
+        assertEquals(WKNavigationResponsePolicy.WKNavigationResponsePolicyAllow, answered(Answer(404)))
+        delegate.webView(view, didCommitNavigation = null)
+        place.touched()
+        page.moveTo(500f)
+        assertEquals(emptyList(), reported)
+
+        assertEquals(WKNavigationResponsePolicy.WKNavigationResponsePolicyAllow, answered(Answer(200)))
+        delegate.webView(view, didCommitNavigation = null)
+        place.touched()
+        page.moveTo(1_000f)
+        assertEquals(listOf(0.1f), reported)
+    }
+
+    @Test
+    fun aFileThatCannotBeShownIsNotOpened() =
+        assertEquals(WKNavigationResponsePolicy.WKNavigationResponsePolicyCancel, answered(Answer(200, shows = false)))
 }

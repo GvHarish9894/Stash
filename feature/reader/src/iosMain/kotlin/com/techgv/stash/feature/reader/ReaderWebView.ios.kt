@@ -15,6 +15,7 @@ import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
+import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.UIKit.UIScrollView
@@ -24,6 +25,8 @@ import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKNavigationResponse
+import platform.WebKit.WKNavigationResponsePolicy
 import platform.WebKit.WKWebView
 import platform.UIKit.UIColor
 import platform.WebKit.WKWebViewConfiguration
@@ -41,9 +44,11 @@ internal class PageScroll(private val view: WKWebView) : WebScroll {
 
     override val range: Float
         get() {
-            val height = scroll.contentSize.useContents { height } + top + scroll.adjustedContentInset.useContents { bottom }
-            return (height - scroll.bounds.useContents { size.height }).coerceAtLeast(0.0).toFloat()
+            val length = scroll.contentSize.useContents { height } + top + scroll.adjustedContentInset.useContents { bottom }
+            return (length - height).coerceAtLeast(0.0).toFloat()
         }
+
+    override val height get() = scroll.bounds.useContents { size.height }.toFloat()
 
     override val onArticle: Boolean
         get() = !view.canGoBack || isSamePage((view.backForwardList.backList.firstOrNull() as? WKBackForwardListItem)?.URL?.absoluteString, view.URL?.absoluteString)
@@ -75,6 +80,21 @@ internal class PageDelegate(private val place: WebPlace, private val onEvent: ()
             decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
             target?.let { NSURL.URLWithString(it) }?.let { webView.loadRequest(NSURLRequest.requestWithURL(it)) }
         }
+    }
+
+    @ObjCSignatureOverride
+    override fun webView(
+        webView: WKWebView,
+        decidePolicyForNavigationResponse: WKNavigationResponse,
+        decisionHandler: (WKNavigationResponsePolicy) -> Unit,
+    ) {
+        val status = (decidePolicyForNavigationResponse.response as? NSHTTPURLResponse)?.statusCode ?: 0
+        if (decidePolicyForNavigationResponse.forMainFrame && status >= 400) place.httpError()
+        // As WebKit decides by itself: a page is shown, a file is not downloaded.
+        decisionHandler(
+            if (decidePolicyForNavigationResponse.canShowMIMEType) WKNavigationResponsePolicy.WKNavigationResponsePolicyAllow
+            else WKNavigationResponsePolicy.WKNavigationResponsePolicyCancel,
+        )
     }
 
     // shortcut: three fixed steps instead of KVO on estimatedProgress; observe it if the bar should move smoothly.
