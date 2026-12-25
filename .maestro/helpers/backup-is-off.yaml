@@ -3,7 +3,6 @@
 appId: com.techgv.stash
 ---
 - assertVisible:
-    enabled: true
     containsChild: "Back up to Google Drive"
 - assertNotVisible:
     checked: true

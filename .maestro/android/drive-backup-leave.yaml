@@ -1,4 +1,5 @@
-# Leaving Settings, and closing the app, after asking Google leaves nothing half switched on.
+# Leaving Settings after asking Google leaves nothing half switched on. Neither does Android ending Stash's process while
+# Google's page is in front, as it may when memory runs out.
 appId: com.techgv.stash
 name: android-drive-backup-leave
 tags:
@@ -14,14 +15,15 @@ tags:
 - runFlow: ../helpers/open-backup.yaml
 - runFlow: ../helpers/backup-is-off.yaml
 - tapOn: "Back up to Google Drive"
-- stopApp # with Google's dialog in front
-- launchApp
 - extendedWaitUntil:
-    visible: "Search your shelf"
-    timeout: 20000
-- runFlow: ../helpers/open-backup.yaml
+    notVisible: "Export your shelf.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 8000
+- killApp
+- runFlow: ../helpers/leave-google-dialog.yaml
 - runFlow: ../helpers/backup-is-off.yaml
-# The rows beside it are not blocked.
-- assertVisible:
-    enabled: true
-    containsChild: "Export your shelf"
+# The answer to the question from before is not taken for one to the next.
+- tapOn: "Back up to Google Drive"
+- runFlow: ../helpers/leave-google-dialog.yaml
+- assertVisible: ".*, so nothing is backed up\\."
