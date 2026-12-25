@@ -1,0 +1,51 @@
+# A long article left in the middle of its reader-mode text opens there again, also after the app was closed, and its card
+# says how far it was read. Needs the network.
+appId: com.techgv.stash
+name: resume-reading
+tags:
+  - resume-reading
+---
+- runFlow: ../helpers/launch.yaml
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Open in reader mode.*"
+    direction: DOWN
+- tapOn: "Open in reader mode.*"
+- tapOn: "Back to shelf"
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+      TITLE: "Bookbinding - Wikipedia"
+- tapOn: "Unread. Bookbinding - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "Larger text.*"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Modern commercial binding"
+    direction: DOWN
+    centerElement: true
+    timeout: 120000
+- assertNotVisible: "Bookbinding is the process of assembling a book.*"
+- takeScreenshot: resume-left-here
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Bookbinding - Wikipedia.*, [0-9]+% read\\."
+- takeScreenshot: resume-card
+- tapOn: "Read. Bookbinding - Wikipedia.*"
+# Nothing scrolls from here on
+- extendedWaitUntil:
+    visible: "Modern commercial binding"
+    timeout: 15000
+- assertNotVisible: "Bookbinding is the process of assembling a book.*"
+- takeScreenshot: resume-opened-again
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Read\\. Bookbinding - Wikipedia.*, [0-9]+% read\\."
+    timeout: 20000
+- tapOn: "Read. Bookbinding - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "Modern commercial binding"
+    timeout: 15000
+- takeScreenshot: resume-after-restart

@@ -5,7 +5,9 @@
 #          ios-iphone | ios-ipad
 #          android-export-import | ios-export-import (no extra args; wipes the app and removes old exports)
 #          android-import-other-apps | ios-import-other-apps (no extra args; wipes the app)
-# Env: ANDROID_SERIAL (default: the first running emulator), IOS_DEVICE (simulator name or UDID),
+#          android-upgrade | ios-upgrade (no extra args; wipes the app, then installs OLD_BUILD and this build over it)
+# Env: OLD_BUILD, for the upgrade targets: the .apk or simulator .app of an older version, signed like this build,
+#      ANDROID_SERIAL (default: the first running emulator), IOS_DEVICE (simulator name or UDID),
 #      ORIENTATION=PORTRAIT|LANDSCAPE_LEFT (default PORTRAIT), SKIP_BUILD=1 to reuse the last build.
 # Results: build/e2e/<target>/ (junit report, screenshots, device.txt).
 set -euo pipefail
@@ -52,6 +54,11 @@ import_other_apps() { # import_other_apps <device>
   step "$1" shared/import-saved-page
 }
 
+if [[ "$target" == *-upgrade && ! -e "${OLD_BUILD:-}" ]]; then
+  echo "Set OLD_BUILD to the .apk or .app of the older version." >&2
+  exit 2
+fi
+
 case "$target" in
   android-*)
     # Emulators only: never install on or drive a phone that happens to be plugged in.
@@ -70,7 +77,7 @@ case "$target" in
       android-tablet) mode=2 ;;
       android-desktop) mode=3 ;;
       android-resize) mode=0 ;;
-      android-export-import | android-import-other-apps) mode=0 ;;
+      android-export-import | android-import-other-apps | android-upgrade) mode=0 ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
     put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
@@ -103,6 +110,12 @@ case "$target" in
       step "$serial" android/leave-file-dialogs
     elif [[ "$target" == android-import-other-apps ]]; then
       import_other_apps "$serial"
+    elif [[ "$target" == android-upgrade ]]; then
+      adb -s "$serial" uninstall com.techgv.stash >/dev/null # an older version cannot open this one's database
+      adb -s "$serial" install "$OLD_BUILD" >/dev/null
+      step "$serial" shared/upgrade-before
+      adb -s "$serial" install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk >/dev/null
+      step "$serial" shared/upgrade-after
     else
       run "$serial" .maestro --exclude-tags ios "$@"
     fi
@@ -110,7 +123,7 @@ case "$target" in
   ios-*)
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
     case "$target" in
-      ios-iphone | ios-export-import | ios-import-other-apps) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
+      ios-iphone | ios-export-import | ios-import-other-apps | ios-upgrade) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
       ios-ipad) device="${IOS_DEVICE:-iPad Pro 11-inch (M5)}" ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
@@ -146,6 +159,12 @@ case "$target" in
         step "$udid" ios/export
         step "$udid" ios/leave-file-dialogs
       fi
+    elif [[ "$target" == ios-upgrade ]]; then
+      xcrun simctl uninstall "$udid" com.techgv.stash # an older version cannot open this one's database
+      xcrun simctl install "$udid" "$OLD_BUILD"
+      step "$udid" shared/upgrade-before
+      xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
+      step "$udid" shared/upgrade-after
     else
       run "$udid" .maestro --exclude-tags android "$@"
     fi
