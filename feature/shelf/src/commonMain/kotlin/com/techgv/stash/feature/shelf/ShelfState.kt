@@ -53,6 +53,8 @@ data class ShelfState(
     val selectedCount: Int = 0,
     /** The selection is on its way to the archive. */
     val archiving: Boolean = false,
+    /** It arrived there a moment ago: the button is still Archive, switched off, so a second tap on it does not open Add link. */
+    val justArchived: Boolean = false,
     /** An Undo is bringing links back. */
     val undoing: Boolean = false,
     /** What a command over thousands of links does, once it takes longer than a moment; shown like a toast until it ends. */

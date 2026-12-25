@@ -295,13 +295,16 @@ class ShelfViewModel(
         val done = dispatchBatch(Command.ArchiveSelection(selection), ShelfToast.Archiving)
         local.update {
             val batch = done?.undoBatch
+            // The user may have left meanwhile and started another selection.
+            val ended = done != null && it.selection == selection
             it.copy(
                 archiving = false,
-                // The user may have left meanwhile and started another selection.
-                selection = it.selection.takeUnless { now -> done != null && now == selection },
+                selection = if (ended) null else it.selection,
+                justArchived = ended,
                 undo = if (batch == null) it.undo else UndoOffer(batch.firstOpId, OperationType.Archive, itemId = null, batch, done.affected),
             )
         }
+        later("justArchived", SECOND_TAP_MILLIS) { copy(justArchived = false) }
     }
 
     /**
@@ -431,6 +434,9 @@ class ShelfViewModel(
 
         /** A command that ends sooner than this says nothing about itself. */
         const val WORKING_MILLIS = 300L
+
+        /** How long the button stays Archive after its links are gone. Android calls two taps within 300 ms a double tap. */
+        const val SECOND_TAP_MILLIS = 500L
 
         /** How long a card brought back by Undo keeps its fly-back (prototype: 600 ms, longer than the 500 ms motion). */
         const val FLY_BACK_MILLIS = 600L

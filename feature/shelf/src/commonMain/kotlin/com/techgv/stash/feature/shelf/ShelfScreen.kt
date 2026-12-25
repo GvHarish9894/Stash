@@ -235,12 +235,13 @@ fun ShelfScreen(
                 if (selecting) SelectionBar(state.selectedCount, state.allSelected, onIntent, column, Modifier.zIndex(1f))
                 ShelfList(state, rows, widthClass, column, onRefresh, onIntent, selectedItemId, settleItemId)
                 Box(Modifier.align(Alignment.BottomCenter).then(column), contentAlignment = Alignment.BottomEnd) {
+                    val archive = selecting || state.justArchived
                     StashFab(
-                        stringResource(if (selecting) Res.string.menu_archive else Res.string.shelf_add_link),
-                        if (selecting) StashIcons.archive() else StashIcons.bookmarkAdd(),
-                        { onIntent(if (selecting) ShelfIntent.ArchiveSelection else ShelfIntent.OpenAddLink) },
+                        stringResource(if (archive) Res.string.menu_archive else Res.string.shelf_add_link),
+                        if (archive) StashIcons.archive() else StashIcons.bookmarkAdd(),
+                        { onIntent(if (archive) ShelfIntent.ArchiveSelection else ShelfIntent.OpenAddLink) },
                         Modifier.navBarsPad().padding(end = SideMargin, bottom = 28.dp),
-                        enabled = !selecting || state.canArchive,
+                        enabled = !archive || state.canArchive,
                     )
                 }
                 UndoBar(state.undo, undoTimeout, onIntent, column)

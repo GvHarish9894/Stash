@@ -539,12 +539,25 @@ class ShelfViewModelTest {
         shelf.send(ShelfIntent.LeaveSelection)
         assertNull(shelf.state.selection)
         shelf.startSelecting("b")
-        advanceTimeBy(6.seconds)
+        advanceTimeBy(5.seconds)
         runCurrent()
         assertEquals(1, shelf.state.undo?.count)
         assertEquals(listOf("b"), shelf.selected)
+        assertFalse(shelf.state.justArchived)
         shelf.select("read")
         assertEquals(2, shelf.state.selectedCount)
+    }
+
+    /** The second tap of a double tap arrives when a small batch is done. */
+    @Test
+    fun theButtonStaysArchiveForAMomentAfterSelectingEnded() = selectionTest { shelf ->
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        assertNull(shelf.state.selection)
+        assertTrue(shelf.state.justArchived)
+        assertFalse(shelf.state.canArchive)
+        advanceTimeBy(ShelfViewModel.SECOND_TAP_MILLIS + 1)
+        assertFalse(shelf.state.justArchived)
     }
 
     /** The Undo of thousands of links takes seconds, and they come back with their old dates. */

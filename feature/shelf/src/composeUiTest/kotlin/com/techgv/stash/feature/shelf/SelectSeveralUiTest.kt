@@ -214,7 +214,7 @@ class SelectSeveralUiTest {
         onNodeWithText("Add link").assertDoesNotExist()
         onNodeWithText("Archive").assertIsEnabled().performClick()
         assertEquals(listOf<ShelfIntent>(ShelfIntent.ArchiveSelection), h.intents)
-        for (off in listOf(onlyA.copy(archiving = true), onlyA.copy(undoing = true), onlyA.copy(selection = ShelfSelection(), selectedCount = 0))) {
+        for (off in listOf(onlyA.copy(archiving = true), onlyA.copy(undoing = true), onlyA.copy(selection = ShelfSelection(), selectedCount = 0), normal.copy(justArchived = true))) {
             show(h, off)
             onNodeWithText("Add link").assertDoesNotExist()
             onNodeWithText("Archive").assertIsNotEnabled().performTouchInput { click() }
@@ -331,18 +331,22 @@ class SelectSeveralUiTest {
         assertTrue(bar.all { it.left >= 0f && it.right <= width * density.density }, "inside the window: $bar")
     }
 
-    /** The real [ShelfViewModel] over the repository fakes. */
-    @Test
-    fun twoLinksAreSelectedArchivedAndBroughtBack() = runComposeUiTest {
+    /** The real [ShelfViewModel] over the repository fakes, with link a selected. */
+    private class RealShelf(val test: ComposeUiTest, val repo: FakeItemRepository) {
         // The view model's scheduler is its own, as in AddLinkFlowUiTest.
         val viewModelWork = TestCoroutineScheduler()
-        Dispatchers.setMain(StandardTestDispatcher(viewModelWork))
-        fun waitFor(matcher: SemanticsMatcher, shown: Boolean = true) = waitUntil(timeoutMillis = 5_000) {
+
+        fun waitFor(matcher: SemanticsMatcher, shown: Boolean = true) = test.waitUntil(timeoutMillis = 5_000) {
             viewModelWork.runCurrent()
-            onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == shown
+            test.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == shown
         }
+    }
+
+    private fun realShelfTest(block: ComposeUiTest.(RealShelf) -> Unit) = runComposeUiTest {
         val clock = TestClock()
         val repo = FakeItemRepository(listOf(a, b, savedItem("c")), clock)
+        val shelf = RealShelf(this, repo)
+        Dispatchers.setMain(StandardTestDispatcher(shelf.viewModelWork))
         val bus = FakeCommandBus(repo)
         val vm = ShelfViewModel(repo, bus, bus.settings, bus.streak, clock, repo.zones)
         setContent {
@@ -351,22 +355,46 @@ class SelectSeveralUiTest {
                 ShelfScreen(state, vm.addLinkUrl, vm.rows.collectAsLazyPagingItems(), WidthClass.Compact, undoTimeout, {}, vm::onIntent)
             }
         }
-        waitFor(card("a"))
+        shelf.waitFor(card("a"))
         onNodeWithTag("item-a").performTouchInput { longClick(durationMillis = 600) }
-        waitFor(hasText("Select"))
+        shelf.waitFor(hasText("Select"))
         onNodeWithText("Select").performClick()
-        waitFor(hasText("1 selected"))
+        shelf.waitFor(hasText("1 selected"))
+        block(shelf)
+    }
+
+    @Test
+    fun aSecondTapOnArchiveDoesNotOpenAddLink() = realShelfTest { shelf ->
+        val button = onNodeWithText("Archive").fetchSemanticsNode().boundsInRoot.center
+        fun tap() {
+            onRoot().performTouchInput { click(button) }
+            shelf.viewModelWork.runCurrent()
+            waitForIdle()
+        }
+        tap()
+        onNodeWithText("Archived 1 link").assertExists()
+        tap()
+        onNodeWithText("Save to shelf").assertDoesNotExist()
+
+        shelf.viewModelWork.advanceTimeBy(ShelfViewModel.SECOND_TAP_MILLIS + 1)
+        shelf.waitFor(hasText("Add link"))
+        tap()
+        onNodeWithText("Save to shelf").assertExists()
+    }
+
+    @Test
+    fun twoLinksAreSelectedArchivedAndBroughtBack() = realShelfTest { shelf ->
         onNodeWithTag("item-b").performClick()
-        waitFor(hasText("2 selected"))
+        shelf.waitFor(hasText("2 selected"))
         onNodeWithText("Archive").performClick()
-        waitFor(hasText("Archived 2 links"))
-        waitFor(card("a"), shown = false)
+        shelf.waitFor(hasText("Archived 2 links"))
+        shelf.waitFor(card("a"), shown = false)
         onNodeWithTag("item-c").assertExists()
         onAllNodesWithText("2 selected").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
 
         onAllNodesWithText("Undo").onFirst().performClick()
-        waitFor(card("a"))
-        waitFor(card("b"))
-        assertEquals(listOf(null, null, null), repo.items.value.map { it.archivedAt })
+        shelf.waitFor(card("a"))
+        shelf.waitFor(card("b"))
+        assertEquals(listOf(null, null, null), shelf.repo.items.value.map { it.archivedAt })
     }
 }
