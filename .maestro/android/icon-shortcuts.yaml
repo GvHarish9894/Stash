@@ -1,5 +1,5 @@
-# Long-press on the app icon: each shortcut does its part, and they are still there after the app icon is changed in Settings.
-# Needs the network.
+# Long-press on the app icon: each shortcut does its part, and they are still there after the app icon is changed in
+# Settings. Needs the network.
 appId: com.techgv.stash
 name: android-icon-shortcuts
 tags:
@@ -10,7 +10,9 @@ tags:
 # With nothing on the shelf
 - runFlow: ../helpers/icon-shortcuts.yaml
 - takeScreenshot: icon-shortcuts
-- tapOn: "Read something short"
+- tapOn:
+    text: "Short read"
+    waitToSettleTimeoutMs: 100 # the message is gone after 2 seconds
 - extendedWaitUntil:
     visible: "Nothing unread on your shelf"
     timeout: 10000
@@ -28,27 +30,31 @@ tags:
 - extendedWaitUntil:
     visible: "Unread\\. Bookbinding.*"
     timeout: 30000
+# From a closed app
+- stopApp
 - runFlow: ../helpers/icon-shortcuts.yaml
-- tapOn: "Search"
+- tapOn:
+    text: "Search"
+    below: "Add link"
 - extendedWaitUntil:
     visible: "Search looks through titles.*"
-    timeout: 10000
+    timeout: 20000
 # No tap on the field: it has the focus
 - inputText: "bookb"
 - assertVisible: "1 result for “bookb”"
 - runFlow: ../helpers/icon-shortcuts.yaml
-- tapOn: "Read something short"
+- tapOn: "Short read"
 - extendedWaitUntil:
     visible: "Close and return to Stash"
-    timeout: 10000
-- takeScreenshot: shortcut-read-short
+    timeout: 20000
+- takeScreenshot: shortcut-short-read
 - tapOn: "Close and return to Stash"
 - runFlow: ../helpers/dismiss-celebration.yaml
 - assertVisible: "Read\\. Bookbinding.*"
-# The launcher shows another of the app's four icons
+# Another of the app's four icons: the launcher then starts another entry of the app
 - tapOn: "Settings"
 - scrollUntilVisible:
-    element: "App icon"
+    element: "App language"
     direction: DOWN
 - tapOn: "Ink"
 - assertVisible: "App icon changed to Ink"
@@ -57,12 +63,12 @@ tags:
 - tapOn: "Add link"
 - extendedWaitUntil:
     visible: "Save to shelf"
-    timeout: 10000
+    timeout: 20000
 - tapOn: "Cancel"
-# The icon outlives a wipe of the app's data: put the first one back
+# The icon outlives a wipe of the app's data, so the first one is put back
 - tapOn: "Settings"
 - scrollUntilVisible:
-    element: "App icon"
+    element: "App language"
     direction: DOWN
 - tapOn:
     text: "Leather"

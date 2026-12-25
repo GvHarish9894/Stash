@@ -120,6 +120,8 @@ case "$target" in
     [[ -n "$udid" ]] || { echo "Simulator '$device' is not booted." >&2; exit 2; }
     [[ -n "${SKIP_BUILD:-}" ]] || xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
       -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios ARCHS=arm64 -quiet build
+    # The app under its id from before v1.0.0, where one is left: iOS could hand it the stash:// links.
+    xcrun simctl uninstall "$udid" com.techgv.stash.Stash
     xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
     xcrun simctl list devices booted | grep -B40 -F "$udid" | grep -E '^--|'"$udid" | tail -2 > "$out/device.txt"
     echo "orientation: ${ORIENTATION:-PORTRAIT}" >> "$out/device.txt"
