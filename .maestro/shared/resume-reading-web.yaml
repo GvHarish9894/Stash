@@ -13,13 +13,18 @@ tags:
       TITLE: "Microservices"
 - tapOn: "Unread. Microservices.*"
 - extendedWaitUntil:
-    visible: ".*yet another new term on the crowded streets.*"
+    visible: ".*has sprung up over the last few years.*"
     timeout: 30000
+# Android lists all text of a web page, what is off the screen with no height: only a height tells that it shows
+- assertNotVisible:
+    text: "Perhaps the apogee of decentralised governance.*"
+    height: 1000
+    tolerance: 900
 - scrollUntilVisible:
     element: "Perhaps the apogee of decentralised governance.*"
     direction: DOWN
     centerElement: true
-    timeout: 120000
+    timeout: 180000 # iOS needs about 3 s for each swipe
 - takeScreenshot: resume-web-left-here
 - tapOn: "Close and return to Stash"
 - runFlow: ../helpers/dismiss-celebration.yaml
@@ -27,7 +32,9 @@ tags:
 - tapOn: "Read. Microservices.*"
 # Nothing scrolls from here on
 - extendedWaitUntil:
-    visible: "Perhaps the apogee of decentralised governance.*"
+    visible:
+      text: "Perhaps the apogee of decentralised governance.*"
+      height: 1000
+      tolerance: 900
     timeout: 30000
-- assertNotVisible: ".*yet another new term on the crowded streets.*"
 - takeScreenshot: resume-web-opened-again

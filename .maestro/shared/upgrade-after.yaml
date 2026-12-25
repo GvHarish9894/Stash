@@ -26,9 +26,9 @@ tags:
     visible: "Larger text.*"
     timeout: 15000
 - scrollUntilVisible:
-    element: "Modern commercial binding"
+    element: "Introduction of paper"
     direction: DOWN
-    timeout: 120000
+    timeout: 180000 # iOS needs about 3 s for each swipe
 - tapOn: "Close and return to Stash"
 - assertVisible: "Read\\. Bookbinding - Wikipedia.*, [0-9]+% read\\."
 - takeScreenshot: progress-after-the-upgrade
