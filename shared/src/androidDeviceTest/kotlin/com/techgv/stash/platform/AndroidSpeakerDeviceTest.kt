@@ -1,7 +1,12 @@
 package com.techgv.stash.platform
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.Handler
 import android.speech.tts.TextToSpeech
 import androidx.test.platform.app.InstrumentationRegistry
 import com.techgv.stash.core.model.SpeechResult
@@ -94,6 +99,29 @@ class AndroidSpeakerDeviceTest {
         } finally {
             engine.shutdown()
         }
+    }
+
+    @Test
+    fun unpluggedHeadphonesInterruptTheText() = runBlocking {
+        assumeTrue("the device has a speech engine", deviceHasEngine)
+        // Only the system may send this broadcast, so it goes to the speaker's receivers directly.
+        val receivers = CopyOnWriteArrayList<BroadcastReceiver>()
+        val listened = object : ContextWrapper(context) {
+            override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, permission: String?, scheduler: Handler?, flags: Int): Intent? {
+                if (filter.hasAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)) receivers += receiver!!
+                return super.registerReceiver(receiver, filter, permission, scheduler, flags)
+            }
+
+            override fun unregisterReceiver(receiver: BroadcastReceiver) {
+                receivers -= receiver
+                super.unregisterReceiver(receiver)
+            }
+        }
+        val reading = async(Dispatchers.Default) { AndroidSpeaker(listened).speak(article, article) }
+        waitUntil(30.seconds) { receivers.isNotEmpty() }
+        receivers.forEach { it.onReceive(context, Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
+        assertEquals(SpeechResult.Interrupted, withTimeout(2.seconds) { reading.await() })
+        assertEquals(0, receivers.size, "nobody listens for it between the texts")
     }
 
     @Test
