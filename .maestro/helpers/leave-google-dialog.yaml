@@ -1,0 +1,14 @@
+# After a tap on the backup switch: Google's dialog is up (its "add an account" page on a device without one), or Google
+# has refused at once because it does not know the app (docs/BACKUP_SETUP.md). Goes back until Settings is in front.
+appId: com.techgv.stash
+---
+- waitForAnimationToEnd:
+    timeout: 8000
+- repeat:
+    times: 4 # Google's pages can lie on top of each other
+    while:
+      notVisible: "Export your shelf.*"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 5000

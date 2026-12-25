@@ -1,0 +1,25 @@
+# The backup switch asks Google. Left without agreeing, or refused by Google, it says that nothing is backed up and stays
+# off, and a second try works the same way.
+appId: com.techgv.stash
+name: android-drive-backup-refused
+tags:
+  - android
+  - drive-backup
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/open-backup.yaml
+- runFlow: ../helpers/backup-is-off.yaml
+- assertNotVisible: "Phase 2"
+- assertNotVisible: "Sign in with Google"
+- takeScreenshot: drive-backup-off
+- repeat:
+    times: 2 # the second time shows that the switch still works
+    commands:
+      - tapOn: "Back up to Google Drive"
+      - runFlow: ../helpers/leave-google-dialog.yaml
+      - assertVisible: ".*, so nothing is backed up\\."
+      - takeScreenshot: drive-backup-refused
+      - extendedWaitUntil:
+          notVisible: ".*, so nothing is backed up\\."
+          timeout: 10000
+      - runFlow: ../helpers/backup-is-off.yaml

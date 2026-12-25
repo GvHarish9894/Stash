@@ -1,0 +1,14 @@
+# The switch is off, and nothing that belongs to a connected Drive is there. Off is the row without a checked one, as in
+# offline-switch-off.yaml.
+appId: com.techgv.stash
+---
+- assertVisible:
+    enabled: true
+    containsChild: "Back up to Google Drive"
+- assertNotVisible:
+    checked: true
+    containsChild: "Back up to Google Drive"
+- assertVisible: "Private app folder in your own Drive"
+- assertNotVisible: "Back up now"
+- assertNotVisible: "Restore from a backup"
+- assertNotVisible: "Disconnect Google Drive"

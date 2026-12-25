@@ -1,0 +1,27 @@
+# Leaving Settings, and closing the app, after asking Google leaves nothing half switched on.
+appId: com.techgv.stash
+name: android-drive-backup-leave
+tags:
+  - android
+  - drive-backup
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/open-backup.yaml
+- tapOn: "Back up to Google Drive"
+- runFlow: ../helpers/leave-google-dialog.yaml
+- tapOn: "Back to shelf" # at once, whatever the switch still says
+- assertVisible: "Search your shelf"
+- runFlow: ../helpers/open-backup.yaml
+- runFlow: ../helpers/backup-is-off.yaml
+- tapOn: "Back up to Google Drive"
+- stopApp # with Google's dialog in front
+- launchApp
+- extendedWaitUntil:
+    visible: "Search your shelf"
+    timeout: 20000
+- runFlow: ../helpers/open-backup.yaml
+- runFlow: ../helpers/backup-is-off.yaml
+# The rows beside it are not blocked.
+- assertVisible:
+    enabled: true
+    containsChild: "Export your shelf"
