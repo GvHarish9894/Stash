@@ -1,0 +1,69 @@
+# Long-press on the app icon: each quick action with Stash in the background and with Stash closed, and over a web page that
+# is still open. Needs the network.
+appId: com.techgv.stash
+name: ios-quick-actions
+tags:
+  - ios
+  - shortcuts
+---
+- runFlow: ../helpers/launch.yaml
+# In the background, with nothing on the shelf
+- runFlow: ../helpers/icon-shortcuts.yaml
+- takeScreenshot: quick-actions
+- tapOn: "Read something short"
+- extendedWaitUntil:
+    visible: "Nothing unread on your shelf"
+    timeout: 10000
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Add link"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 10000
+# Not while the sheet slides in: the tap would land where the field was
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "https://"
+- inputText: "en.wikipedia.org/wiki/Bookbinding"
+- tapOn: "Save to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000
+# Closed
+- stopApp
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Search"
+- extendedWaitUntil:
+    visible: "Search looks through titles.*"
+    timeout: 20000
+# No tap on the field: it has the focus
+- inputText: "bookb"
+- assertVisible: "1 result for “bookb”"
+- stopApp
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Add link"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 20000
+- tapOn: "Cancel"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Open links in"
+    direction: DOWN
+- tapOn: "Browser"
+# Closed, and the page opens in the in-app browser: that needs the app to be in front
+- stopApp
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Read something short"
+- extendedWaitUntil:
+    visible: "Done|Close"
+    timeout: 20000
+- takeScreenshot: quick-action-read-short-in-browser
+# The page would hide the search screen, so it closes
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Search"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Search looks through titles.*"
+- takeScreenshot: quick-action-search
+- tapOn: "Back to shelf"
+- assertVisible: "Read\\. Bookbinding.*"

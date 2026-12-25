@@ -1,0 +1,41 @@
+# "Save to Stash" in Apple's Shortcuts app: it is there without any setup, refuses what is no link, and saves a link without
+# opening Stash. Needs the network.
+appId: com.techgv.stash
+name: ios-save-to-stash
+tags:
+  - ios
+  - shortcuts
+---
+- runFlow: ../helpers/launch.yaml
+- launchApp: com.apple.shortcuts
+- tapOn:
+    text: "Continue" # the welcome screen, on a new simulator
+    optional: true
+- tapOn:
+    text: "Shortcuts"
+    optional: true
+- scrollUntilVisible:
+    element: "Save to Stash.*"
+    direction: DOWN
+- takeScreenshot: shortcuts-app
+- tapOn: "Save to Stash.*"
+- inputText: "just words"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: ".*That doesn.t look like a link.*"
+    timeout: 10000
+- takeScreenshot: save-to-stash-refused
+- tapOn: "OK|Done|Dismiss"
+- tapOn: "Save to Stash.*"
+- inputText: "https://en.wikipedia.org/wiki/Bookbinding"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Tucked into your shelf"
+    timeout: 10000
+- takeScreenshot: save-to-stash-saved
+- launchApp:
+    stopApp: false
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000

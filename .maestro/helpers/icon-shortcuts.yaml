@@ -1,0 +1,35 @@
+# Leaves Stash, long-presses its icon and checks that the three shortcuts are there. Android: in the launcher's list of all
+# apps. iOS: on the home screen, where a newly installed app is on one of the last pages.
+appId: com.techgv.stash
+---
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - swipe:
+          start: "50%,85%"
+          end: "50%,15%"
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - scrollUntilVisible:
+          element: "Stash"
+          direction: DOWN
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - repeat:
+          times: 5
+          while:
+            notVisible: "Stash"
+          commands:
+            - swipe:
+                direction: LEFT
+- longPressOn: "Stash"
+- assertVisible: "Add link"
+- assertVisible: "Search"
+- assertVisible: "Read something short"

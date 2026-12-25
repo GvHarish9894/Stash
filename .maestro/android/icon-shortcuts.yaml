@@ -1,0 +1,71 @@
+# Long-press on the app icon: each shortcut does its part, and they are still there after the app icon is changed in Settings.
+# Needs the network.
+appId: com.techgv.stash
+name: android-icon-shortcuts
+tags:
+  - android
+  - shortcuts
+---
+- runFlow: ../helpers/launch.yaml
+# With nothing on the shelf
+- runFlow: ../helpers/icon-shortcuts.yaml
+- takeScreenshot: icon-shortcuts
+- tapOn: "Read something short"
+- extendedWaitUntil:
+    visible: "Nothing unread on your shelf"
+    timeout: 10000
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Add link"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 10000
+# Not while the sheet slides in: the tap would land where the field was
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "https://"
+- inputText: "en.wikipedia.org/wiki/Bookbinding"
+- tapOn: "Save to shelf"
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Search"
+- extendedWaitUntil:
+    visible: "Search looks through titles.*"
+    timeout: 10000
+# No tap on the field: it has the focus
+- inputText: "bookb"
+- assertVisible: "1 result for “bookb”"
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Read something short"
+- extendedWaitUntil:
+    visible: "Close and return to Stash"
+    timeout: 10000
+- takeScreenshot: shortcut-read-short
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Bookbinding.*"
+# The launcher shows another of the app's four icons
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "App icon"
+    direction: DOWN
+- tapOn: "Ink"
+- assertVisible: "App icon changed to Ink"
+- runFlow: ../helpers/icon-shortcuts.yaml
+- takeScreenshot: icon-shortcuts-after-icon-change
+- tapOn: "Add link"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 10000
+- tapOn: "Cancel"
+# The icon outlives a wipe of the app's data: put the first one back
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "App icon"
+    direction: DOWN
+- tapOn:
+    text: "Leather"
+    below: "App icon"
+- assertVisible: "App icon changed to Leather"
+- pressKey: Home
