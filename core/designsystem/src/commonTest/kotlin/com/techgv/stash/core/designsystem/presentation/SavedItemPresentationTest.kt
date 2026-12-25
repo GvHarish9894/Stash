@@ -29,6 +29,7 @@ import com.techgv.stash.core.resources.auto_archive_off
 import com.techgv.stash.core.resources.card_archived_at
 import com.techgv.stash.core.resources.card_minutes_read
 import com.techgv.stash.core.resources.card_minutes_video
+import com.techgv.stash.core.resources.card_read_progress
 import com.techgv.stash.core.resources.card_repository
 import com.techgv.stash.core.resources.card_video
 import com.techgv.stash.core.resources.celebration_message_3
@@ -278,6 +279,18 @@ class SavedItemPresentationTest {
             listOf(ItemMenuAction.Restore, ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Delete),
             itemMenuActions(card.copy(lifecycle = CardLifecycle.Archived)),
         )
+    }
+
+    @Test
+    fun theLabelEndsWithHowFarTheArticleWasRead() {
+        fun lastDetail(progress: Float?): UiText {
+            val card = savedItem().copy(readProgress = progress).toCardUi(NOW, utc)
+            assertEquals(progress, card.readProgress)
+            return ((cardAccessibilityLabel(card, UiText.Plain(", ")) as UiText.Res).args[2] as UiText.Joined).parts.last()
+        }
+        assertEquals(text(Res.string.card_read_progress, 40), lastDetail(0.4f))
+        assertEquals(listOf(3, 13, 97), listOf(0.03f, 0.1251f, 0.9699f).map { (lastDetail(it) as UiText.Res).args.single() })
+        assertEquals(text(Res.string.card_minutes_read, 7), lastDetail(null), "nothing about an article that is not started or finished")
     }
 
     @Test

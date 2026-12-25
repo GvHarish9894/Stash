@@ -3,6 +3,7 @@ package com.techgv.stash.core.designsystem.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -157,8 +158,9 @@ fun ReaderTopBar(
  * [onTextOptions]. With no blocks yet it draws skeleton lines (the reader skeleton). [length] replaces the kicker's
  * "N min read" (e.g. "18 min video"); [footnote] is an optional line under the body. Links in the text call
  * [onLinkClick] with their URL. [image] draws image blocks (the reader feature loads them); without it an image shows
- * its alt text. The text can be selected and copied. [font] sets the headline and the text, [lineSpacing] the text
- * only; the kicker and code keep their fonts. [ProvideReaderColors] around it sets the page's colours.
+ * its alt text. The text can be selected and copied. [scroll] is where the reader is in it. [font] sets the headline and
+ * the text, [lineSpacing] the text only; the kicker and code keep their fonts. [ProvideReaderColors] around it sets the
+ * page's colours.
  */
 @Composable
 fun ReaderModeView(
@@ -166,6 +168,7 @@ fun ReaderModeView(
     textStep: Int,
     onTextStepChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
     length: String? = null,
     footnote: String? = null,
     onLinkClick: (String) -> Unit = {},
@@ -189,7 +192,7 @@ fun ReaderModeView(
     }
     val gap = (16 + 2 * step).dp * spacing
     Box(modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             SelectionContainer {
                 Column(
                     Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = MaxReaderWidth).fillMaxWidth()

@@ -35,6 +35,7 @@ fun savedItem(
     readingMinutes: Int? = 5,
     fetchStatus: FetchStatus = FetchStatus.Fetched,
     updatedAt: Instant = listOfNotNull(addedAt, readAt, archivedAt, deletedAt).max(),
+    readProgress: Float? = null,
 ): SavedItem = SavedItem(
     id = ItemId(id),
     url = url,
@@ -55,6 +56,7 @@ fun savedItem(
     deletedAt = deletedAt,
     fetchStatus = fetchStatus,
     updatedAt = updatedAt,
+    readProgress = readProgress,
 )
 
 /** Ids `id-1`, `id-2`, ... in order. */

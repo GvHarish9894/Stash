@@ -47,6 +47,7 @@ class MappingTest {
         deletedAt = FIXTURE_NOW + 3.days,
         fetchStatus = FetchStatus.Failed,
         updatedAt = FIXTURE_NOW + 3.days,
+        readProgress = 0.4f,
     )
 
     private val minimal = savedItem("minimal").copy(sourceApp = null, readingMinutes = null, fetchStatus = FetchStatus.Pending)

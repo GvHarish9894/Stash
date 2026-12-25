@@ -1,6 +1,7 @@
 package com.techgv.stash.core.data
 
 import com.techgv.stash.core.domain.LinkCapturePolicy
+import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.model.ContentType
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemId
@@ -12,9 +13,11 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlin.time.Instant
 
@@ -37,7 +40,7 @@ import kotlin.time.Instant
  *   local dates as stored. A member that is null is left out.
  * - `items` holds every item on the shelf and in the archive, and those deleted in the last 30 days (`deletedAt` set),
  *   so a merge can remove them elsewhere too; older ones stay out, since the file leaves the app. `normalizedUrl` is not
- *   written: it follows from `url`, and import derives it again.
+ *   written: it follows from `url`, and import derives it again. `readProgress` is how far the article was read, 0..1.
  * - A streak day without `firstReadAt` is a rest day. Rest days that `unreadZeroSince` implies up to the export are
  *   written out, so they survive a merge into a shelf with unread links; `unreadZeroSince` carries on from there when
  *   nothing is unread after the import (decision D13).
@@ -127,6 +130,8 @@ internal class ExportItem(
     val deletedAt: Instant? = null,
     val fetchStatus: FetchStatus = FetchStatus.Pending,
     val updatedAt: Instant,
+    /** A number; read as any JSON, so nonsense here costs the progress and not the whole file. */
+    val readProgress: JsonElement? = null,
 )
 
 internal fun StreakDay.toExport() = ExportStreakDay(date, firstReadAt)
@@ -156,6 +161,7 @@ private fun SavedItem.toExport() = ExportItem(
     deletedAt = deletedAt,
     fetchStatus = fetchStatus,
     updatedAt = updatedAt,
+    readProgress = readProgress?.let(::JsonPrimitive),
 )
 
 // The limits of LinkCapturePolicy (title) and MetadataFetcher (title, description, image URLs).
@@ -191,6 +197,7 @@ private fun ExportItem.toItem() = SavedItem(
     deletedAt = deletedAt,
     fetchStatus = fetchStatus,
     updatedAt = updatedAt,
+    readProgress = (readProgress as? JsonPrimitive)?.takeUnless { it.isString }?.floatOrNull?.let(ReadProgress::kept),
 )
 
 /** Setting values are a Boolean, an Int or an enum constant's name (UserPreferences.toExport). */

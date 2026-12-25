@@ -45,10 +45,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -582,6 +584,7 @@ fun SavedItemCard(
                     .focusRing(cardShape, inset = true)
                     .background(c.surface)
                     .border(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.outline, cardShape)
+                    .readProgressBar(item.readProgress, c.primary, r.card)
                     .pointerInput(startAction, endAction, rtl, fixedLeftRight, reduceMotion) {
                         detectHorizontalDragGestures(
                             onDragStart = { raw[0] = 0f; crossed[0] = false },
@@ -777,6 +780,18 @@ private fun Modifier.shimmer(phase: State<Float>?, band: Color): Modifier = if (
             start = Offset(w * p - w / 2, 0f), end = Offset(w * p + w / 2, size.height),
         ),
     )
+}
+
+/**
+ * A thin bar for the [progress] of a half-read article, in the padding above the card's bottom edge and between its round
+ * [corner]s, growing from the start edge. In primary: brass, the reader's load bar, has under 3:1 on a light card.
+ */
+private fun Modifier.readProgressBar(progress: Float?, color: Color, corner: Dp): Modifier = if (progress == null) this else drawBehind {
+    val start = corner.toPx()
+    val end = start + (size.width - 2 * start) * progress
+    val y = size.height - 5.5.dp.toPx()
+    fun at(fromStart: Float) = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - fromStart else fromStart, y)
+    drawLine(color, at(start), at(end), 3.dp.toPx(), StrokeCap.Round)
 }
 
 /**

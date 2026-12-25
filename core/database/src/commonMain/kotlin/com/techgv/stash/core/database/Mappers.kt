@@ -34,6 +34,7 @@ fun SavedItemEntity.toModel() = SavedItem(
     deletedAt = deletedAt,
     fetchStatus = fetchStatus,
     updatedAt = updatedAt,
+    readProgress = readProgress,
 )
 
 fun SavedItem.toEntity() = SavedItemEntity(
@@ -56,6 +57,7 @@ fun SavedItem.toEntity() = SavedItemEntity(
     deletedAt = deletedAt,
     fetchStatus = fetchStatus,
     updatedAt = updatedAt,
+    readProgress = readProgress,
 )
 
 fun OperationEntity.toModel() = Operation(opId, ItemId(itemId), type, OperationPayloadJson.decode(payloadJson), createdAt)

@@ -1,0 +1,33 @@
+# A long web page left in the middle opens there again once it has loaded, and its card says how far it was read. Not a
+# Wikipedia page: its sections fold on a phone, so it has another length each time. Needs the network.
+appId: com.techgv.stash
+name: resume-reading-web
+tags:
+  - resume-reading
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "martinfowler.com/articles/microservices.html"
+      TITLE: "Microservices"
+- tapOn: "Unread. Microservices.*"
+- extendedWaitUntil:
+    visible: ".*yet another new term on the crowded streets.*"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Perhaps the apogee of decentralised governance.*"
+    direction: DOWN
+    centerElement: true
+    timeout: 120000
+- takeScreenshot: resume-web-left-here
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Microservices.*, [0-9]+% read\\."
+- tapOn: "Read. Microservices.*"
+# Nothing scrolls from here on
+- extendedWaitUntil:
+    visible: "Perhaps the apogee of decentralised governance.*"
+    timeout: 30000
+- assertNotVisible: ".*yet another new term on the crowded streets.*"
+- takeScreenshot: resume-web-opened-again

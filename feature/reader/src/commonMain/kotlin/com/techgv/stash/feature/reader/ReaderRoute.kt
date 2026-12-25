@@ -3,8 +3,10 @@ package com.techgv.stash.feature.reader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.model.ItemId
@@ -36,7 +38,8 @@ fun ReaderRoute(
     }
     // Keyed by item: in the detail pane one back-stack entry shows one item after another.
     val viewModel = koinViewModel<ReaderViewModel>(key = "reader:${itemId.value}") { parametersOf(itemId, markedRead, readerMode) }
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by key(viewModel) { viewModel.state.collectAsStateWithLifecycle() }
+    LifecycleResumeEffect(viewModel) { onPauseOrDispose { viewModel.onIntent(ReaderIntent.Pause) } }
     val modeChanged by rememberUpdatedState(onReaderModeChange)
     LaunchedEffect(state.readerMode) { state.readerMode?.let(modeChanged) }
     val close by rememberUpdatedState { onClose(from) }
@@ -49,5 +52,6 @@ fun ReaderRoute(
             }
         }
     }
-    ReaderScreen(state, widthClass, viewModel::onIntent, modifier)
+    // A new item gets a new screen: a page of the last one that still scrolls must not report its place as the new item's.
+    key(viewModel) { ReaderScreen(state, widthClass, viewModel::onIntent, modifier) }
 }

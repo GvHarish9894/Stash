@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +30,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -71,6 +75,7 @@ import com.techgv.stash.core.designsystem.component.statusBarsPad
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashMotion
 import com.techgv.stash.core.designsystem.theme.motionSpec
+import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.model.ReaderArticle
 import com.techgv.stash.core.model.ReaderBlock
 import com.techgv.stash.core.model.SavedItem
@@ -90,9 +95,10 @@ import com.techgv.stash.core.resources.reader_unavailable
 import com.techgv.stash.core.resources.toast_back_on_unread
 import com.techgv.stash.core.resources.toast_marked_read
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.roundToInt
 
 /** Draws the web view; the UI tests pass a stand-in. */
-typealias WebViewSlot = @Composable (url: String, onEvent: (WebEvent) -> Unit, modifier: Modifier) -> Unit
+typealias WebViewSlot = @Composable (url: String, startAt: Float, onEvent: (WebEvent) -> Unit, modifier: Modifier) -> Unit
 
 /**
  * The reader: [ReaderTopBar], then the web page or reader mode with its text options, the offline and missing-item states
@@ -104,7 +110,7 @@ fun ReaderScreen(
     widthClass: WidthClass,
     onIntent: (ReaderIntent) -> Unit,
     modifier: Modifier = Modifier,
-    webView: WebViewSlot = { url, onEvent, m -> PlatformWebView(url, onEvent, m) },
+    webView: WebViewSlot = { url, startAt, onEvent, m -> PlatformWebView(url, startAt, onEvent, m) },
 ) {
     val c = Stash.colors
     // Only while the sheet is open: otherwise system back is the web page's or the navigation host's.
@@ -153,7 +159,7 @@ fun ReaderScreen(
                                     withFrameNanos {}
                                     started = true
                                 }
-                                if (started) webView(url, { onIntent(ReaderIntent.Web(it)) }, Modifier.fillMaxSize())
+                                if (started) webView(url, state.startAt, { onIntent(ReaderIntent.Web(it)) }, Modifier.fillMaxSize())
                             }
                         }
                     }
@@ -177,8 +183,9 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
     val onTextOptions = { onIntent(ReaderIntent.OpenTextOptions) }
     when (val article = state.article) {
         is ArticleState.Ready -> ProvideReaderColors(state.background) {
+            val place = rememberTextPlace(state.startAt, lines = state.textStep) { onIntent(ReaderIntent.Scrolled(it)) }
             ReaderModeView(
-                article.article, state.textStep, onTextStep,
+                article.article, state.textStep, onTextStep, place.modifier, place.scroll,
                 onLinkClick = { onIntent(ReaderIntent.OpenLink(it)) },
                 image = { ArticleImage(it) },
                 font = state.font, lineSpacing = state.lineSpacing, onTextOptions = onTextOptions,
@@ -193,6 +200,68 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
             )
         }
     }
+}
+
+/**
+ * Where the user is in the reader-mode text: [share], 0..1 of its length. The length changes under them, as pictures load
+ * and lines break anew in another width or size, and then [put] brings the text back to the same share. Not after
+ * pictures that load once the user has scrolled, though: that would move what they are reading.
+ */
+private class TextPlace(var share: Float) {
+    val scroll = ScrollState(0)
+
+    /** Where [put] left the text; anywhere else the user has scrolled it. Null: it has to be put, wherever it is now. */
+    private var at: Int? = null
+    private var width = 0
+
+    /** For the text's own box: called while it is laid out, so the first frame already shows the right place. */
+    val modifier = Modifier.onSizeChanged {
+        if (it.width != width) linesBrokeAnew()
+        width = it.width
+        put()
+    }
+
+    fun linesBrokeAnew() {
+        at = null
+    }
+
+    /** False when the user has scrolled the text, which then stays where it is. */
+    fun put(): Boolean {
+        val max = scroll.maxValue
+        if (max == Int.MAX_VALUE) return true // no layout yet
+        val last = at
+        if (last != null && scroll.value != last.coerceAtMost(max)) {
+            at = USER_SCROLLED
+            return false
+        }
+        at = (share * max).roundToInt().also { scroll.dispatchRawDelta((it - scroll.value).toFloat()) }
+        return true
+    }
+
+    private companion object {
+        /** No offset a text can have. */
+        const val USER_SCROLLED = -1
+    }
+}
+
+/**
+ * Opens the reader-mode text at [startAt] and reports to [onScrolled] where the user scrolls it. [lines] is everything
+ * besides the width that decides how its lines break: when it changes, the text keeps its share.
+ */
+@Composable
+private fun rememberTextPlace(startAt: Float, lines: Any, onScrolled: (Float) -> Unit): TextPlace {
+    // Not saved with the screen: after a rotation the view model knows the place, and the old pixels would be wrong.
+    val place = remember { TextPlace(startAt) }
+    val report by rememberUpdatedState(onScrolled)
+    LaunchedEffect(place, lines) {
+        place.linesBrokeAnew()
+        snapshotFlow { place.scroll.value to place.scroll.maxValue }.collect { (value, max) ->
+            if (place.put()) return@collect
+            place.share = ReadProgress.share(value.toFloat(), max.toFloat()) ?: return@collect
+            report(place.share)
+        }
+    }
+    return place
 }
 
 /**

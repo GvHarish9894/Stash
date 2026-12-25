@@ -11,10 +11,15 @@ import androidx.compose.ui.viewinterop.UIKitView
 import com.techgv.stash.core.designsystem.theme.Stash
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
+import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
+import platform.UIKit.UIScrollView
+import platform.UIKit.UIScrollViewDelegateProtocol
+import platform.WebKit.WKBackForwardListItem
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationActionPolicy
@@ -24,11 +29,36 @@ import platform.UIKit.UIColor
 import platform.WebKit.WKWebViewConfiguration
 import platform.darwin.NSObject
 
+/** Where the page of [view] is scrolled, in points. */
+@OptIn(ExperimentalForeignApi::class)
+internal class PageScroll(private val view: WKWebView) : WebScroll {
+    private val scroll get() = view.scrollView
+
+    // The insets keep the page clear of the home indicator: the offset starts at minus the top one.
+    private val top get() = scroll.adjustedContentInset.useContents { top }
+
+    override val offset get() = (scroll.contentOffset.useContents { y } + top).toFloat()
+
+    override val range: Float
+        get() {
+            val height = scroll.contentSize.useContents { height } + top + scroll.adjustedContentInset.useContents { bottom }
+            return (height - scroll.bounds.useContents { size.height }).coerceAtLeast(0.0).toFloat()
+        }
+
+    override val onArticle: Boolean
+        get() = !view.canGoBack || isSamePage((view.backForwardList.backList.firstOrNull() as? WKBackForwardListItem)?.URL?.absoluteString, view.URL?.absoluteString)
+
+    override fun moveTo(offset: Float) {
+        scroll.setContentOffset(CGPointMake(scroll.contentOffset.useContents { x }, offset - top), animated = false)
+    }
+}
+
 /**
- * Applies [httpsUrl] to main-frame navigations and reports progress and failures. No UI delegate, so pages cannot
- * open new windows; a link that targets one loads in this view instead.
+ * Applies [httpsUrl] to main-frame navigations and reports progress, failures and the page's scrolling. No UI delegate, so
+ * pages cannot open new windows; a link that targets one loads in this view instead.
  */
-private class NavigationDelegate(private val onEvent: () -> (WebEvent) -> Unit) : NSObject(), WKNavigationDelegateProtocol {
+internal class PageDelegate(private val place: WebPlace, private val onEvent: () -> (WebEvent) -> Unit) :
+    NSObject(), WKNavigationDelegateProtocol, UIScrollViewDelegateProtocol {
     @ObjCSignatureOverride
     override fun webView(
         webView: WKWebView,
@@ -55,13 +85,17 @@ private class NavigationDelegate(private val onEvent: () -> (WebEvent) -> Unit) 
 
     @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didCommitNavigation: WKNavigation?) {
+        place.started()
         onEvent()(WebEvent.Progress(0.6f))
     }
 
     @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
         onEvent()(WebEvent.Progress(1f))
+        place.loaded()
     }
+
+    override fun scrollViewDidScroll(scrollView: UIScrollView) = place.scrolled()
 
     @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didFailProvisionalNavigation: WKNavigation?, withError: NSError) = failed(withError)
@@ -78,10 +112,11 @@ private fun Color.toUIColor() = UIColor(red = red.toDouble(), green = green.toDo
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, modifier: Modifier) {
+internal actual fun PlatformWebView(url: String, startAt: Float, onEvent: (WebEvent) -> Unit, modifier: Modifier) {
     val events by rememberUpdatedState(onEvent)
-    // WKWebView holds its navigation delegate weakly; this keeps it alive as long as the view.
-    val delegate = remember { NavigationDelegate { events } }
+    val place = rememberWebPlace(startAt, onEvent)
+    // WKWebView holds its delegates weakly; this keeps them alive as long as the view.
+    val delegate = remember { PageDelegate(place) { events } }
     // Until the page paints, the view shows the theme's background instead of white.
     val background = Stash.colors.bg.toUIColor()
     UIKitView(
@@ -91,10 +126,12 @@ internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, mo
                 backgroundColor = background
                 scrollView.backgroundColor = background
                 navigationDelegate = delegate
+                scrollView.delegate = delegate
+                place.page = PageScroll(this)
                 NSURL.URLWithString(url)?.let { loadRequest(NSURLRequest.requestWithURL(it)) }
             }
         },
-        modifier = modifier,
+        modifier = modifier.follow(place),
         update = { view ->
             view.backgroundColor = background
             view.scrollView.backgroundColor = background
@@ -104,6 +141,8 @@ internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, mo
         onRelease = { view ->
             view.stopLoading()
             view.navigationDelegate = null
+            view.scrollView.delegate = null
+            place.page = null
         },
     )
 }

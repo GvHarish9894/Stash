@@ -59,6 +59,8 @@ data class SavedItemEntity(
     @ColumnInfo(name = "deleted_at") val deletedAt: Instant?,
     @ColumnInfo(name = "fetch_status") val fetchStatus: FetchStatus,
     @ColumnInfo(name = "updated_at") val updatedAt: Instant,
+    /** Since version 2. A write of it alone leaves [updatedAt] as it is (see [SavedItemDao.setReadProgress]). */
+    @ColumnInfo(name = "read_progress") val readProgress: Float?,
 )
 
 /**

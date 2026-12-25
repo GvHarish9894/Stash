@@ -1,0 +1,33 @@
+# Part 1 of the upgrade check, in the older version that scripts/e2e.sh has installed: saves two links and reads one, which
+# starts a streak. Uses only what v1.0.0 has. Needs the network.
+appId: com.techgv.stash
+name: upgrade-before
+tags:
+  - resume-reading
+  - upgrade
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding - Wikipedia.*"
+    timeout: 30000
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookmark"
+- extendedWaitUntil:
+    visible: "Unread\\. Bookmark - Wikipedia.*"
+    timeout: 30000
+- tapOn: "Unread\\. Bookbinding - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "Close and return to Stash"
+    timeout: 10000
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Bookbinding - Wikipedia.*"
+- assertVisible: "1-day reading streak, today done"
+- takeScreenshot: before-the-upgrade

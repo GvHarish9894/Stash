@@ -209,6 +209,7 @@ class ScaleTest {
             }
             put("get by normalized url (save, re-share)") { dao.getByNormalizedUrl(onShelf.normalizedUrl) }
             put("upsert one item (every command)") { dao.upsert(listOf(onShelf)) }
+            put("reading progress of an item (reader)") { dao.setReadProgress(onShelf.id, 0.4f) }
             put("page of items (export)") { dao.exportPage("", cutoff, 500) }
             put("by normalized urls (import chunk)") { dao.getByNormalizedUrls(listOf(onShelf.normalizedUrl, "x")) }
             put("taken ids (import chunk)") { dao.existingIds(listOf(onShelf.id, "x")) }

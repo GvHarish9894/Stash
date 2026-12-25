@@ -48,6 +48,11 @@ data class ReaderState(
     val webFailed: Boolean = false,
     /** The web page failed and its saved copy is being read: neither the failed page nor the offline message shows. */
     val findingSavedCopy: Boolean = false,
+    /**
+     * Where a page that is created now opens, 0..1 of its length: where the article was left, in either mode. A page that
+     * already shows does not follow it.
+     */
+    val startAt: Float = 0f,
     val toast: ReaderToast? = null,
 ) {
     /** "Mark unread" only makes sense for an item that is read (also when archived). */

@@ -19,6 +19,12 @@ internal fun httpsUrl(url: String): String? {
 /** A link tapped in reader mode goes to the browser when it is a web link; other schemes are ignored. */
 internal fun browserLink(url: String): String? = url.takeIf { httpsUrl(it) != null }
 
+/**
+ * Whether [url], reached with something to go back to, is still the article that was opened as [first]: a contents link
+ * only jumps within the page.
+ */
+internal fun isSamePage(first: String?, url: String?): Boolean = first != null && first.substringBefore('#') == url?.substringBefore('#')
+
 /** Handoff: the brass load bar runs from 8 % to 100 % of the width as the page loads ([progress] 0..1). */
 internal fun loadBarFraction(progress: Float): Float = 0.08f + 0.92f * progress.coerceIn(0f, 1f)
 
