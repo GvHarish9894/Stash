@@ -24,11 +24,13 @@ import com.techgv.stash.core.platform.IosFilePicker
 import com.techgv.stash.core.platform.IosNotificationPermission
 import com.techgv.stash.core.platform.IosNotificationScheduler
 import com.techgv.stash.core.platform.IosShareSheet
+import com.techgv.stash.core.platform.IosSpeaker
 import com.techgv.stash.core.platform.IosWidgetPinner
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ShareInbox
 import com.techgv.stash.core.platform.ShareSheet
+import com.techgv.stash.core.platform.Speaker
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.platform.WidgetPublisher
 import com.techgv.stash.core.platform.debugLog
@@ -85,5 +87,6 @@ actual val platformModule: Module = module {
     single<AppLocale> { IosAppLocale() }
     single<A11yPrefs> { IosA11yPrefs() }
     single<FilePicker> { IosFilePicker() }
+    single<Speaker> { IosSpeaker() }
     single { AppInfo(NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "") }
 }

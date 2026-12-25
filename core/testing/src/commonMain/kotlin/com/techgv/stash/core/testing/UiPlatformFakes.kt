@@ -10,9 +10,12 @@ import com.techgv.stash.core.platform.ClipboardLink
 import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.LanguageSwitching
 import com.techgv.stash.core.platform.ShareSheet
+import com.techgv.stash.core.platform.Speaker
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.model.PickedFile
+import com.techgv.stash.core.model.SpeechResult
 import com.techgv.stash.core.model.WidgetSize
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
 
@@ -162,5 +165,33 @@ class FakeFilePicker : FilePicker {
         write { pieces += it }
         saved[name] = pieces.fold(ByteArray(0), ByteArray::plus)
         return true
+    }
+}
+
+/** Speaks each text until the test calls [finish]: [speaking] is that text, null in silence. [spoken] keeps them all. */
+class FakeSpeaker : Speaker {
+    val spoken = mutableListOf<String>()
+
+    /** What the last text's language was to be told from. */
+    var languageOf: String? = null
+        private set
+    var speaking: String? = null
+        private set
+    private var end = CompletableDeferred<SpeechResult>()
+
+    override suspend fun speak(text: String, languageOf: String): SpeechResult {
+        val mine = CompletableDeferred<SpeechResult>().also { end = it }
+        spoken += text
+        speaking = text
+        this.languageOf = languageOf
+        try {
+            return mine.await()
+        } finally {
+            if (end === mine) speaking = null
+        }
+    }
+
+    fun finish(result: SpeechResult = SpeechResult.Spoken) {
+        end.complete(result)
     }
 }
