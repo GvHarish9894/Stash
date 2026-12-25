@@ -54,8 +54,8 @@ class StashSync internal constructor(
      * Catches up on everything background work may have missed. Call on launch, on every foreground, and from the
      * `DailyMaintenance` job (and the iOS app refresh task). First the local steps, one call at a time: save shared links
      * waiting in the inbox, apply auto-archive, prune the operation log, trim the article cache, re-plan reminders,
-     * republish the widget, schedule the next `DailyMaintenance`. Then fetch metadata for pending items, least recently
-     * attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
+     * republish the widget, schedule the next `DailyMaintenance` and the `Backup` job the user chose, if the system lost
+     * them. Then fetch metadata for pending items, least recently attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
      * steps, and the fetching one reads the pending list again when its pass ends, skipping the items it already
      * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. The
      * call that fetched then downloads articles for reading offline ([downloadArticles]).
@@ -90,6 +90,7 @@ class StashSync internal constructor(
                 // Like the worker: an Error from a platform step ends the refresh, not the catch-up.
             }
             isolated { jobs.schedule(BackgroundJob.DailyMaintenance) }
+            isolated { effects.scheduleBackup(settings.preferences.first().backup) }
         }
         val fetched = fetchPending()
         if (backUp) isolated { backups.catchUp() }

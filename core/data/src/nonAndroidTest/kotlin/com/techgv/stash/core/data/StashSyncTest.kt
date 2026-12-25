@@ -20,6 +20,7 @@ import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.savedItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
@@ -393,6 +394,17 @@ class StashSyncTest {
         assertEquals(BackupProblem.Offline, data.settings.preferences.first().backup.lastFailure?.problem)
         assertTrue((data.database.articleContentDao().get("a")?.htmlBytes ?: 0) > 0, "the step after it ran")
         assertEquals(false, data.sync.backUp())
+    }
+
+    @Test
+    fun aBackupJobTheSystemLostIsPutBackAndNoneIsMadeWhileTheBackupIsOff() = runTest {
+        val data = TestData(this)
+        data.sync.onForeground()
+        assertNull(data.jobs.backup)
+        data.backups.connect()
+        data.jobs.cancelBackup() // The system reset its job store, or a phone transfer copied the settings without the jobs.
+        data.sync.onForeground()
+        assertEquals(BackgroundJob.Backup(wifiOnly = true), data.jobs.backup)
     }
 
     @Test
