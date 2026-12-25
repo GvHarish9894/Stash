@@ -19,6 +19,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 class PaneSheetHost {
     var open by mutableStateOf(false)
         internal set
+
+    // shortcut: one [WindowSheet] per pane; keep a list once a pane needs a second one.
     internal var sheet by mutableStateOf<(@Composable (open: Boolean) -> Unit)?>(null)
 
     /** Pass [open] from the composition that covers the panes: focus then leaves them for the sheet and finds its way back. */
