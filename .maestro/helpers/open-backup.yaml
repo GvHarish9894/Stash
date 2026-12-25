@@ -2,6 +2,11 @@
 appId: com.techgv.stash
 ---
 - tapOn: "Settings"
+- runFlow: # on a tablet the sections are a list beside the rows
+    when:
+      visible: "SECTIONS"
+    commands:
+      - tapOn: "Account and backup"
 - scrollUntilVisible:
     element: "Export your shelf.*"
     direction: DOWN
