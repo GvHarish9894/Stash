@@ -362,6 +362,15 @@
     <!-- The same background as the rest of the app. -->
     <string name="reader_background_theme">Theme</string>
     <string name="reader_background_sepia">Sepia</string>
+    <!-- Reading the article aloud: the button that starts it, the bar with its controls, and why it did not work. -->
+    <string name="reader_listen">Listen</string>
+    <string name="reader_listen_previous">Previous paragraph</string>
+    <string name="reader_listen_pause">Pause</string>
+    <string name="reader_listen_play">Play</string>
+    <string name="reader_listen_next">Next paragraph</string>
+    <string name="reader_listen_stop">Stop listening</string>
+    <string name="reader_listen_no_voice">This device has no voice for this language.</string>
+    <string name="reader_listen_failed">This device can’t read aloud right now.</string>
 
     <!-- Quick-save -->
     <string name="save_title">Tucked into your shelf</string>
