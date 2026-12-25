@@ -274,6 +274,11 @@ class SavedItemPresentationTest {
         assertEquals(SwipeOutcome.MarkUnread, cardActions(card.copy(lifecycle = CardLifecycle.Read, unread = false)).first())
         assertEquals(listOf(SwipeOutcome.Restore, SwipeOutcome.Share, SwipeOutcome.Delete), cardActions(card.copy(lifecycle = CardLifecycle.Archived)))
         assertEquals(ItemMenuAction.MarkRead, itemMenuActions(card).first())
+        assertTrue(ItemMenuAction.Select !in itemMenuActions(card), "only where several can be selected")
+        assertEquals(
+            itemMenuActions(card).toMutableList().apply { add(indexOf(ItemMenuAction.Archive), ItemMenuAction.Select) },
+            itemMenuActions(card, canSelect = true),
+        )
         assertEquals(
             listOf(ItemMenuAction.Restore, ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Delete),
             itemMenuActions(card.copy(lifecycle = CardLifecycle.Archived)),

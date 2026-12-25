@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import com.techgv.stash.core.designsystem.component.ClipboardSuggestion
 import com.techgv.stash.core.domain.ChipCounts
 import com.techgv.stash.core.domain.GroupLabel
+import com.techgv.stash.core.domain.OperationBatch
 import com.techgv.stash.core.domain.ShelfFilter
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.StreakState
 import com.techgv.stash.core.domain.SwipeOutcome
 import com.techgv.stash.core.model.ItemId
@@ -45,8 +47,19 @@ data class ShelfState(
     val addLink: AddLinkState? = null,
     val undo: UndoOffer? = null,
     val toast: ShelfToast? = null,
+    /** What is selected while the user selects several links; null otherwise. */
+    val selection: ShelfSelection? = null,
+    /** How many links [selection] covers, also the ones that are not loaded. */
+    val selectedCount: Int = 0,
+    /** The selection is on its way to the archive. */
+    val archiving: Boolean = false,
+    /** What a command over thousands of links does, once it takes longer than a moment; shown like a toast until it ends. */
+    val working: ShelfToast? = null,
 ) {
     val showGestureTip: Boolean get() = !preferences.gestureTipDismissed
+
+    /** Everything [filter] shows is selected, so "Select all" now selects nothing. */
+    val allSelected: Boolean get() = selection != null && selectedCount == chips.count(filter)
 }
 
 /** The nudge banner: [title] is the shortest unread item's title, already capped. */
@@ -62,11 +75,27 @@ data class AddLinkState(
 
 enum class AddLinkError { Empty, NotALink }
 
-/** Undo for the last undoable command on [itemId]; [type] picks the message. A newer offer replaces it. */
+/**
+ * Undo for the last undoable command on [itemId]; [type] picks the message. A newer offer replaces it. For links archived
+ * together it is the [batch] of all [count] of them, and [itemId] is null.
+ */
 @Immutable
-data class UndoOffer(val opId: String, val type: OperationType, val itemId: ItemId)
+data class UndoOffer(val opId: String, val type: OperationType, val itemId: ItemId?, val batch: OperationBatch? = null, val count: Int = 1)
 
-enum class ShelfToast { OpenedInBrowser, BrowserFailed, LinkCopied, AlreadyOnShelf, SaveFailed, ActionFailed }
+@Immutable
+sealed interface ShelfToast {
+    data object OpenedInBrowser : ShelfToast
+    data object BrowserFailed : ShelfToast
+    data object LinkCopied : ShelfToast
+    data object AlreadyOnShelf : ShelfToast
+    data object SaveFailed : ShelfToast
+    data object ActionFailed : ShelfToast
+    data object Archiving : ShelfToast
+    data object BringingBack : ShelfToast
+
+    /** An Undo brought back [back] of [count] links: the others changed since. */
+    data class PartlyBack(val back: Int, val count: Int) : ShelfToast
+}
 
 /** A row of the paged shelf list: a group header, or a card with the swipe outcomes resolved for it. */
 sealed interface ShelfListRow {

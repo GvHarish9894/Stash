@@ -8,9 +8,14 @@ import com.techgv.stash.core.designsystem.component.ClipboardSuggestion
 import com.techgv.stash.core.designsystem.component.ItemMenuAction
 import com.techgv.stash.core.domain.Celebration
 import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.CommandBus
+import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.GroupLabel
+import com.techgv.stash.core.domain.LinkCapturePolicy
+import com.techgv.stash.core.domain.ManualLink
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.ShelfFilter
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.SourceCount
 import com.techgv.stash.core.domain.SwipeOutcome
 import com.techgv.stash.core.model.FetchStatus
@@ -31,6 +36,7 @@ import com.techgv.stash.core.testing.TestClock
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -49,7 +55,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -70,12 +78,20 @@ class ShelfViewModelTest {
         preferences: UserPreferences = UserPreferences(),
         /** False when the test reads [vm]'s effects with Turbine: the effect channel has one consumer. */
         collectEffects: Boolean = true,
+        /** How long the view model waits for each command. */
+        commandTime: Duration = Duration.ZERO,
     ) {
         val clock = TestClock()
         val repo = FakeItemRepository(items, clock)
         val settings = FakeSettingsRepository(preferences)
         val bus = FakeCommandBus(repo, settings)
-        val vm = ShelfViewModel(repo, bus, settings, bus.streak, clock, repo.zones)
+        private val busyBus = object : CommandBus {
+            override suspend fun dispatch(command: Command): DispatchResult {
+                delay(commandTime)
+                return bus.dispatch(command)
+            }
+        }
+        val vm = ShelfViewModel(repo, busyBus, settings, bus.streak, clock, repo.zones)
         val effects = mutableListOf<ShelfEffect>()
 
         init {
@@ -103,8 +119,9 @@ class ShelfViewModelTest {
     private fun shelfTest(
         items: List<SavedItem> = listOf(savedItem("a"), savedItem("b", addedAt = FIXTURE_NOW - 1.hours)),
         preferences: UserPreferences = UserPreferences(),
+        commandTime: Duration = Duration.ZERO,
         block: suspend TestScope.(Shelf) -> Unit,
-    ) = runTest(scheduler) { block(Shelf(this, items, preferences)) }
+    ) = runTest(scheduler) { block(Shelf(this, items, preferences, commandTime = commandTime)) }
 
     private fun at(time: String) = Instant.parse("2026-11-12T$time:00Z")
 
@@ -334,6 +351,262 @@ class ShelfViewModelTest {
         assertNull(shelf.state.menuItem)
         shelf.send(ShelfIntent.MenuAction(ItemMenuAction.Remove))
         assertEquals(ItemLifecycle.Unread, shelf.item("b").lifecycle)
+    }
+
+    // ---- selecting several links --------------------------------------------------------------------------------
+
+    private val tipSeen = UserPreferences(gestureTipDismissed = true)
+
+    /** Three on the shelf, `read` read, and one in the archive. */
+    private val fewItems = listOf(
+        savedItem("a"), savedItem("b", addedAt = FIXTURE_NOW - 1.hours), savedItem("read", ItemLifecycle.Read, addedAt = FIXTURE_NOW - 2.hours),
+        savedItem("archived", ItemLifecycle.Archived, addedAt = FIXTURE_NOW - 60.hours),
+    )
+
+    private fun selectionTest(commandTime: Duration = Duration.ZERO, items: List<SavedItem> = fewItems, block: suspend TestScope.(Shelf) -> Unit) =
+        shelfTest(items, tipSeen, commandTime, block)
+
+    private fun Shelf.startSelecting(id: String) {
+        send(ShelfIntent.OpenMenu(ItemId(id)))
+        send(ShelfIntent.MenuAction(ItemMenuAction.Select))
+    }
+
+    private fun Shelf.select(id: String, selected: Boolean = true) = send(ShelfIntent.Select(ItemId(id), selected))
+
+    /** A change that did not come from this screen. */
+    private suspend fun Shelf.elsewhere(command: Command) {
+        bus.dispatch(command)
+        scope.runCurrent()
+    }
+
+    private val Shelf.selected: List<String>? get() = state.selection?.let { s -> repo.items.value.filter(s::covers).map { it.id.value } }
+
+    @Test
+    fun selectInTheItemMenuStartsSelectingWithThatLink() = selectionTest { shelf ->
+        shelf.startSelecting("b")
+        assertNull(shelf.state.menuItem)
+        assertEquals(listOf("b"), shelf.selected)
+        assertEquals(1, shelf.state.selectedCount)
+        assertEquals(emptyList<Command>(), shelf.bus.dispatched)
+    }
+
+    @Test
+    fun cardsJoinAndLeaveTheSelectionWhichMayBeEmpty() = selectionTest { shelf ->
+        shelf.select("a")
+        assertNull(shelf.state.selection, "not while the user is not selecting")
+        shelf.startSelecting("a")
+        shelf.select("read")
+        assertEquals(listOf("a", "read"), shelf.selected)
+        assertEquals(2, shelf.state.selectedCount)
+        shelf.select("a", selected = false)
+        shelf.select("read", selected = false)
+        assertEquals(emptyList(), shelf.selected)
+        assertEquals(0, shelf.state.selectedCount)
+        shelf.send(ShelfIntent.LeaveSelection)
+        assertNull(shelf.state.selection)
+    }
+
+    @Test
+    fun selectAllTakesWhatTheFilterShowsAndTappedAgainNothing() = selectionTest { shelf ->
+        shelf.send(ShelfIntent.SelectFilter(ShelfFilter.Unread))
+        shelf.startSelecting("a")
+        assertFalse(shelf.state.allSelected)
+
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(listOf("a", "b"), shelf.selected)
+        assertEquals(2, shelf.state.selectedCount)
+        assertTrue(shelf.state.allSelected)
+
+        shelf.select("a", selected = false)
+        assertEquals(listOf("b"), shelf.selected)
+        assertFalse(shelf.state.allSelected)
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(2, shelf.state.selectedCount, "not all were selected: now they are")
+
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(ShelfSelection(), shelf.state.selection)
+        assertEquals(0, shelf.state.selectedCount)
+    }
+
+    @Test
+    fun archivingEndsSelectingAndOffersOneUndoForAll() = selectionTest { shelf ->
+        shelf.startSelecting("a")
+        shelf.select("read")
+        shelf.send(ShelfIntent.ArchiveSelection)
+
+        assertNull(shelf.state.selection)
+        assertFalse(shelf.state.archiving)
+        assertEquals(listOf(ItemLifecycle.Archived, ItemLifecycle.Unread, ItemLifecycle.Archived), listOf("a", "b", "read").map { shelf.item(it).lifecycle })
+        val offer = assertNotNull(shelf.state.undo)
+        assertEquals(OperationType.Archive, offer.type)
+        assertEquals(2, offer.count)
+
+        shelf.send(ShelfIntent.Undo)
+        assertNull(shelf.state.undo)
+        assertEquals(listOf(ItemLifecycle.Unread, ItemLifecycle.Unread, ItemLifecycle.Read), listOf("a", "b", "read").map { shelf.item(it).lifecycle })
+        assertEquals(fewItems.map { it.readAt }, fewItems.map { shelf.item(it.id.value).readAt })
+        assertNull(shelf.state.toast, "all came back: nothing to say")
+    }
+
+    @Test
+    fun anUndoThatCannotBringAllBackSaysHowManyItDid() = selectionTest { shelf ->
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.SelectAll)
+        shelf.send(ShelfIntent.ArchiveSelection)
+        shelf.elsewhere(Command.Delete(ItemId("b")))
+        shelf.send(ShelfIntent.Undo)
+        assertEquals(ShelfToast.PartlyBack(back = 2, count = 3), shelf.state.toast)
+        assertEquals(ItemLifecycle.Deleted, shelf.item("b").lifecycle)
+
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        shelf.elsewhere(Command.Restore(ItemId("a")))
+        shelf.send(ShelfIntent.Undo)
+        assertEquals(ShelfToast.ActionFailed, shelf.state.toast, "none came back")
+    }
+
+    @Test
+    fun aRefusedArchiveKeepsTheSelection() = selectionTest { shelf ->
+        shelf.startSelecting("a")
+        shelf.select("b")
+        shelf.bus.rejectNext(Rejection.StorageFailure)
+        shelf.send(ShelfIntent.ArchiveSelection)
+        assertEquals(ShelfToast.ActionFailed, shelf.state.toast)
+        assertEquals(listOf("a", "b"), shelf.selected)
+        assertEquals(2, shelf.state.selectedCount)
+        assertNull(shelf.state.undo)
+
+        shelf.send(ShelfIntent.ArchiveSelection)
+        assertNull(shelf.state.selection)
+        assertEquals(ItemLifecycle.Archived, shelf.item("b").lifecycle)
+    }
+
+    @Test
+    fun aLongBatchStartsOnceTakesNoMoreTapsAndSaysWhatItDoes() = selectionTest(commandTime = 5.seconds) { shelf ->
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        assertTrue(shelf.state.archiving)
+        assertNull(shelf.state.working)
+        shelf.send(ShelfIntent.ArchiveSelection)
+        shelf.select("b")
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(listOf("a"), shelf.selected)
+        advanceTimeBy(ShelfViewModel.WORKING_MILLIS + 1)
+        assertEquals(ShelfToast.Archiving, shelf.state.working)
+
+        advanceTimeBy(5.seconds)
+        runCurrent()
+        assertEquals(1, shelf.bus.dispatched.size)
+        assertFalse(shelf.state.archiving)
+        assertNull(shelf.state.working)
+        assertNull(shelf.state.selection)
+
+        shelf.send(ShelfIntent.Undo)
+        advanceTimeBy(ShelfViewModel.WORKING_MILLIS + 1)
+        assertEquals(ShelfToast.BringingBack, shelf.state.working)
+        advanceTimeBy(5.seconds)
+        runCurrent()
+        assertNull(shelf.state.working)
+        assertEquals(ItemLifecycle.Unread, shelf.item("a").lifecycle)
+    }
+
+    @Test
+    fun aQuickBatchSaysNothing() = selectionTest(commandTime = 100.milliseconds) { shelf ->
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        repeat(10) {
+            advanceTimeBy(100.milliseconds)
+            runCurrent()
+            assertNull(shelf.state.working)
+        }
+        assertEquals(ItemLifecycle.Archived, shelf.item("a").lifecycle)
+    }
+
+    @Test
+    fun leavingWhileTheBatchRunsKeepsItsUndoAndTheNextSelection() = selectionTest(commandTime = 5.seconds) { shelf ->
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        shelf.send(ShelfIntent.LeaveSelection)
+        assertNull(shelf.state.selection)
+        shelf.startSelecting("b")
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        assertEquals(1, shelf.state.undo?.count)
+        assertEquals(listOf("b"), shelf.selected)
+        shelf.select("read")
+        assertEquals(2, shelf.state.selectedCount)
+    }
+
+    @Test
+    fun selectingEndsWhenTheLastLinkLeavesTheShelfByAnotherRoute() = selectionTest { shelf ->
+        shelf.startSelecting("a")
+        shelf.elsewhere(Command.Archive(ItemId("a")))
+        assertEquals(0, shelf.state.selectedCount)
+        assertNotNull(shelf.state.selection, "others can still be selected")
+        shelf.elsewhere(Command.Remove(ItemId("b")))
+        shelf.elsewhere(Command.ClearRead)
+        assertNull(shelf.state.selection)
+
+        val capture = (LinkCapturePolicy.validateManual("example.com/new") as ManualLink.Valid).capture
+        shelf.elsewhere(Command.SaveLink(capture, sourceApp = null))
+        assertNull(shelf.state.selection, "a new link does not bring it back")
+    }
+
+    @Test
+    fun selectingEndsWhenTheFilterShowsNothingAnymore() = selectionTest { shelf ->
+        shelf.send(ShelfIntent.SelectFilter(ShelfFilter.Unread))
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.SelectAll)
+        shelf.elsewhere(Command.MarkRead(ItemId("a")))
+        assertEquals(1, shelf.state.selectedCount)
+        shelf.elsewhere(Command.MarkRead(ItemId("b")))
+        assertNull(shelf.state.selection)
+    }
+
+    @Test
+    fun aLinkSavedAfterSelectAllIsNotSelected() = selectionTest { shelf ->
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.SelectAll)
+        shelf.clock.advanceBy(1.minutes)
+        val capture = (LinkCapturePolicy.validateManual("example.com/new") as ManualLink.Valid).capture
+        shelf.elsewhere(Command.SaveLink(capture, sourceApp = null))
+        assertEquals(listOf("a", "b", "read"), shelf.selected)
+        assertEquals(3, shelf.state.selectedCount)
+        assertFalse(shelf.state.allSelected)
+
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(4, shelf.state.selectedCount, "tapped again it takes the new link too")
+    }
+
+    /** An import that is still running adds links with old dates, and so does an Undo. */
+    @Test
+    fun selectAllIsGivenUpWhenLinksComeUnderItThatTheUserDidNotSee() = selectionTest { shelf ->
+        shelf.send(ShelfIntent.Act(ItemId("b"), SwipeOutcome.Archive))
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(2, shelf.state.selectedCount)
+        shelf.send(ShelfIntent.Undo)
+        assertEquals(ItemLifecycle.Unread, shelf.item("b").lifecycle)
+        assertEquals(ShelfSelection(), shelf.state.selection)
+        assertEquals(0, shelf.state.selectedCount)
+
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(3, shelf.state.selectedCount)
+        shelf.repo.upsert(listOf(savedItem("imported", addedAt = FIXTURE_NOW - 900.hours)))
+        runCurrent()
+        assertEquals(ShelfSelection(), shelf.state.selection)
+    }
+
+    @Test
+    fun aTappedLinkThatLeavesAndComesBackIsStillSelected() = selectionTest { shelf ->
+        shelf.send(ShelfIntent.Act(ItemId("b"), SwipeOutcome.Archive))
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.Undo)
+        shelf.elsewhere(Command.Archive(ItemId("a")))
+        assertEquals(0, shelf.state.selectedCount)
+        shelf.elsewhere(Command.Restore(ItemId("a")))
+        assertEquals(1, shelf.state.selectedCount)
+        assertEquals(listOf("a"), shelf.selected)
     }
 
     // ---- Milestone 4 card motion: page tear and undo fly-back ---------------------------------------------------

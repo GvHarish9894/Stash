@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -35,6 +39,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -50,14 +56,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.paging.LoadState
@@ -67,9 +82,12 @@ import androidx.paging.compose.itemKey
 import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.designsystem.component.AddLinkSheet
 import com.techgv.stash.core.designsystem.component.ArchiveLinkCard
+import com.techgv.stash.core.designsystem.component.BackButton
 import com.techgv.stash.core.designsystem.component.CardEntrance
+import com.techgv.stash.core.designsystem.component.CheckMark
 import com.techgv.stash.core.designsystem.component.CircleIconButton
 import com.techgv.stash.core.designsystem.component.DateHeader
+import com.techgv.stash.core.designsystem.component.DisabledAlpha
 import com.techgv.stash.core.designsystem.component.EmptyIllustration
 import com.techgv.stash.core.designsystem.component.EmptyState
 import com.techgv.stash.core.designsystem.component.FilterChip
@@ -91,6 +109,7 @@ import com.techgv.stash.core.designsystem.component.contentWidth
 import com.techgv.stash.core.designsystem.component.endEdgeFade
 import com.techgv.stash.core.designsystem.component.enter
 import com.techgv.stash.core.designsystem.component.exit
+import com.techgv.stash.core.designsystem.component.focusRing
 import com.techgv.stash.core.designsystem.component.itemMenuActions
 import com.techgv.stash.core.designsystem.component.navBarsPad
 import com.techgv.stash.core.designsystem.component.rememberLast
@@ -98,8 +117,11 @@ import com.techgv.stash.core.designsystem.component.stashAnimateItem
 import com.techgv.stash.core.designsystem.component.statusBarsPad
 import com.techgv.stash.core.designsystem.presentation.gestureTipText
 import com.techgv.stash.core.designsystem.presentation.groupLabelText
+import com.techgv.stash.core.designsystem.presentation.grouped
+import com.techgv.stash.core.designsystem.presentation.plural
 import com.techgv.stash.core.designsystem.presentation.resolve
 import com.techgv.stash.core.designsystem.presentation.SavedItemCardUi
+import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.designsystem.presentation.toCardUi
 import com.techgv.stash.core.designsystem.presentation.undoMessage
 import com.techgv.stash.core.designsystem.theme.Stash
@@ -117,8 +139,12 @@ import com.techgv.stash.core.resources.chip_all
 import com.techgv.stash.core.resources.chip_more
 import com.techgv.stash.core.resources.chip_unread
 import com.techgv.stash.core.resources.common_item_count
+import com.techgv.stash.core.resources.menu_archive
 import com.techgv.stash.core.resources.nav_archive
 import com.techgv.stash.core.resources.nav_settings
+import com.techgv.stash.core.resources.selection_all
+import com.techgv.stash.core.resources.selection_count
+import com.techgv.stash.core.resources.selection_leave
 import com.techgv.stash.core.resources.shelf_add_link
 import com.techgv.stash.core.resources.shelf_archive_link_title
 import com.techgv.stash.core.resources.shelf_archive_rule_days
@@ -134,8 +160,12 @@ import com.techgv.stash.core.resources.shelf_toast_already_on_shelf
 import com.techgv.stash.core.resources.shelf_toast_browser_failed
 import com.techgv.stash.core.resources.shelf_toast_save_failed
 import com.techgv.stash.core.resources.shelf_unread_count
+import com.techgv.stash.core.resources.toast_archiving
+import com.techgv.stash.core.resources.toast_bringing_back
 import com.techgv.stash.core.resources.toast_link_copied
 import com.techgv.stash.core.resources.toast_opened_in_browser
+import com.techgv.stash.core.resources.toast_partly_back
+import com.techgv.stash.core.resources.undo_archived_links
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.pluralStringResource
@@ -158,6 +188,10 @@ private val PhoneLandscapeMaxHeight = 480.dp
  * beside it, and the shelf's sheets and their scrim cover both panes; under a sheet the detail pane leaves the
  * accessibility tree and its back handlers pause. [selectedItemId] is the item open in that pane (its card shows
  * selected); [settleItemId] is the item whose reader just closed (its card settles).
+ *
+ * While the user selects several links ([ShelfState.selection]) a bar lies over the top of the shelf pane and the cards are
+ * toggles. Everything else on the shelf is off but keeps its place, so the list does not move; so are the detail pane's
+ * back handlers, because back leaves the selection first.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -177,14 +211,16 @@ fun ShelfScreen(
     val c = Stash.colors
     val column = if (widthClass == WidthClass.Medium) Modifier.contentWidth() else Modifier.fillMaxWidth()
     val sheetOpen = state.menuItem != null || state.moreSourcesOpen || state.addLink != null
+    val selecting = state.selection != null
     // Deprecated for NavigationEventHandler, whose artifact is not in the catalog; shared's App uses the same.
     @Suppress("DEPRECATION")
-    BackHandler(enabled = sheetOpen) {
+    BackHandler(enabled = sheetOpen || selecting) {
         onIntent(
             when {
                 state.menuItem != null -> ShelfIntent.CloseMenu
                 state.moreSourcesOpen -> ShelfIntent.CloseMoreSources
-                else -> ShelfIntent.CloseAddLink
+                state.addLink != null -> ShelfIntent.CloseAddLink
+                else -> ShelfIntent.LeaveSelection
             },
         )
     }
@@ -195,18 +231,23 @@ fun ShelfScreen(
         // returns focus to the opener (handoff).
         Row(Modifier.fillMaxSize().coveredByModal(sheetOpen)) {
             Box(pane) {
+                // Before the list, over which it lies: the first stop for the Tab key and screen readers.
+                if (selecting) SelectionBar(state.selectedCount, state.allSelected, onIntent, column, Modifier.zIndex(1f))
                 ShelfList(state, rows, widthClass, column, onRefresh, onIntent, selectedItemId, settleItemId)
                 Box(Modifier.align(Alignment.BottomCenter).then(column), contentAlignment = Alignment.BottomEnd) {
                     StashFab(
-                        stringResource(Res.string.shelf_add_link), StashIcons.bookmarkAdd(), { onIntent(ShelfIntent.OpenAddLink) },
+                        stringResource(if (selecting) Res.string.menu_archive else Res.string.shelf_add_link),
+                        if (selecting) StashIcons.archive() else StashIcons.bookmarkAdd(),
+                        { onIntent(if (selecting) ShelfIntent.ArchiveSelection else ShelfIntent.OpenAddLink) },
                         Modifier.navBarsPad().padding(end = SideMargin, bottom = 28.dp),
+                        enabled = !selecting || (state.selectedCount > 0 && !state.archiving),
                     )
                 }
                 UndoBar(state.undo, undoTimeout, onIntent, column)
             }
             if (detailPane != null) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.outline))
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(enabled = !sheetOpen)) {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(enabled = !sheetOpen && !selecting)) {
                     Box(Modifier.weight(1f).fillMaxHeight()) { detailPane() }
                 }
             }
@@ -214,7 +255,7 @@ fun ShelfScreen(
 
         val menuCard = state.menuItem?.toCardUi(state.now, state.zone)
         ItemActionSheet(
-            menuCard, menuCard?.let(::itemMenuActions).orEmpty(), { onIntent(ShelfIntent.MenuAction(it)) },
+            menuCard, menuCard?.let { itemMenuActions(it, canSelect = true) }.orEmpty(), { onIntent(ShelfIntent.MenuAction(it)) },
             { onIntent(ShelfIntent.CloseMenu) }, paneTitle = stringResource(Res.string.shelf_menu_title),
         )
         MoreSourcesSheet(
@@ -239,18 +280,74 @@ fun ShelfScreen(
             onSave = { onIntent(ShelfIntent.SaveLink) },
             onDismiss = { onIntent(ShelfIntent.CloseAddLink) },
         )
-        Box(pane) { ToastHost(state.toast?.let { stringResource(toastText(it)) }.orEmpty(), bottom = 96.dp) }
+        Box(pane) { ToastHost((state.toast ?: state.working)?.let { toastText(it).resolve() }.orEmpty(), bottom = 96.dp) }
     }
 }
 
 private fun toastText(toast: ShelfToast) = when (toast) {
-    ShelfToast.OpenedInBrowser -> Res.string.toast_opened_in_browser
-    ShelfToast.BrowserFailed -> Res.string.shelf_toast_browser_failed
-    ShelfToast.LinkCopied -> Res.string.toast_link_copied
-    ShelfToast.AlreadyOnShelf -> Res.string.shelf_toast_already_on_shelf
-    ShelfToast.SaveFailed -> Res.string.shelf_toast_save_failed
-    ShelfToast.ActionFailed -> Res.string.shelf_toast_action_failed
+    ShelfToast.OpenedInBrowser -> text(Res.string.toast_opened_in_browser)
+    ShelfToast.BrowserFailed -> text(Res.string.shelf_toast_browser_failed)
+    ShelfToast.LinkCopied -> text(Res.string.toast_link_copied)
+    ShelfToast.AlreadyOnShelf -> text(Res.string.shelf_toast_already_on_shelf)
+    ShelfToast.SaveFailed -> text(Res.string.shelf_toast_save_failed)
+    ShelfToast.ActionFailed -> text(Res.string.shelf_toast_action_failed)
+    ShelfToast.Archiving -> text(Res.string.toast_archiving)
+    ShelfToast.BringingBack -> text(Res.string.toast_bringing_back)
+    is ShelfToast.PartlyBack -> plural(Res.plurals.toast_partly_back, toast.count, grouped(toast.back), grouped(toast.count))
 }
+
+/** The bar while links are being selected: leave, how many are selected, and Select all. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectionBar(count: Int, allSelected: Boolean, onIntent: (ShelfIntent) -> Unit, column: Modifier, modifier: Modifier) {
+    val c = Stash.colors
+    val s = Stash.spacing
+    // Takes every touch, so nothing reaches the cards underneath.
+    Column(modifier.fillMaxWidth().background(c.bg).pointerInput(Unit) {}.statusBarsPad()) {
+        Row(
+            column.heightIn(min = 64.dp).padding(start = s.sm, end = s.sm, top = s.xxs, bottom = s.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(s.xxs),
+        ) {
+            BackButton(stringResource(Res.string.selection_leave), { onIntent(ShelfIntent.LeaveSelection) }, icon = StashIcons.close(1.8f))
+            // With large text Select all goes below the count, so that neither breaks inside a word.
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Txt(
+                    pluralStringResource(Res.plurals.selection_count, count, grouped(count)), Stash.type.emphasis, c.ink,
+                    Modifier.align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                val shape = RoundedCornerShape(Stash.radius.input)
+                Row(
+                    Modifier.heightIn(min = 48.dp).focusRing(shape).clip(shape)
+                        .toggleable(allSelected, role = Role.Checkbox) { onIntent(ShelfIntent.SelectAll) }.padding(horizontal = s.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(s.xs),
+                ) {
+                    CheckMark(allSelected)
+                    Txt(stringResource(Res.string.selection_all), Stash.type.calloutStrong, c.ink)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
+    }
+}
+
+/**
+ * What cannot be used while the user is [selecting] links: dimmed where it is, out of the accessibility tree and keyboard
+ * focus, and its controls take no tap. A drag that starts on it still scrolls the list.
+ */
+@Composable
+private fun Modifier.offWhile(selecting: Boolean): Modifier = coveredByModal(selecting).then(
+    if (!selecting) {
+        Modifier
+    } else {
+        Modifier.alpha(DisabledAlpha).pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (it.changedToDown()) it.consume() }
+            }
+        }
+    },
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -283,6 +380,7 @@ private fun ShelfList(
             }
         },
         Modifier.fillMaxSize(),
+        enabled = state.selection == null,
     ) {
         LazyVerticalGrid(
             GridCells.Fixed(columns),
@@ -317,7 +415,7 @@ private fun ShelfList(
                         if (days == null) stringResource(Res.string.shelf_archive_rule_off)
                         else pluralStringResource(Res.plurals.shelf_archive_rule_days, days, days),
                         { onIntent(ShelfIntent.OpenArchive) },
-                        Modifier.stashAnimateItem(this).padding(top = 6.dp),
+                        Modifier.stashAnimateItem(this).padding(top = 6.dp).offWhile(state.selection != null),
                     )
                 }
             }
@@ -367,6 +465,7 @@ private fun LazyGridScope.shelfRows(
                     entranceDelayMillis = if (state.firstLoad) index.coerceAtMost(StashMotion.LIST_STAGGER_MAX_ITEMS) * StashMotion.LIST_STAGGER else 0,
                     tearing = state.tearingItemId == id,
                     selected = selectedItemId == id,
+                    checked = state.selection?.covers(row.item),
                 )
             }
         }
@@ -393,16 +492,18 @@ private fun ShelfCard(
     entranceDelayMillis: Int,
     tearing: Boolean,
     selected: Boolean,
+    checked: Boolean?,
 ) {
     LocalShelfCardTrace.current?.invoke("compose ${card.id}")
     val id = ItemId(card.id)
+    fun orToggle(intent: ShelfIntent) = onIntent(if (checked == null) intent else ShelfIntent.Select(id, !checked))
     SavedItemCard(
         card, layout,
         startAction = startAction,
         endAction = endAction,
-        onOpen = { onIntent(ShelfIntent.Open(id)) },
+        onOpen = { orToggle(ShelfIntent.Open(id)) },
         onAction = { onIntent(ShelfIntent.Act(id, it)) },
-        onMore = { onIntent(ShelfIntent.OpenMenu(id)) },
+        onMore = { orToggle(ShelfIntent.OpenMenu(id)) },
         modifier = modifier,
         onRetry = { onIntent(ShelfIntent.Retry(id)) },
         animateStrike = animateStrike,
@@ -411,6 +512,7 @@ private fun ShelfCard(
         tearing = tearing,
         onTorn = { onIntent(ShelfIntent.Torn(id)) },
         selected = selected,
+        checked = checked,
     )
 }
 
@@ -418,8 +520,14 @@ private fun ShelfCard(
 @Composable
 private fun ShelfTop(state: ShelfState, showTip: Boolean, onIntent: (ShelfIntent) -> Unit) {
     val c = Stash.colors
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(top = SideMargin, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val selecting = state.selection != null
+    // As wide as the list with its margins, like the chips in it: a dimmed layer cuts off what sticks out.
+    Column(Modifier.fillMaxWidth().bleed(SideMargin).offWhile(selecting).padding(horizontal = SideMargin)) {
+        // The selection bar covers part of this row. Hidden, it leaves a gap under the bar instead of half a chip.
+        Row(
+            Modifier.fillMaxWidth().alpha(if (selecting) 0f else 1f).padding(top = SideMargin, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Txt(stringResource(Res.string.app_wordmark), Stash.type.wordmark, c.primary, Modifier.semantics { heading() })
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -473,6 +581,7 @@ private fun FilterChips(state: ShelfState, onIntent: (ShelfIntent) -> Unit) {
         Modifier.bleed(SideMargin).endEdgeFade().selectableGroup(),
         contentPadding = PaddingValues(horizontal = SideMargin, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        userScrollEnabled = state.selection == null,
     ) {
         item(key = "all") {
             FilterChip(stringResource(Res.string.chip_all), state.filter == ShelfFilter.All, { select(ShelfFilter.All) }, count = chips.all)
@@ -512,8 +621,12 @@ private fun UndoBar(undo: UndoOffer?, undoTimeout: () -> Duration, onIntent: (Sh
             key(offer.opId) {
                 val timeout = remember { undoTimeout() }
                 UndoSnackbar(
-                    // Offers exist only for remove, archive, restore and delete, which all have a message.
-                    stringResource(undoMessage(offer.type)!!),
+                    if (offer.batch != null) {
+                        pluralStringResource(Res.plurals.undo_archived_links, offer.count, grouped(offer.count))
+                    } else {
+                        // Offers exist only for remove, archive, restore and delete, which all have a message.
+                        stringResource(undoMessage(offer.type)!!)
+                    },
                     onUndo = { onIntent(ShelfIntent.Undo) },
                     onDismiss = { onIntent(ShelfIntent.DismissUndo(offer.opId)) },
                     onTimeout = { onIntent(ShelfIntent.DismissUndo(offer.opId)) },
@@ -551,7 +664,7 @@ private fun nudgeChipLook(level: ReminderLevel): StreakLook {
     }
 }
 
-/** Lets a full-width row (the chip strip) run under the list's side margins. */
+/** Lets a full-width row (the chip strip, the header) run under the list's side margins. */
 private fun Modifier.bleed(horizontal: Dp) = layout { measurable, constraints ->
     val extra = (horizontal * 2).roundToPx()
     val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra, minWidth = constraints.minWidth + extra))
