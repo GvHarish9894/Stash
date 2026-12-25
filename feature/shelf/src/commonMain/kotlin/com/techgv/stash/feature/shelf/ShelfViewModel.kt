@@ -182,8 +182,9 @@ class ShelfViewModel(
             }
             is ShelfIntent.DismissUndo -> local.update { if (it.undo?.opId == intent.opId) it.copy(undo = null) else it }
             ShelfIntent.OpenAddLink -> {
-                addLinkUrl = ""
-                local.update { it.copy(addLink = AddLinkState()) }
+                // A link into the app can ask for the sheet while it is open (what the user typed stays) or over another one.
+                if (local.value.addLink == null) addLinkUrl = ""
+                local.update { it.copy(addLink = it.addLink ?: AddLinkState(), menuItem = null, moreSourcesOpen = false) }
                 send(ShelfEffect.PeekClipboard)
             }
             ShelfIntent.CloseAddLink -> local.update { it.copy(addLink = null) }
