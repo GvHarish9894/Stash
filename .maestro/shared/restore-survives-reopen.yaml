@@ -8,18 +8,15 @@ tags:
 ---
 - runFlow: ../helpers/launch.yaml
 - tapOn: "Add link"
+# Not while the sheet slides in: the tap would land where the field was
+- waitForAnimationToEnd:
+    timeout: 3000
 - tapOn: "https://"
 - inputText: "example.com"
 - tapOn: "Save to shelf"
 - extendedWaitUntil:
     visible: "Unread\\. Example Domain.*"
     timeout: 30000
-# The first save asks for notifications (iOS; Maestro grants them on Android)
-- runFlow:
-    when:
-      visible: "Don.t Allow"
-    commands:
-      - tapOn: "Don.t Allow"
 # Auto-archive only ever takes read links
 - longPressOn:
     id: "item-.*"
