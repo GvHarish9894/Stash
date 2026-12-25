@@ -21,7 +21,6 @@ import com.techgv.stash.core.domain.SearchChips
 import com.techgv.stash.core.domain.SearchFilter
 import com.techgv.stash.core.domain.SearchHit
 import com.techgv.stash.core.domain.SearchMatcher
-import com.techgv.stash.core.domain.SelectAll
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
@@ -141,23 +140,26 @@ internal class StashItemRepository(
     override fun observeSelectedCount(selection: ShelfSelection): Flow<Int> =
         database.invalidationTracker.createFlow("saved_item").map {
             database.readTransaction {
-                val all = selection.all
-                var count = if (all == null) 0 else count(all)
+                val all = selection.copy(ids = emptySet(), except = emptySet())
+                var count = countAll(selection)
                 for (ids in (selection.ids + selection.except).chunked(ID_CHUNK)) {
                     for (entity in items.getAll(ids.map { it.value })) {
                         val item = entity.toModel()
                         if (selection.covers(item)) count++
-                        if (all?.covers(item) == true) count--
+                        if (all.covers(item)) count--
                     }
                 }
                 count
             }
         }.distinctUntilChanged()
 
-    private suspend fun count(all: SelectAll): Int = when (val filter = all.filter) {
-        ShelfFilter.All -> items.countShelfUntil(all.at)
-        ShelfFilter.Unread -> items.countUnreadUntil(all.at)
-        is ShelfFilter.Source -> items.countSourceUntil(all.at, filter.key)
+    private suspend fun countAll(selection: ShelfSelection): Int {
+        val until = selection.allUntil ?: return 0
+        return when (val filter = selection.filter) {
+            ShelfFilter.All -> items.countShelfUntil(until)
+            ShelfFilter.Unread -> items.countUnreadUntil(until)
+            is ShelfFilter.Source -> items.countSourceUntil(until, filter.key)
+        }
     }
 
     /** The filter `ShelfQuery.search` would apply: a chip that is not offered for these results falls back to All. */

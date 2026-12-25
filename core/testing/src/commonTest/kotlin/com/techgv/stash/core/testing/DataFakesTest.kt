@@ -10,7 +10,6 @@ import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ManualLink
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.SearchFilter
-import com.techgv.stash.core.domain.SelectAll
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
@@ -107,7 +106,7 @@ class DataFakesTest {
     fun aSelectionIsCountedArchivedAndBroughtBackAsOneBatch() = runTest {
         val bus = FakeCommandBus(FakeItemRepository(fixture))
         bus.dispatch(Command.Archive(ItemId("a")))
-        val selection = ShelfSelection(all = SelectAll(ShelfFilter.All, FIXTURE_NOW))
+        val selection = ShelfSelection(allUntil = FIXTURE_NOW)
         assertEquals(2, bus.items.observeSelectedCount(selection).first())
 
         val done = assertIs<DispatchResult.Done>(bus.dispatch(Command.ArchiveSelection(selection)))

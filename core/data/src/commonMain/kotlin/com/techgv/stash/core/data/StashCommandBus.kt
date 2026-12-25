@@ -220,9 +220,9 @@ internal class StashCommandBus(
 
     /** Every item [selection] can cover: what "Select all" walks, then the links tapped one by one. */
     private fun candidates(selection: ShelfSelection): Flow<List<SavedItemEntity>> = flow {
-        selection.all?.let { all ->
-            val source = (all.filter as? ShelfFilter.Source)?.key
-            emitAll(chunks(SavedItemEntity::id) { items.selectAllCandidates(all.at, all.filter == ShelfFilter.Unread, source, it, CHUNK) })
+        selection.allUntil?.let { until ->
+            val source = (selection.filter as? ShelfFilter.Source)?.key
+            emitAll(chunks(SavedItemEntity::id) { items.selectAllCandidates(until, selection.filter == ShelfFilter.Unread, source, it, CHUNK) })
         }
         for (ids in selection.ids.chunked(CHUNK)) emit(items.getAll(ids.map { it.value }))
     }

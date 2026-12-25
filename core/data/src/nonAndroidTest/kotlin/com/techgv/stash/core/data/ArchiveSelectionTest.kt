@@ -10,7 +10,6 @@ import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.IdGenerator
 import com.techgv.stash.core.domain.Rejection
-import com.techgv.stash.core.domain.SelectAll
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.UuidV7Generator
@@ -57,7 +56,7 @@ class ArchiveSelectionTest {
 
     private fun selected(vararg ids: String) = ShelfSelection(ids = ids.map(::ItemId).toSet())
 
-    private fun all(filter: ShelfFilter = ShelfFilter.All) = ShelfSelection(all = SelectAll(filter, FIXTURE_NOW))
+    private fun all(filter: ShelfFilter = ShelfFilter.All) = ShelfSelection(filter, allUntil = FIXTURE_NOW)
 
     private suspend fun TestData.onShelf() = strings("SELECT id FROM saved_item WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY id")
 
@@ -95,14 +94,14 @@ class ArchiveSelectionTest {
         for (filter in listOf(ShelfFilter.All, ShelfFilter.Unread, ShelfFilter.Source(source))) {
             val data = TestData(this)
             data.insert(*items.toTypedArray())
-            // Some taken out, one put back, and links the filter does not show tapped as well.
+            // Some taken out, one put back, and tapped ones that the filter does not show any more.
             val covered = items.filter(all(filter)::covers)
             val others = items.filter { it.isOnShelf && it !in covered }.take(3)
             var selection = all(filter)
             for (item in covered.take(7)) selection = selection.with(item.id, false)
             for (item in others + covered.first()) selection = selection.with(item.id, true)
             val expected = items.filter(selection::covers).map { it.id.value }.sorted()
-            assertEquals(covered.size - 6 + others.size, expected.size, "$filter")
+            assertEquals(covered.size - 6, expected.size, "$filter")
 
             assertEquals(expected.size, data.items.observeSelectedCount(selection).first(), "$filter: the count")
             val done = data.bus().archive(selection)
@@ -117,17 +116,21 @@ class ArchiveSelectionTest {
 
     @Test
     fun linksThatArriveAfterSelectAllStayOnTheShelf() = runTest {
-        val data = TestData(this)
-        data.insert(savedItem("a", addedAt = earlier), savedItem("b", addedAt = earlier, url = "https://example.com/b"), savedItem("c", addedAt = FIXTURE_NOW))
-        val selection = all()
-        data.clock.advanceBy(1.minutes)
-        data.save("https://example.com/new") // id-1
-        data.save("https://example.com/b") // already there: moved to the top, unread
+        for (filter in listOf(ShelfFilter.All, ShelfFilter.Unread, ShelfFilter.Source("example.com"))) {
+            val data = TestData(this)
+            data.insert(savedItem("a", addedAt = earlier), savedItem("b", addedAt = earlier, url = "https://example.com/b"), savedItem("c", addedAt = FIXTURE_NOW))
+            val selection = all(filter)
+            data.clock.advanceBy(1.minutes)
+            data.save("https://example.com/new") // id-1
+            data.save("https://example.com/b") // already there: moved to the top, unread
+            assertEquals(4, data.items.observeSelectedCount(selection.copy(allUntil = data.clock.now)).first(), "$filter shows all four")
 
-        assertEquals(2, data.items.observeSelectedCount(selection).first())
-        assertEquals(2, data.bus().archive(selection).affected)
+            assertEquals(2, data.items.observeSelectedCount(selection).first(), "$filter")
+            assertEquals(2, data.bus().archive(selection).affected, "$filter")
 
-        assertEquals(listOf("b", "id-1"), data.onShelf())
+            assertEquals(listOf("b", "id-1"), data.onShelf(), "$filter")
+            data.close()
+        }
     }
 
     @Test

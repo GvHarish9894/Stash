@@ -9,7 +9,6 @@ import com.techgv.stash.core.database.StashDatabase
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.DispatchResult
-import com.techgv.stash.core.domain.SelectAll
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
@@ -121,7 +120,7 @@ class StashScaleTest {
         // With the ids the app uses: the Undo reads a range of them.
         val bus = StashCommandBus(data.database, data.settings, CommandDecider(UuidV7Generator), data.clock, data.zones, data.effects)
         suspend fun onShelf() = data.strings("SELECT id FROM saved_item WHERE deleted_at IS NULL AND archived_at IS NULL").toSet()
-        fun allButOne(filter: ShelfFilter) = ShelfSelection(all = SelectAll(filter, FIXTURE_NOW)).with(shelf.first().id, false)
+        fun allButOne(filter: ShelfFilter) = ShelfSelection(filter, allUntil = FIXTURE_NOW).with(shelf.first().id, false)
 
         val source = shelf.groupingBy { it.sourceKey }.eachCount().maxBy { it.value }.key
         for (filter in listOf(ShelfFilter.All, ShelfFilter.Unread, ShelfFilter.Source(source))) {

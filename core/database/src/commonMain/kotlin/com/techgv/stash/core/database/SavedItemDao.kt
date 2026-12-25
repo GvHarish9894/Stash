@@ -132,8 +132,8 @@ abstract class SavedItemDao {
     abstract suspend fun getAll(ids: List<String>): List<SavedItemEntity>
 
     /**
-     * What "Select all" (`SelectAll`) covers, the links taken out again included, after [afterId] in id order: on the shelf,
-     * added until [until] and passing the filter: unread when [unreadOnly], of [sourceKey] when it is set.
+     * What "Select all" (`ShelfSelection`) covers, the links taken out again included, after [afterId] in id order: on the
+     * shelf, added until [until] and passing the filter: unread when [unreadOnly], of [sourceKey] when it is set.
      */
     @Query(
         "SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +added_at <= :until AND (NOT :unreadOnly OR +read_at IS NULL) " +

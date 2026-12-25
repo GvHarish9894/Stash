@@ -19,7 +19,6 @@ import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ManualLink
 import com.techgv.stash.core.domain.OperationBatch
 import com.techgv.stash.core.domain.ReminderPlanner
-import com.techgv.stash.core.domain.SelectAll
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
@@ -179,7 +178,7 @@ class ShelfViewModel(
             is ShelfIntent.Select -> select { it.with(intent.id, intent.selected) }
             ShelfIntent.SelectAll -> {
                 val shown = state.value
-                select { if (shown.allSelected) ShelfSelection() else ShelfSelection(all = SelectAll(shown.filter, clock.now())) }
+                select { ShelfSelection(shown.filter, allUntil = if (shown.allSelected) null else clock.now()) }
             }
             ShelfIntent.LeaveSelection -> local.update { it.copy(selection = null) }
             ShelfIntent.ArchiveSelection -> archiveSelection()
@@ -265,7 +264,7 @@ class ShelfViewModel(
             ItemMenuAction.Remove -> tear(item.id)
             ItemMenuAction.Restore -> act(item.id, SwipeOutcome.Restore)
             ItemMenuAction.Delete -> act(item.id, SwipeOutcome.Delete)
-            ItemMenuAction.Select -> local.update { it.copy(selection = ShelfSelection(ids = setOf(item.id)), selectedCount = 1) }
+            ItemMenuAction.Select -> local.update { it.copy(selection = ShelfSelection(state.value.filter, ids = setOf(item.id)), selectedCount = 1) }
         }
     }
 
@@ -275,17 +274,21 @@ class ShelfViewModel(
 
     /**
      * Counts the selection for as long as there is one, and follows the shelf changing under it. With nothing left to
-     * select, selecting ends. A count that grows under "Select all" means that a link came under it with an older date (an
-     * Undo, an import that is still running): the user did not see it selected, so everything is given up instead.
+     * select, selecting ends. When the filter's source is gone the shelf shows All: what was tapped stays selected, but not
+     * "Select all", which would now mean everything. A count that grows under "Select all" means that a link came under it
+     * with an older date (an Undo, an import that is still running): the user did not see it selected, so everything is
+     * given up instead.
      */
     private suspend fun followSelection() = local.map { if (it.archiving) null else it.selection }.distinctUntilChanged()
         .collectLatest { selection ->
             if (selection == null) return@collectLatest
             var before = Int.MAX_VALUE
             combine(items.observeSelectedCount(selection), chipCounts, ::Pair).collect { (count, chips) ->
+                val filter = ShelfQuery.effectiveFilter(local.value.filter, chips)
                 val next = when {
-                    chips.count(ShelfQuery.effectiveFilter(local.value.filter, chips)) == 0 -> null
-                    selection.all != null && count > before -> ShelfSelection()
+                    chips.count(filter) == 0 -> null
+                    filter != selection.filter -> ShelfSelection(filter, selection.ids)
+                    selection.allUntil != null && count > before -> ShelfSelection(filter)
                     else -> selection
                 }
                 before = count

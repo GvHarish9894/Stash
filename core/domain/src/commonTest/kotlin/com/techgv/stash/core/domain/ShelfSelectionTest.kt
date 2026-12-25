@@ -22,7 +22,7 @@ class ShelfSelectionTest {
 
     private fun ShelfSelection.names(from: List<SavedItem> = items) = from.filter(::covers).map { it.id.value }
 
-    private fun all(filter: ShelfFilter = ShelfFilter.All) = ShelfSelection(all = SelectAll(filter, T0))
+    private fun all(filter: ShelfFilter = ShelfFilter.All) = ShelfSelection(filter, allUntil = T0)
 
     @Test
     fun tappedLinksAreSelectedUntilTheyAreTappedAgainOrLeaveTheShelf() {
@@ -69,10 +69,10 @@ class ShelfSelectionTest {
     }
 
     @Test
-    fun aLinkThatNoLongerPassesTheFilterLeavesSelectAll() {
-        val readMeanwhile = unread.copy(readAt = T0 + 1.minutes)
-        assertEquals(emptyList(), all(ShelfFilter.Unread).names(listOf(readMeanwhile)))
-        assertEquals(listOf("unread"), all(ShelfFilter.Unread).with(unread.id, true).names(listOf(readMeanwhile)), "unless it was tapped")
+    fun aLinkThatTheFilterNoLongerShowsIsNotSelected() {
+        val readMeanwhile = listOf(unread.copy(readAt = T0 + 1.minutes))
+        assertEquals(emptyList(), all(ShelfFilter.Unread).names(readMeanwhile))
+        assertEquals(emptyList(), ShelfSelection(ShelfFilter.Unread, ids = setOf(unread.id)).names(readMeanwhile), "even when it was tapped")
     }
 
     // ---- the bulk archive and its Undo -------------------------------------------------------------------------

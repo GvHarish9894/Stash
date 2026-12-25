@@ -424,7 +424,7 @@ class ShelfViewModelTest {
         assertEquals(2, shelf.state.selectedCount, "not all were selected: now they are")
 
         shelf.send(ShelfIntent.SelectAll)
-        assertEquals(ShelfSelection(), shelf.state.selection)
+        assertEquals(ShelfSelection(ShelfFilter.Unread), shelf.state.selection)
         assertEquals(0, shelf.state.selectedCount)
     }
 
@@ -561,6 +561,38 @@ class ShelfViewModelTest {
         assertEquals(1, shelf.state.selectedCount)
         shelf.elsewhere(Command.MarkRead(ItemId("b")))
         assertNull(shelf.state.selection)
+    }
+
+    @Test
+    fun aTappedLinkThatIsReadMeanwhileLeavesTheSelectionWhenItsCardLeavesUnread() = selectionTest { shelf ->
+        shelf.send(ShelfIntent.SelectFilter(ShelfFilter.Unread))
+        shelf.startSelecting("a")
+        shelf.elsewhere(Command.MarkRead(ItemId("a")))
+        assertEquals(0, shelf.state.selectedCount)
+        assertFalse(shelf.state.allSelected, "b is there and not selected")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        assertEquals(ItemLifecycle.Read, shelf.item("a").lifecycle)
+    }
+
+    /** A chip needs two links: with the last but one its filter gives way to All. */
+    @Test
+    fun whenTheSourceIsGoneTappedLinksStaySelectedButNotSelectAll() = selectionTest(
+        items = fewItems + listOf("m1", "m2").map { savedItem(it, siteName = "medium.com") },
+    ) { shelf ->
+        shelf.send(ShelfIntent.SelectFilter(ShelfFilter.Source("medium.com")))
+        shelf.startSelecting("m1")
+        shelf.elsewhere(Command.Archive(ItemId("m2")))
+        assertEquals(ShelfFilter.All, shelf.state.filter)
+        assertEquals(1, shelf.state.selectedCount)
+        shelf.select("a")
+        assertEquals(listOf("a", "m1"), shelf.selected)
+
+        shelf.elsewhere(Command.Restore(ItemId("m2")))
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(listOf("m1", "m2"), shelf.selected)
+        shelf.elsewhere(Command.Archive(ItemId("m2")))
+        assertEquals(ShelfSelection(), shelf.state.selection)
+        assertEquals(0, shelf.state.selectedCount)
     }
 
     @Test

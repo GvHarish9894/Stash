@@ -59,8 +59,6 @@ import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.ChipCounts
 import com.techgv.stash.core.domain.OperationBatch
-import com.techgv.stash.core.domain.SelectAll
-import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.SourceCount
 import com.techgv.stash.core.domain.SwipeOutcome
@@ -189,7 +187,7 @@ class SelectSeveralUiTest {
         onNodeWithText("Select all").assertIsOff().performClick()
         assertEquals(listOf(ShelfIntent.LeaveSelection, ShelfIntent.SelectAll), h.intents)
 
-        show(h, normal.copy(selection = ShelfSelection(all = SelectAll(ShelfFilter.All, FIXTURE_NOW)), selectedCount = 2))
+        show(h, normal.copy(selection = ShelfSelection(allUntil = FIXTURE_NOW), selectedCount = 2))
         onNodeWithText("2 selected").assertExists()
         onNodeWithText("Select all").assertIsOn()
         onNodeWithTag("item-a").assertIsSelected()
