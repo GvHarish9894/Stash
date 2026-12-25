@@ -168,7 +168,10 @@ class FakeFilePicker : FilePicker {
     }
 }
 
-/** Speaks each text until the test calls [finish]: [speaking] is that text, null in silence. [spoken] keeps them all. */
+/**
+ * Speaks each text until the test calls [finish] or another one comes: [speaking] is that text, null in silence. [spoken]
+ * keeps them all.
+ */
 class FakeSpeaker : Speaker {
     val spoken = mutableListOf<String>()
 
@@ -180,6 +183,7 @@ class FakeSpeaker : Speaker {
     private var end = CompletableDeferred<SpeechResult>()
 
     override suspend fun speak(text: String, languageOf: String): SpeechResult {
+        end.complete(SpeechResult.Interrupted)
         val mine = CompletableDeferred<SpeechResult>().also { end = it }
         spoken += text
         speaking = text

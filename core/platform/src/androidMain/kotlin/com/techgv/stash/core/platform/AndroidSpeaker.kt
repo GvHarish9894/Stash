@@ -37,7 +37,10 @@ import kotlin.time.Duration.Companion.seconds
  * `TextToSpeech` with the engine chosen in the system settings. The engine is another app (the manifest's `queries` make
  * it visible): it starts with the first text, which takes a moment, and is let go once nothing was read for a while.
  */
-class AndroidSpeaker(private val context: Context) : Speaker {
+class AndroidSpeaker(
+    private val context: Context,
+    private val createEngine: (Context, TextToSpeech.OnInitListener) -> TextToSpeech = ::TextToSpeech,
+) : Speaker {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val turn = Mutex()
@@ -60,6 +63,8 @@ class AndroidSpeaker(private val context: Context) : Speaker {
     }
 
     override suspend fun speak(text: String, languageOf: String): SpeechResult = withContext(Dispatchers.Main) {
+        // Another article can still be read, in a reader behind this one.
+        current?.end?.complete(SpeechResult.Interrupted)
         turn.withLock {
             silence?.cancel()
             try {
@@ -118,7 +123,7 @@ class AndroidSpeaker(private val context: Context) : Speaker {
         val ready = CompletableDeferred<Boolean>()
         val tts = try {
             // On a device without an engine it answers before the constructor returns.
-            TextToSpeech(context) { ready.complete(it == TextToSpeech.SUCCESS) }
+            createEngine(context) { ready.complete(it == TextToSpeech.SUCCESS) }
         } catch (e: RuntimeException) {
             // The engine's app does not let others use it.
             return null
@@ -131,7 +136,11 @@ class AndroidSpeaker(private val context: Context) : Speaker {
                 engine = tts
             }
         } finally {
-            if (engine == null) tts.shutdown()
+            // Not before it has started: Android would only forget the request, and the connection would come up and stay.
+            if (engine == null) scope.launch {
+                ready.join()
+                tts.shutdown()
+            }
         }
         return engine
     }

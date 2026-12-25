@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryAmbient
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
@@ -39,11 +40,14 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * `AVSpeechSynthesizer`. The audio session's category is playback, so the voice is heard with the silent switch on and
- * other apps' sound stops for it; without a background mode it ends when the app leaves the screen.
+ * other apps' sound stops for it; without a background mode it ends when the app leaves the screen. [activate] takes the
+ * sound (false: another app keeps it) or gives it back.
  */
 @OptIn(ExperimentalForeignApi::class)
-class IosSpeaker(createSynthesizer: () -> AVSpeechSynthesizer = { AVSpeechSynthesizer() }) : Speaker {
-    private val session = AVAudioSession.sharedInstance()
+class IosSpeaker(
+    createSynthesizer: () -> AVSpeechSynthesizer = { AVSpeechSynthesizer() },
+    private val activate: (Boolean) -> Boolean = ::activateAudioSession,
+) : Speaker {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val turn = Mutex()
 
@@ -54,6 +58,10 @@ class IosSpeaker(createSynthesizer: () -> AVSpeechSynthesizer = { AVSpeechSynthe
     private var silence: Job? = null
     private var current: Utterance? = null
 
+    /** The voice for the language of [voiceText]. */
+    private var voice: AVSpeechSynthesisVoice? = null
+    private var voiceText: String? = null
+
     private class Utterance(val spoken: AVSpeechUtterance) {
         val end = CompletableDeferred<SpeechResult>()
 
@@ -62,6 +70,8 @@ class IosSpeaker(createSynthesizer: () -> AVSpeechSynthesizer = { AVSpeechSynthe
     }
 
     override suspend fun speak(text: String, languageOf: String): SpeechResult = withContext(Dispatchers.Main) {
+        // Another article can still be read, in a reader behind this one.
+        current?.end?.complete(SpeechResult.Interrupted)
         turn.withLock {
             silence?.cancel()
             try {
@@ -74,6 +84,8 @@ class IosSpeaker(createSynthesizer: () -> AVSpeechSynthesizer = { AVSpeechSynthe
             } finally {
                 silence = scope.launch {
                     delay(BETWEEN_TEXTS)
+                    // The streak chime can follow when the reader closes. It would be cut off, so it ends first.
+                    if (isChiming()) delay(CHIME)
                     giveSoundBack()
                 }
             }
@@ -127,29 +139,43 @@ class IosSpeaker(createSynthesizer: () -> AVSpeechSynthesizer = { AVSpeechSynthe
     }
 
     /** The device's own accent of the language that [text] is written in; null without a voice for it. */
-    private fun voiceFor(text: String): AVSpeechSynthesisVoice? =
-        AVSpeechSynthesisVoice.voiceWithLanguage(NLLanguageRecognizer.dominantLanguageForString(text) ?: AVSpeechSynthesisVoice.currentLanguageCode())
+    private fun voiceFor(text: String): AVSpeechSynthesisVoice? {
+        if (voice == null || voiceText != text) {
+            val language = NLLanguageRecognizer.dominantLanguageForString(text) ?: AVSpeechSynthesisVoice.currentLanguageCode()
+            voice = AVSpeechSynthesisVoice.voiceWithLanguage(language)
+            voiceText = text
+        }
+        return voice
+    }
 
     private fun takeSound(): Boolean {
-        if (!hasSound) {
-            hasSound = session.setCategory(AVAudioSessionCategoryPlayback, mode = AVAudioSessionModeSpokenAudio, options = 0u, error = null) &&
-                session.setActive(true, error = null)
-        }
+        if (!hasSound || isChiming()) hasSound = activate(true)
         return hasSound
     }
 
     private fun giveSoundBack() {
-        if (!hasSound) return
+        if (hasSound) activate(false)
         hasSound = false
-        // The streak chime, which can follow when the reader closes, plays in a category of its own: do not cut it off.
-        if (session.category != AVAudioSessionCategoryPlayback) return
-        session.setActive(false, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null)
     }
+
+    /** The chime plays in a category of its own (`rememberSoundPlayer`), which then stays until the next voice. */
+    private fun isChiming() = AVAudioSession.sharedInstance().category == AVAudioSessionCategoryAmbient
 
     private companion object {
         /** Longer than the step from one text to the next, short enough for a pause to give the sound back at once. */
         val BETWEEN_TEXTS = 200.milliseconds
+
+        /** It is 1.6 s long. */
+        val CHIME = 2.seconds
         val STOP_EVERY = 10.milliseconds
         val STOPPED_WITHIN = 1.seconds
     }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun activateAudioSession(active: Boolean): Boolean {
+    val session = AVAudioSession.sharedInstance()
+    if (!active) return session.setActive(false, withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, error = null)
+    return session.setCategory(AVAudioSessionCategoryPlayback, mode = AVAudioSessionModeSpokenAudio, options = 0u, error = null) &&
+        session.setActive(true, error = null)
 }

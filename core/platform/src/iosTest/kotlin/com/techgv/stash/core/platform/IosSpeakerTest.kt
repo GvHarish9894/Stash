@@ -17,6 +17,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryAmbient
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
@@ -29,7 +31,6 @@ import platform.AVFAudio.AVSpeechBoundary
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
 import platform.AVFAudio.AVSpeechUtterance
-import platform.AVFAudio.setActive
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
 import platform.Foundation.numberWithUnsignedInteger
@@ -96,14 +97,19 @@ class IosSpeakerTest {
     private lateinit var synthesizer: ScriptedSynthesizer
     private lateinit var speaker: IosSpeaker
 
+    /** Each time the speaker takes the sound (true) and gives it back (false). */
+    private val sound = mutableListOf<Boolean>()
+
+    /** Another app keeps the sound, as a call does. */
+    private var soundIsTaken = false
+
     private val heard get() = synthesizer.heard.map { it.speechString }
 
     private fun test(block: suspend TestScope.() -> Unit) = runTest {
-        // A machine without any sound device gives the test process no audio session, and nothing can be checked.
-        if (!AVAudioSession.sharedInstance().setActive(true, error = null)) return@runTest println("IosSpeakerTest skipped: no audio session")
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         synthesizer = ScriptedSynthesizer(backgroundScope)
-        speaker = IosSpeaker { synthesizer }
+        // Not the real session: a machine without a sound device gives the test process none.
+        speaker = IosSpeaker({ synthesizer }) { active -> !(active && soundIsTaken).also { if (!it) sound += active } }
         block()
         advanceUntilIdle()
     }
@@ -125,6 +131,64 @@ class IosSpeakerTest {
         assertEquals(listOf("One", "Two"), heard)
         synthesizer.finish()
         assertEquals(listOf(SpeechResult.Spoken, SpeechResult.Spoken), results.await())
+    }
+
+    @Test
+    fun otherAppsGetTheSoundBackAfterTheLastTextNotBetweenTwo() = test {
+        repeat(2) {
+            val result = async { speaker.speak("One", ENGLISH) }
+            advanceTimeBy(1_000)
+            synthesizer.finish()
+            result.await()
+        }
+        assertEquals(listOf(true), sound)
+        advanceTimeBy(300)
+        assertEquals(listOf(true, false), sound)
+        val again = launch { speaker.speak("Three", ENGLISH) }
+        advanceTimeBy(100)
+        again.cancel()
+        advanceTimeBy(300)
+        assertEquals(listOf(true, false, true, false), sound)
+    }
+
+    @Test
+    fun theStreakChimeIsHeardToItsEndBeforeTheSoundIsGivenBack() = test {
+        val session = AVAudioSession.sharedInstance()
+        val reading = launch { speaker.speak("One", ENGLISH) }
+        advanceTimeBy(100)
+        reading.cancel() // the reader closes, and the celebration plays its chime
+        try {
+            session.setCategory(AVAudioSessionCategoryAmbient, error = null)
+            advanceTimeBy(1_800)
+            assertEquals(listOf(true), sound, "the chime is cut off")
+            advanceTimeBy(1_000)
+            assertEquals(listOf(true, false), sound, "other apps stay silent")
+        } finally {
+            session.setCategory(AVAudioSessionCategoryPlayback, error = null)
+        }
+    }
+
+    @Test
+    fun whileAnotherAppKeepsTheSoundNothingIsRead() = test {
+        soundIsTaken = true
+        assertEquals(SpeechResult.Interrupted, speaker.speak("One", ENGLISH))
+        assertEquals(emptyList(), heard)
+        assertEquals(emptyList(), sound)
+    }
+
+    @Test
+    fun anotherReadersTextInterruptsTheOneThatIsStillRead() = test {
+        val behind = async { speaker.speak("Behind", ENGLISH) }
+        advanceTimeBy(100)
+        val onTop = async { speaker.speak("On top", ENGLISH) }
+        advanceTimeBy(100)
+        assertEquals(SpeechResult.Interrupted, behind.await())
+        assertEquals(listOf("Behind", "On top"), heard)
+        assertTrue(synthesizer.speaking)
+        synthesizer.finish()
+        assertEquals(SpeechResult.Spoken, onTop.await())
+        advanceTimeBy(100)
+        assertEquals(2, heard.size)
     }
 
     @Test

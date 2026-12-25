@@ -6,7 +6,7 @@ import com.techgv.stash.core.model.SpeechResult
 interface Speaker {
     /**
      * Speaks [text] (under 4,000 characters, Android's limit) and returns when it has been spoken, or why it was not.
-     * Cancelling stops the voice at once. One text at a time: a second call waits until the first has ended.
+     * Cancelling stops the voice at once. One text at a time: a new call interrupts the one that is still spoken.
      *
      * The voice is one for the language of [languageOf], the longer text that [text] is a part of: a heading alone is too
      * short to tell. When the platform cannot tell it either, the device's own language is used.
