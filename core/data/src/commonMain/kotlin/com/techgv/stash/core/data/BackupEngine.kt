@@ -93,7 +93,13 @@ internal class BackupEngine(
         withContext(NonCancellable) {
             // Every request from here on needs the account. What was backed up before counts only for the one it went to.
             change { it.copy(account = account, lastSuccess = it.lastSuccess.takeIf { _ -> it.account == account }, lastFailure = null) }
-            val stored = backend.list()
+            val stored = try {
+                backend.list()
+            } catch (e: Exception) {
+                // Not connected after all: Settings goes by the account, also while the backup is off.
+                change { it.copy(account = before.account, lastSuccess = before.lastSuccess, lastFailure = before.lastFailure) }
+                throw e
+            }
             val installation = installationId()
             val gone = stored.none { it.facts.installationId == installation }
             effects.startBackups(change { it.copy(on = true, lastSuccess = it.lastSuccess.takeIf { !gone }) })

@@ -683,9 +683,22 @@ class BackupEngineTest {
         for (call in listOf("connect", "list")) {
             phone.cloud.failOn(call, BackupProblem.Offline)
             assertEquals(BackupProblem.Offline, problemOf { phone.backups.connect() }, call)
-            assertFalse(phone.state().on, call)
+            assertEquals(BackupPreferences(), phone.state(), call)
         }
         assertNull(phone.jobs.backup)
+    }
+
+    @Test
+    fun aConnectThatFailsLeavesTheAccountThatWasThere() = runTest {
+        val phone = connectedPhone()
+        phone.backups.backUpNow()
+        phone.cloud.failOn("list", BackupProblem.AccessLost)
+        phone.dayWithALink(1)
+        val before = phone.state()
+        phone.cloud.account = "other@example.com"
+        phone.cloud.failOn("list", BackupProblem.Offline)
+        assertEquals(BackupProblem.Offline, problemOf { phone.backups.connect() })
+        assertEquals(before, phone.state(), "it still says that the access is lost, and to which account")
     }
 
     @Test
