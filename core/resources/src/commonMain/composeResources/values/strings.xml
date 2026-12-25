@@ -258,6 +258,29 @@
     <string name="streak_day_not_read">%1$s, not read</string>
     <string name="streak_day_today_read">%1$s, today, read</string>
     <string name="streak_day_today_not_read">%1$s, today, not read yet</string>
+    <!-- Streak sheet, under the week strip: a number over its label. The _a11y texts are what a screen reader says
+         instead; %1$s is the number. -->
+    <plurals name="streak_recap_items">
+        <item quantity="one">item read</item>
+        <item quantity="other">items read</item>
+    </plurals>
+    <plurals name="streak_recap_items_a11y">
+        <item quantity="one">%1$s item read in the last 7 days</item>
+        <item quantity="other">%1$s items read in the last 7 days</item>
+    </plurals>
+    <plurals name="streak_recap_minutes">
+        <item quantity="one">minute read</item>
+        <item quantity="other">minutes read</item>
+    </plurals>
+    <plurals name="streak_recap_minutes_a11y">
+        <item quantity="one">%1$s minute read in the last 7 days</item>
+        <item quantity="other">%1$s minutes read in the last 7 days</item>
+    </plurals>
+    <string name="streak_recap_best">best streak</string>
+    <plurals name="streak_recap_best_a11y">
+        <item quantity="one">Best streak: %1$s day</item>
+        <item quantity="other">Best streak: %1$s days</item>
+    </plurals>
 
     <!-- Celebration -->
     <plurals name="celebration_a11y">

@@ -1,6 +1,7 @@
 package com.techgv.stash.feature.streak
 
 import androidx.compose.runtime.Immutable
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakState
 import com.techgv.stash.core.model.ReminderTime
 
@@ -15,6 +16,8 @@ data class StreakSheetState(
     val streakSaver: Boolean = false,
     /** Shown after "Read something short" opened the browser; it outlives the sheet. */
     val toast: StreakToast? = null,
+    /** Null while the sheet is closed and until its numbers are read. */
+    val recap: StreakRecap? = null,
 )
 
 enum class StreakToast { OpenedInBrowser, BrowserFailed }

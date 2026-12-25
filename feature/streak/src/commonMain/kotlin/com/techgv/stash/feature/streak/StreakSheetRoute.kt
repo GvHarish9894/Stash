@@ -46,5 +46,6 @@ fun StreakSheetRoute(
             }
         }
     }
+    LaunchedEffect(viewModel, visible) { viewModel.onIntent(StreakSheetIntent.SheetVisible(visible)) }
     StreakSheetScreen(visible, state, viewModel::onIntent, onDismiss, notificationsPermitted)
 }

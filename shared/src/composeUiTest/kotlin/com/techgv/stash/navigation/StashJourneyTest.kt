@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -289,6 +290,30 @@ class StashJourneyTest {
             waitFor(searchPill)
             test.waitForIdle()
             chip.assertIsFocused()
+        }
+    }
+
+    @Test
+    fun theStreakSheetCountsTheLinksReadThisWeekEachTimeItOpens() {
+        var second = ItemId("")
+        journeyTest(seed = {
+            // Today's read already happened, so no celebration covers the shelf.
+            bus.dispatch(Command.OpenItem(saveFetched("https://example.org/First-read")))
+            second = saveFetched("https://example.org/Second-read")
+        }) {
+            waitFor(cardMatcher(second))
+            test.onNode(labelled("reading streak")).performClick()
+            waitFor(hasContentDescription("1 item read in the last 7 days"))
+            test.onNodeWithContentDescription("Best streak: 1 day").assertExists()
+            pressBack()
+            waitFor(searchPill)
+
+            openMenu(second)
+            waitForText("Mark as read")
+            test.onNodeWithText("Mark as read").performClick()
+            waitFor(labelled("Read. Second-read."))
+            test.onNode(labelled("reading streak")).performClick()
+            waitFor(hasContentDescription("2 items read in the last 7 days"))
         }
     }
 

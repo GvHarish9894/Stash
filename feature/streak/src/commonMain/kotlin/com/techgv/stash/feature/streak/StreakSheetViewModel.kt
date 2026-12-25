@@ -7,8 +7,10 @@ import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakRepository
 import com.techgv.stash.core.model.OpenLinksIn
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,14 +38,22 @@ class StreakSheetViewModel(
     private val toast = MutableStateFlow<StreakToast?>(null)
     private var toastJob: Job? = null
 
+    // This view model and the collection of its state live as long as the app, so the numbers are read when the sheet
+    // opens and never while it is closed. Closing drops them: the next opening does not start with old ones.
+    private val sheetVisible = MutableStateFlow(false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val recap: Flow<StreakRecap?> = sheetVisible.mapLatest { visible -> if (visible) streaks.recap() else null }
+
     val state: StateFlow<StreakSheetState> =
-        combine(streaks.observeStreak(), settings.preferences, items.observeChipCounts(), toast) { streak, prefs, chips, toast ->
-            StreakSheetState(streak, chips.unread > 0, prefs.reminderTime.takeIf { prefs.dailyReminder }, prefs.streakSaver, toast)
+        combine(streaks.observeStreak(), settings.preferences, items.observeChipCounts(), toast, recap) { streak, prefs, chips, toast, recap ->
+            StreakSheetState(streak, chips.unread > 0, prefs.reminderTime.takeIf { prefs.dailyReminder }, prefs.streakSaver, toast, recap)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StreakSheetState())
 
     fun onIntent(intent: StreakSheetIntent) {
         viewModelScope.launch {
             when (intent) {
+                is StreakSheetIntent.SheetVisible -> sheetVisible.value = intent.visible
                 StreakSheetIntent.OpenReminders -> effectChannel.send(StreakSheetEffect.OpenReminders)
                 StreakSheetIntent.ReadShort -> readShort()
                 is StreakSheetIntent.BrowserOpened -> showToast(if (intent.opened) StreakToast.OpenedInBrowser else StreakToast.BrowserFailed)
