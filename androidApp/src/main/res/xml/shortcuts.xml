@@ -25,7 +25,6 @@
     <shortcut
         android:icon="@mipmap/ic_shortcut_read_short"
         android:shortcutId="read_short"
-        android:shortcutLongLabel="@string/shortcut_read_short_long"
         android:shortcutShortLabel="@string/shortcut_read_short">
         <intent
             android:action="android.intent.action.VIEW"
