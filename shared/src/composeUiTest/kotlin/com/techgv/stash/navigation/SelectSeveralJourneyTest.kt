@@ -102,6 +102,30 @@ class SelectSeveralJourneyTest {
         }
     }
 
+    /** As when it is archived with a swipe. */
+    @Test
+    fun onATabletAnArchivedArticleStaysInTheReaderPane() {
+        var open = ItemId("")
+        var other = ItemId("")
+        journeyTest(width = TabletWidth, seed = {
+            settings { it.copy(readerModeDefault = true) }
+            open = saveFetched("https://example.org/In-the-pane")
+            other = saveFetched("https://example.org/Beside-it")
+            bus.dispatch(Command.OpenItem(open))
+        }) {
+            waitFor(cardMatcher(open))
+            card(open).performClick()
+            waitForText("Paragraph 1 of In-the-pane", substring = true)
+            startSelecting(other)
+            test.onNodeWithText("Select all").performClick()
+            waitForText("2 selected")
+            test.onNodeWithText("Archive").performClick()
+            waitGone(cardMatcher(open))
+            test.waitForIdle()
+            test.onNodeWithText("Paragraph 1 of In-the-pane", substring = true).assertIsDisplayed()
+        }
+    }
+
     @Test
     fun aRotationAndTheOtherLayoutKeepTheSelectionAndBackLeavesIt() {
         lateinit var ids: List<ItemId>
