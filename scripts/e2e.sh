@@ -4,6 +4,7 @@
 # Targets: android-phone | android-foldable | android-tablet | android-desktop | android-resize
 #          ios-iphone | ios-ipad
 #          android-export-import | ios-export-import (no extra args; wipes the app and removes old exports)
+#          android-import-other-apps | ios-import-other-apps (no extra args; wipes the app)
 # Env: ANDROID_SERIAL (default: the first running emulator), IOS_DEVICE (simulator name or UDID),
 #      ORIENTATION=PORTRAIT|LANDSCAPE_LEFT (default PORTRAIT), SKIP_BUILD=1 to reuse the last build.
 # Results: build/e2e/<target>/ (junit report, screenshots, device.txt).
@@ -28,6 +29,29 @@ step() { # step <device> <flow>: one flow of a journey, with a report and artifa
   run "$1" ".maestro/$2.yaml"
 }
 
+# Files of other apps. Each flow starts from a clean app; each platform defines put_file below.
+import_other_apps() { # import_other_apps <device>
+  put_file pocket-export.csv
+  step "$1" shared/import-pocket
+  step "$1" shared/import-unreachable-page
+  put_file pocket-zipped.zip
+  step "$1" shared/import-zip
+  put_file notes.txt
+  step "$1" shared/import-no-links
+  put_file browser-bookmarks.html
+  step "$1" shared/import-bookmarks
+  put_file reading-list.txt
+  step "$1" shared/import-text-file
+  put_file instapaper-export.csv
+  step "$1" shared/import-instapaper
+  put_file omnivore-metadata.json
+  step "$1" shared/import-omnivore
+  put_file links-table.csv
+  step "$1" shared/import-links-table
+  put_file saved-page.html
+  step "$1" shared/import-saved-page
+}
+
 case "$target" in
   android-*)
     # Emulators only: never install on or drive a phone that happens to be plugged in.
@@ -46,9 +70,14 @@ case "$target" in
       android-tablet) mode=2 ;;
       android-desktop) mode=3 ;;
       android-resize) mode=0 ;;
-      android-export-import) mode=0 ;;
+      android-export-import | android-import-other-apps) mode=0 ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
+    put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
+      adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
+      adb -s "$serial" shell touch "/sdcard/Download/$1" # push keeps the file's date, and Recent leaves out old files
+      adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
+    }
     trap 'resize 0' EXIT # leave the emulator in phone mode
     resize "$mode"
     echo "orientation: ${ORIENTATION:-PORTRAIT}" >> "$out/device.txt"
@@ -62,10 +91,6 @@ case "$target" in
       done
     elif [[ "$target" == android-export-import ]]; then
       # One journey: each flow builds on the ones before, and what a flow cannot do happens in between.
-      put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
-        adb -s "$serial" push ".maestro/fixtures/$1" "/sdcard/Download/$1" >/dev/null
-        adb -s "$serial" shell content call --uri content://media --method scan_file --arg "/sdcard/Download/$1" >/dev/null
-      }
       adb -s "$serial" shell "rm -f /sdcard/Download/stash-*.json /sdcard/Download/pending-link.json /sdcard/Download/not-an-export.json"
       step "$serial" android/export
       adb -s "$serial" shell pm clear com.techgv.stash >/dev/null
@@ -76,6 +101,8 @@ case "$target" in
       put_file not-an-export.json
       step "$serial" shared/import-not-an-export
       step "$serial" android/leave-file-dialogs
+    elif [[ "$target" == android-import-other-apps ]]; then
+      import_other_apps "$serial"
     else
       run "$serial" .maestro --exclude-tags ios "$@"
     fi
@@ -83,7 +110,7 @@ case "$target" in
   ios-*)
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
     case "$target" in
-      ios-iphone | ios-export-import) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
+      ios-iphone | ios-export-import | ios-import-other-apps) device="${IOS_DEVICE:-iPhone 17 Pro}" ;;
       ios-ipad) device="${IOS_DEVICE:-iPad Pro 11-inch (M5)}" ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
@@ -96,7 +123,7 @@ case "$target" in
     xcrun simctl install "$udid" build/ios/Build/Products/Debug-iphonesimulator/Stash.app
     xcrun simctl list devices booted | grep -B40 -F "$udid" | grep -E '^--|'"$udid" | tail -2 > "$out/device.txt"
     echo "orientation: ${ORIENTATION:-PORTRAIT}" >> "$out/device.txt"
-    if [[ "$target" == ios-export-import ]]; then
+    if [[ "$target" == ios-export-import || "$target" == ios-import-other-apps ]]; then
       # The folder behind On My iPhone, found by its app group.
       for group in "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/AppGroup"/*; do
         id="$(plutil -extract MCMMetadataIdentifier raw "$group/.com.apple.mobile_container_manager.metadata.plist")"
@@ -104,8 +131,21 @@ case "$target" in
       done
       [[ -d "${files:-}" ]] || { echo "No On My iPhone folder in simulator $udid." >&2; exit 2; }
       rm -f "$files"/stash-*.json
-      step "$udid" ios/export
-      step "$udid" ios/leave-file-dialogs
+      if [[ "$target" == ios-import-other-apps ]]; then
+        put_file() { # Files opens only what was saved through its own sheet: the exported file takes this content and name
+          saved="${saved:-$(ls "$files"/stash-*.json)}"
+          cat ".maestro/fixtures/$1" > "$saved"
+          [[ "$saved" == "$files/$1" ]] || mv "$saved" "$files/$1"
+          saved="$files/$1"
+          sleep 5 # Files gives no signal that it has seen the new name
+        }
+        trap 'rm -f "${saved:-}"' EXIT # so the next run replaces no file: Files can lose track of a replaced one
+        step "$udid" ios/save-a-file
+        import_other_apps "$udid"
+      else
+        step "$udid" ios/export
+        step "$udid" ios/leave-file-dialogs
+      fi
     else
       run "$udid" .maestro --exclude-tags android "$@"
     fi

@@ -50,8 +50,10 @@ import com.techgv.stash.core.resources.toast_exported
 import com.techgv.stash.core.resources.toast_import_already
 import com.techgv.stash.core.resources.toast_import_failed
 import com.techgv.stash.core.resources.toast_import_newer
-import com.techgv.stash.core.resources.toast_import_not_export
+import com.techgv.stash.core.resources.toast_import_no_links
 import com.techgv.stash.core.resources.toast_import_summary
+import com.techgv.stash.core.resources.toast_import_too_large
+import com.techgv.stash.core.resources.toast_import_zip
 import com.techgv.stash.core.resources.toast_imported
 import com.techgv.stash.core.resources.toast_moved_to_archive
 import com.techgv.stash.core.resources.toast_no_reminder_empty
@@ -654,7 +656,10 @@ class SettingsViewModelTest {
         val env = env()
         val content = env.offersFile(links = 1_240)
         pickImport(env)
-        assertEquals(listOf(listOf("application/json")), env.picker.requestedTypes)
+        assertEquals(
+            listOf(listOf("application/json", "text/csv", "text/comma-separated-values", "text/html", "text/plain", "application/zip")),
+            env.picker.requestedTypes,
+        )
         assertEquals(ImportConfirm(ImportSource.Stash, 1_240, LocalDate(2026, 11, 10)), env.state.importConfirm)
         assertNull(env.state.fileWork)
         assertTrue(env.transfer.imported.isEmpty())
@@ -672,6 +677,18 @@ class SettingsViewModelTest {
         )
         send(env, SettingsIntent.ConfirmImport)
         assertEquals(1, env.transfer.imported.size, "a second tap imports nothing")
+    }
+
+    @Test
+    fun anotherAppsFileAsksWithItsSourceAndWhatStaysBehind() = runTest(dispatcher) {
+        val env = env()
+        env.picker.picked = { FakePickedFile(ByteArray(0)) }
+        val content = ImportContent(ImportSource.Pocket, 1_240, emptyFlow(), skipped = 3, droppedLabels = 18)
+        env.transfer.checked = ImportCheck.Ready(content)
+        pickImport(env)
+        assertEquals(ImportConfirm(ImportSource.Pocket, 1_240, exportedOn = null, skipped = 3, droppedLabels = 18), env.state.importConfirm)
+        send(env, SettingsIntent.ConfirmImport)
+        assertEquals(listOf(content), env.transfer.imported)
     }
 
     @Test
@@ -701,7 +718,9 @@ class SettingsViewModelTest {
     @Test
     fun aFileThatCannotBeImportedSaysWhy() = runTest(dispatcher) {
         val messages = mapOf(
-            ImportCheck.NotAnExport to Res.string.toast_import_not_export,
+            ImportCheck.NotAnExport to Res.string.toast_import_no_links,
+            ImportCheck.Zip to Res.string.toast_import_zip,
+            ImportCheck.TooLarge to Res.string.toast_import_too_large,
             ImportCheck.NewerVersion to Res.string.toast_import_newer,
             ImportCheck.Unreadable to Res.string.toast_import_failed,
         )

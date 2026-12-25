@@ -29,14 +29,31 @@ interface ShelfTransfer {
     suspend fun import(content: ImportContent): ImportResult
 }
 
-/** The app that wrote an import file, for the confirmation's wording. */
-enum class ImportSource { Stash }
+/** What wrote an import file, for the confirmation's wording. */
+enum class ImportSource {
+    Stash,
+    Pocket,
+    Instapaper,
+
+    /** A browser's or bookmark manager's bookmark file. */
+    Bookmarks,
+    Omnivore,
+
+    /** Any other file with links in it. */
+    Text,
+}
 
 sealed interface ImportCheck {
     data class Ready(val content: ImportContent) : ImportCheck
 
-    /** Not a file Stash can import. */
+    /** Not a file Stash can import, or one without a link in it. */
     data object NotAnExport : ImportCheck
+
+    /** A zip, as Pocket and Omnivore deliver their exports: the user has to unzip it and pick a file inside. */
+    data object Zip : ImportCheck
+
+    /** Not a Stash export, and larger than another app's list of links gets. */
+    data object TooLarge : ImportCheck
 
     /** Written by a newer version of Stash, in a format this one does not know. */
     data object NewerVersion : ImportCheck
@@ -53,7 +70,7 @@ class ImportContent(
     val source: ImportSource,
     /** Links the file holds, not counting deleted ones. */
     val linkCount: Int,
-    /** Cold: each collection reads the file again, so the links are never all in memory. */
+    /** Can be collected again. A Stash export is read again each time, so its links are never all in memory. */
     val links: Flow<ImportLink>,
     /** When the file was written, if it says so. */
     val exportedAt: Instant? = null,
@@ -63,6 +80,10 @@ class ImportContent(
     val recentSearches: List<RecentSearch> = emptyList(),
     /** Puts the file's settings over the device's; applied only when the shelf was empty before the import. */
     val settings: ((UserPreferences) -> UserPreferences)? = null,
+    /** Entries of another app's file that have no usable http(s) URL. */
+    val skipped: Int = 0,
+    /** Distinct tag and folder names in another app's file, which Stash does not keep. */
+    val droppedLabels: Int = 0,
 )
 
 /** One link to merge into the shelf. */

@@ -1,4 +1,4 @@
-# Another app's JSON file is refused and changes nothing. scripts/e2e.sh puts fixtures/not-an-export.json where the dialog
+# A JSON file without links is refused and changes nothing. scripts/e2e.sh puts fixtures/not-an-export.json where the dialog
 # finds it.
 appId: com.techgv.stash
 name: import-not-an-export
@@ -13,7 +13,7 @@ tags:
     env:
       FILE: "not-an-export"
 - extendedWaitUntil:
-    visible: "That file isn't a Stash export"
+    visible: "No links in that file\\. Choose a Stash, Pocket, Instapaper or browser bookmarks file\\."
     timeout: 10000
 - takeScreenshot: not-an-export
 - assertNotVisible: "Import \\d+ links?.*"

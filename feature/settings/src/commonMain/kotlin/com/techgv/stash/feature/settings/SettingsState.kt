@@ -27,9 +27,18 @@ data class ReminderPreview(val slot: ReminderLevel, val time: UiText, val title:
 /** The export or import that is running; both rows ignore taps meanwhile. */
 enum class ShelfFileWork { Exporting, ReadingImport, Importing }
 
-/** A checked file with [links] links, written on [exportedOn] when it says so: "Import N links …?". */
+/**
+ * A checked file with [links] links, written on [exportedOn] when it says so: "Import N links …?". What does not come along
+ * from another app's file: [skipped] entries without a usable link, and [droppedLabels] tags and folders.
+ */
 @Immutable
-data class ImportConfirm(val source: ImportSource, val links: Int, val exportedOn: LocalDate?)
+data class ImportConfirm(
+    val source: ImportSource,
+    val links: Int,
+    val exportedOn: LocalDate?,
+    val skipped: Int = 0,
+    val droppedLabels: Int = 0,
+)
 
 @Immutable
 data class SettingsState(

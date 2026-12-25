@@ -46,8 +46,10 @@ import com.techgv.stash.core.resources.toast_exported
 import com.techgv.stash.core.resources.toast_import_already
 import com.techgv.stash.core.resources.toast_import_failed
 import com.techgv.stash.core.resources.toast_import_newer
-import com.techgv.stash.core.resources.toast_import_not_export
+import com.techgv.stash.core.resources.toast_import_no_links
 import com.techgv.stash.core.resources.toast_import_summary
+import com.techgv.stash.core.resources.toast_import_too_large
+import com.techgv.stash.core.resources.toast_import_zip
 import com.techgv.stash.core.resources.toast_imported
 import com.techgv.stash.core.resources.toast_moved_to_archive
 import com.techgv.stash.core.resources.toast_no_reminder_empty
@@ -320,16 +322,20 @@ class SettingsViewModel(
     }
 
     private suspend fun checkImport(intent: SettingsIntent.ImportFrom) {
-        val check = fileResult { intent.openFile(listOf(JSON))?.let { transfer.check(it) } }.getOrDefault(ImportCheck.Unreadable)
+        val check = fileResult { intent.openFile(IMPORT_TYPES)?.let { transfer.check(it) } }.getOrDefault(ImportCheck.Unreadable)
         ui.update { it.copy(fileWork = null) }
         when (check) {
             null -> Unit // cancelled
             is ImportCheck.Ready -> {
-                checkedImport = check.content
-                val exportedOn = check.content.exportedAt?.let { StreakEngine.dayOf(it, zones.zone()) }
-                ui.update { it.copy(importConfirm = ImportConfirm(check.content.source, check.content.linkCount, exportedOn)) }
+                val content = check.content
+                checkedImport = content
+                val exportedOn = content.exportedAt?.let { StreakEngine.dayOf(it, zones.zone()) }
+                val confirm = ImportConfirm(content.source, content.linkCount, exportedOn, content.skipped, content.droppedLabels)
+                ui.update { it.copy(importConfirm = confirm) }
             }
-            ImportCheck.NotAnExport -> toast(text(Res.string.toast_import_not_export), FILE_TOAST_DURATION)
+            ImportCheck.NotAnExport -> toast(text(Res.string.toast_import_no_links), FILE_TOAST_DURATION)
+            ImportCheck.Zip -> toast(text(Res.string.toast_import_zip), FILE_TOAST_DURATION)
+            ImportCheck.TooLarge -> toast(text(Res.string.toast_import_too_large), FILE_TOAST_DURATION)
             ImportCheck.NewerVersion -> toast(text(Res.string.toast_import_newer), FILE_TOAST_DURATION)
             ImportCheck.Unreadable -> toast(text(Res.string.toast_import_failed), FILE_TOAST_DURATION)
         }
@@ -385,6 +391,9 @@ class SettingsViewModel(
         val FILE_TOAST_DURATION: Duration = 5_000.milliseconds
 
         private const val JSON = "application/json"
+
+        /** Older Android versions give a .csv the second CSV type. A zip can be picked so that the user is told to unzip it. */
+        private val IMPORT_TYPES = listOf(JSON, "text/csv", "text/comma-separated-values", "text/html", "text/plain", "application/zip")
 
         private val NoReminderReason.message
             get() = when (this) {
