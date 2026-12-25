@@ -22,6 +22,9 @@ class NormalizedUrlTakenException(val normalizedUrl: String, val existingId: Str
 
 data class ShelfCounts(val total: Int, val unread: Int)
 
+/** How many items, and their known reading minutes added up. */
+data class ReadTotals(val items: Int, val minutes: Int)
+
 /** Search hits of one source; [archived] of them are in the archive. */
 data class SearchSourceCount(@ColumnInfo(name = "source_key") val sourceKey: String, val count: Int, val archived: Int)
 
@@ -171,4 +174,14 @@ abstract class SavedItemDao {
     internal abstract fun searchSources(match: String): Flow<List<SearchSourceCount>>
 
     fun observeSearchSources(match: FtsMatch): Flow<List<SearchSourceCount>> = searchSources(match.query)
+
+    /**
+     * Items marked read from [from] until before [until] that still are, each once, deleted ones included. Goes by the
+     * operation log because `read_at` also changes when a link is restored or imported.
+     */
+    @Query(
+        "SELECT COUNT(*) AS items, COALESCE(SUM(reading_minutes), 0) AS minutes FROM saved_item WHERE read_at IS NOT NULL " +
+            "AND id IN (SELECT item_id FROM operation WHERE type = 'MarkRead' AND created_at >= :from AND created_at < :until)",
+    )
+    abstract suspend fun markedRead(from: Instant, until: Instant): ReadTotals
 }
