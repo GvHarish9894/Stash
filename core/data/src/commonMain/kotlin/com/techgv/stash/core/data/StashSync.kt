@@ -57,8 +57,17 @@ class StashSync internal constructor(
      * steps, and the fetching one reads the pending list again when its pass ends, skipping the items it already
      * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up.
      */
-    suspend fun onForeground() {
-        running.withLock {
+    suspend fun onForeground() = catchUp(localSteps = true)
+
+    /**
+     * After an import: the part of [onForeground] that fetches, so imported links get their details now and not when the
+     * app is next opened. The local steps are left out: the import asks for its own refresh, and auto-archive waits for
+     * the next foreground, so nothing leaves the shelf right after the user is told it was imported.
+     */
+    internal suspend fun onImported() = catchUp(localSteps = false)
+
+    private suspend fun catchUp(localSteps: Boolean) {
+        if (localSteps) running.withLock {
             ticks.poke()
             isolated { saveSharedLinks() }
             isolated {

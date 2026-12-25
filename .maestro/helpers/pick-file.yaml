@@ -1,0 +1,18 @@
+# "Import from a file" and then FILE, a JSON file's name without .json (a regex), in Android's file dialog.
+#
+# Not for iOS: Apple's import sheet in the simulator (iOS 26.4) can stop taking taps on a file while Cancel and Browse still
+# work, also after a restart and with a build that imported fine before. So no flow imports on iOS.
+appId: com.techgv.stash
+---
+- tapOn: "Import from a file.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible: "Import from a file"
+          timeout: 10000
+      - scrollUntilVisible:
+          element: "${FILE}\\.json"
+          direction: DOWN
+      - tapOn: "${FILE}\\.json"

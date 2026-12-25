@@ -395,4 +395,14 @@ class LinkCapturePolicyTest {
         assertEquals("%-1", percentDecode("%-1"))
         assertEquals("a😀 A", percentDecode("a😀+%41"))
     }
+
+    @Test
+    fun theDedupeKeyFollowsFromTheSavedUrl() {
+        // An export writes only the URL; import derives the key again.
+        for (case in SYNTHETIC_SHARES) {
+            val capture = LinkCapturePolicy.capture(SharedPayload(case.text, case.subject, null, T0)) as? LinkCapture.Captured ?: continue
+            assertEquals(capture.normalizedUrl, LinkCapturePolicy.normalize(capture.url), case.name)
+            assertEquals(capture.copy(title = "Its title"), LinkCapturePolicy.captureUrl(capture.url, "Its title"), case.name)
+        }
+    }
 }

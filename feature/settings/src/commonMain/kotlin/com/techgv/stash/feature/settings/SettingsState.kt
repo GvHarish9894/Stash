@@ -2,11 +2,13 @@ package com.techgv.stash.feature.settings
 
 import androidx.compose.runtime.Immutable
 import com.techgv.stash.core.designsystem.presentation.UiText
+import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.domain.StreakStatus
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ReminderLevel
 import com.techgv.stash.core.model.UserPreferences
+import kotlinx.datetime.LocalDate
 
 /** The settings groups, in the handoff's order. Also the sections list of the two-pane (expanded) layout. */
 enum class SettingsSection { Appearance, Reading, Streak, Swipe, Shelf, Home, Account, Data, About }
@@ -21,6 +23,13 @@ data class AutoArchiveConfirm(val period: AutoArchivePeriod, val count: Int)
 /** The in-app preview of the reminder at [slot], with the text the real notification would have. */
 @Immutable
 data class ReminderPreview(val slot: ReminderLevel, val time: UiText, val title: String, val body: String, val itemId: ItemId)
+
+/** The export or import that is running; both rows ignore taps meanwhile. */
+enum class ShelfFileWork { Exporting, ReadingImport, Importing }
+
+/** A checked file with [links] links, written on [exportedOn] when it says so: "Import N links …?". */
+@Immutable
+data class ImportConfirm(val source: ImportSource, val links: Int, val exportedOn: LocalDate?)
 
 @Immutable
 data class SettingsState(
@@ -37,6 +46,8 @@ data class SettingsState(
     val autoArchiveConfirm: AutoArchiveConfirm? = null,
     /** "Clear N read items?" is showing for this count. */
     val clearReadConfirm: Int? = null,
+    val fileWork: ShelfFileWork? = null,
+    val importConfirm: ImportConfirm? = null,
     /** The last slot picked in "Preview a reminder". */
     val previewSlot: ReminderLevel? = null,
     val preview: ReminderPreview? = null,
@@ -47,5 +58,6 @@ data class SettingsState(
     val toast: UiText? = null,
 ) {
     /** Something system back closes before it leaves the screen (handoff: confirmation, then notification). */
-    val hasTopLayer: Boolean get() = autoArchiveConfirm != null || clearReadConfirm != null || preview != null
+    val hasTopLayer: Boolean
+        get() = autoArchiveConfirm != null || clearReadConfirm != null || importConfirm != null || preview != null
 }

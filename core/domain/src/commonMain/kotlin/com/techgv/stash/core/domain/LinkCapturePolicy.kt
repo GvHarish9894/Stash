@@ -109,6 +109,10 @@ object LinkCapturePolicy {
         return ManualLink.Valid(captured(parts, title = null))
     }
 
+    /** A URL on its own, as an import file lists it, with the title the file gives it. Null when it is not an http(s) URL. */
+    fun captureUrl(url: String, title: String?): LinkCapture.Captured? =
+        clean(url)?.let { captured(it, title?.trim()?.ifEmpty { null }?.take(MAX_TITLE)) }
+
     /**
      * The dedupe key: redirects unwrapped, tracking params and user info dropped, scheme and host lowercase, no default
      * port, no trailing slash except the root, query sorted, and no fragment unless it starts with `/` or `!` (hash-routed

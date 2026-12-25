@@ -1,0 +1,15 @@
+# After a system dialog was left: Settings is back, no message comes and neither row says it is working.
+appId: com.techgv.stash
+---
+- extendedWaitUntil:
+    visible: "Export your shelf.*"
+    timeout: 10000
+# Not assertNotVisible for the message: that waits until it is gone, so a message that fades away would pass.
+- runFlow:
+    when:
+      visible: "(Exported|Imported|Couldn't|That file).*"
+    commands:
+      - assertTrue:
+          condition: ${false}
+          label: "No message shows after leaving the dialog"
+- assertNotVisible: ".*(Exporting|Reading the file|Importing)….*"

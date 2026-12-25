@@ -26,4 +26,19 @@ class RecentSearchesTest {
         val existing = recent("compose")
         assertEquals(existing, RecentSearches.add(existing, "   ", T0))
     }
+
+    @Test
+    fun mergingKeepsTheNewestOfBothOncePerQuery() {
+        val here = recent("compose", "room", "paging") // 1, 2 and 3 minutes ago
+        val file = listOf(RecentSearch("Room", T0), RecentSearch(" ", T0), RecentSearch("swift", T0 - 9.minutes), RecentSearch("ktor", T0 - 8.minutes), RecentSearch("old", T0 - 10.minutes))
+        assertEquals(listOf("Room", "compose", "paging", "ktor", "swift"), RecentSearches.merge(here, file).map { it.query })
+        assertEquals(here, RecentSearches.merge(here, here))
+    }
+
+    @Test
+    fun aFilesOverlongSearchIsDroppedAndTheDevicesOwnStays() {
+        val own = RecentSearch("x".repeat(300), T0 - 5.minutes)
+        val file = listOf(RecentSearch("y".repeat(201), T0), RecentSearch("z".repeat(200), T0))
+        assertEquals(listOf(file[1], own), RecentSearches.merge(listOf(own), file))
+    }
 }

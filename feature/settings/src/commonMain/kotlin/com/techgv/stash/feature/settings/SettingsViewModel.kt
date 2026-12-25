@@ -3,12 +3,16 @@ package com.techgv.stash.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.techgv.stash.core.designsystem.presentation.UiText
+import com.techgv.stash.core.designsystem.presentation.grouped
 import com.techgv.stash.core.designsystem.presentation.label
 import com.techgv.stash.core.designsystem.presentation.plural
 import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportContent
+import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.NoReminderReason
@@ -16,6 +20,8 @@ import com.techgv.stash.core.domain.ReminderPlanner
 import com.techgv.stash.core.domain.ReminderPreviewResult
 import com.techgv.stash.core.domain.ReminderTextRenderer
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.ShelfTransfer
+import com.techgv.stash.core.domain.StreakEngine
 import com.techgv.stash.core.domain.StreakRepository
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.model.OpenLinksIn
@@ -35,6 +41,14 @@ import com.techgv.stash.core.resources.toast_archive_later
 import com.techgv.stash.core.resources.toast_auto_archive_after
 import com.techgv.stash.core.resources.toast_auto_archive_off
 import com.techgv.stash.core.resources.toast_cleared
+import com.techgv.stash.core.resources.toast_export_failed
+import com.techgv.stash.core.resources.toast_exported
+import com.techgv.stash.core.resources.toast_import_already
+import com.techgv.stash.core.resources.toast_import_failed
+import com.techgv.stash.core.resources.toast_import_newer
+import com.techgv.stash.core.resources.toast_import_not_export
+import com.techgv.stash.core.resources.toast_import_summary
+import com.techgv.stash.core.resources.toast_imported
 import com.techgv.stash.core.resources.toast_moved_to_archive
 import com.techgv.stash.core.resources.toast_no_reminder_empty
 import com.techgv.stash.core.resources.toast_no_reminder_read
@@ -44,7 +58,9 @@ import com.techgv.stash.core.resources.toast_saver_off
 import com.techgv.stash.core.resources.toast_tip_back
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,6 +82,7 @@ class SettingsViewModel(
     private val items: ItemRepository,
     private val streaks: StreakRepository,
     private val bus: CommandBus,
+    private val transfer: ShelfTransfer,
     private val reminderText: ReminderTextRenderer,
     private val clock: Clock,
     private val zones: ZoneProvider,
@@ -77,6 +94,9 @@ class SettingsViewModel(
     private val ui = MutableStateFlow(SettingsState())
     private var toastJob: Job? = null
     private var previewJob: Job? = null
+
+    /** What [SettingsState.importConfirm] asks about. */
+    private var checkedImport: ImportContent? = null
 
     val state: StateFlow<SettingsState> = combine(
         settings.preferences,
@@ -145,6 +165,12 @@ class SettingsViewModel(
             }
             is SettingsIntent.ChooseLanguage -> effectChannel.send(SettingsEffect.SetLanguage(intent.language.tag))
             SettingsIntent.OpenLanguageSettings -> effectChannel.send(SettingsEffect.OpenLanguageSettings)
+            SettingsIntent.ExportShelf -> startFileWork(ShelfFileWork.Exporting, SettingsEffect.ExportShelf)
+            is SettingsIntent.ExportTo -> export(intent)
+            SettingsIntent.ImportFile -> startFileWork(ShelfFileWork.ReadingImport, SettingsEffect.PickImportFile)
+            is SettingsIntent.ImportFrom -> checkImport(intent)
+            SettingsIntent.ConfirmImport -> confirmImport()
+            SettingsIntent.CancelImport -> cancelImport()
             SettingsIntent.ClearRead -> {
                 val count = items.observeChipCounts().first().let { it.all - it.unread }
                 if (count == 0) toast(text(Res.string.toast_nothing_to_clear)) else ui.update { it.copy(clearReadConfirm = count) }
@@ -158,6 +184,7 @@ class SettingsViewModel(
                 when {
                     s.autoArchiveConfirm != null -> ui.update { it.copy(autoArchiveConfirm = null) }
                     s.clearReadConfirm != null -> ui.update { it.copy(clearReadConfirm = null) }
+                    s.importConfirm != null -> cancelImport()
                     else -> hidePreview()
                 }
             }
@@ -274,11 +301,76 @@ class SettingsViewModel(
         }
     }
 
-    private fun toast(message: UiText) {
+    private suspend fun startFileWork(work: ShelfFileWork, dialog: SettingsEffect) {
+        if (ui.value.fileWork != null) return
+        cancelImport() // One at a time: exporting instead of answering drops the question.
+        ui.update { it.copy(fileWork = work) }
+        effectChannel.send(dialog)
+    }
+
+    private suspend fun export(intent: SettingsIntent.ExportTo) {
+        val name = "stash-${StreakEngine.dayOf(clock.now(), zones.zone())}.json"
+        var links = 0
+        val saved = fileResult { intent.saveFile(name, JSON) { sink -> links = transfer.export(intent.appVersion, sink) } }
+        ui.update { it.copy(fileWork = null) }
+        saved.fold(
+            onSuccess = { if (it) toast(plural(Res.plurals.toast_exported, links, grouped(links)), FILE_TOAST_DURATION) },
+            onFailure = { toast(text(Res.string.toast_export_failed), FILE_TOAST_DURATION) },
+        )
+    }
+
+    private suspend fun checkImport(intent: SettingsIntent.ImportFrom) {
+        val check = fileResult { intent.openFile(listOf(JSON))?.let { transfer.check(it) } }.getOrDefault(ImportCheck.Unreadable)
+        ui.update { it.copy(fileWork = null) }
+        when (check) {
+            null -> Unit // cancelled
+            is ImportCheck.Ready -> {
+                checkedImport = check.content
+                val exportedOn = check.content.exportedAt?.let { StreakEngine.dayOf(it, zones.zone()) }
+                ui.update { it.copy(importConfirm = ImportConfirm(check.content.source, check.content.linkCount, exportedOn)) }
+            }
+            ImportCheck.NotAnExport -> toast(text(Res.string.toast_import_not_export), FILE_TOAST_DURATION)
+            ImportCheck.NewerVersion -> toast(text(Res.string.toast_import_newer), FILE_TOAST_DURATION)
+            ImportCheck.Unreadable -> toast(text(Res.string.toast_import_failed), FILE_TOAST_DURATION)
+        }
+    }
+
+    private suspend fun confirmImport() {
+        val content = checkedImport ?: return
+        checkedImport = null
+        ui.update { it.copy(importConfirm = null, fileWork = ShelfFileWork.Importing) }
+        val result = transfer.import(content)
+        ui.update { it.copy(fileWork = null) }
+        val message = when (result) {
+            is ImportResult.Done -> {
+                val imported = plural(Res.plurals.toast_imported, result.imported, grouped(result.imported))
+                val already = plural(Res.plurals.toast_import_already, result.alreadyThere, grouped(result.alreadyThere))
+                if (result.alreadyThere == 0) imported else text(Res.string.toast_import_summary, imported, already)
+            }
+            ImportResult.Failed -> text(Res.string.toast_import_failed)
+        }
+        toast(message, FILE_TOAST_DURATION)
+    }
+
+    private fun cancelImport() {
+        checkedImport = null
+        ui.update { it.copy(importConfirm = null) }
+    }
+
+    /** A file dialog or a storage provider can fail with anything; the user is told and the row works again. */
+    private suspend fun <T> fileResult(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: Exception) {
+        // Rethrows when this ViewModel is the one that was cancelled.
+        currentCoroutineContext().ensureActive()
+        Result.failure(e)
+    }
+
+    private fun toast(message: UiText, duration: Duration = TOAST_DURATION) {
         toastJob?.cancel()
         ui.update { it.copy(toast = message) }
         toastJob = viewModelScope.launch {
-            delay(TOAST_DURATION)
+            delay(duration)
             ui.update { it.copy(toast = null) }
         }
     }
@@ -288,6 +380,11 @@ class SettingsViewModel(
 
         /** How long a settings toast stays (the prototype's 1.8 s). */
         val TOAST_DURATION: Duration = 1_800.milliseconds
+
+        /** The export and import outcomes are up to 14 words long: 1.8 s is not enough to read them. */
+        val FILE_TOAST_DURATION: Duration = 5_000.milliseconds
+
+        private const val JSON = "application/json"
 
         private val NoReminderReason.message
             get() = when (this) {

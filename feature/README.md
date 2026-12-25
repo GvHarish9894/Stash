@@ -39,7 +39,7 @@ sealed interface ShelfEffect {
 ## ViewModel
 
 - Depends only on `core:domain` interfaces (`ItemRepository`, `CommandBus`, `SettingsRepository`, `StreakRepository`,
-  `ReaderRepository`, `RecentSearchRepository`, `ReminderRepository`), plus `kotlin.time.Clock` and `ZoneProvider` when
+  `ReaderRepository`, `RecentSearchRepository`, `ReminderRepository`, `ShelfTransfer`), plus `kotlin.time.Clock` and `ZoneProvider` when
   it needs "now". Every write is `commandBus.dispatch(...)`.
 - Business rules live in the domain: call `ShelfQuery`, `SwipeActionResolver`, `ReminderPlanner`, `LinkCapturePolicy`
   and friends from the ViewModel, never from a composable.
@@ -146,7 +146,7 @@ if the build does not already resolve it.
   - `FakeCommandBus`, which applies commands with the real `CommandDecider`, records the streak day and returns the
     real `DispatchResult`;
   - `FakeStreakRepository`, `FakeSettingsRepository`, `FakeReaderRepository`, `FakeRecentSearchRepository`,
-    `FakeReminderRepository` and `RecordingCommandBus`.
+    `FakeReminderRepository`, `FakeShelfTransfer` and `RecordingCommandBus`.
 - **ViewModel tests** go in `commonTest` and run on the JVM host, Android host and iOS simulator in `check`.
   - `viewModelScope` uses `Dispatchers.Main`: call `Dispatchers.setMain(StandardTestDispatcher())` in `@BeforeTest`
     and `Dispatchers.resetMain()` in `@AfterTest`, and pass the same scheduler to `runTest`.

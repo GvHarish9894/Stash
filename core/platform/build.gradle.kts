@@ -14,6 +14,9 @@ kotlin {
             api(project(":core:model"))
             api(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         iosMain.dependencies {
             // The App Group files: the share inbox and widget.json.
             implementation(libs.kotlinx.serialization.json)
