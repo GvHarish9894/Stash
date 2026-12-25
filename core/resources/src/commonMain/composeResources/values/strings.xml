@@ -347,6 +347,19 @@
     <string name="reader_larger">A+</string>
     <string name="reader_smaller_label">Smaller text</string>
     <string name="reader_larger_label">Larger text</string>
+    <!-- The reader's "Text options" sheet: three groups of options. -->
+    <string name="reader_text_options">Text options</string>
+    <string name="reader_font">Font</string>
+    <string name="reader_font_serif">Serif</string>
+    <string name="reader_font_sans">Sans</string>
+    <string name="reader_line_spacing">Line spacing</string>
+    <string name="reader_line_spacing_tight">Tight</string>
+    <string name="reader_line_spacing_normal">Normal</string>
+    <string name="reader_line_spacing_loose">Loose</string>
+    <string name="reader_background">Background</string>
+    <!-- The same background as the rest of the app. -->
+    <string name="reader_background_theme">Theme</string>
+    <string name="reader_background_sepia">Sepia</string>
 
     <!-- Quick-save -->
     <string name="save_title">Tucked into your shelf</string>
