@@ -19,9 +19,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -56,13 +53,19 @@ class ReaderViewModel(
             }
         }
         viewModelScope.launch {
-            settings.preferences.map { it.readerTextStep }.distinctUntilChanged().collect { step ->
-                mutableState.update { it.copy(textStep = step) }
+            settings.preferences.collect { prefs ->
+                mutableState.update {
+                    it.copy(
+                        textStep = prefs.readerTextStep, font = prefs.readerFont, lineSpacing = prefs.readerLineSpacing,
+                        background = prefs.readerBackground,
+                    )
+                }
+                // Only the initial mode follows the setting; the Aa toggle then belongs to this screen. Set after the text
+                // options, so reader mode never shows a first frame in another font or page colour.
+                if (state.value.readerMode == null) {
+                    if (readerMode ?: prefs.readerModeDefault) enterReaderMode() else mutableState.update { it.copy(readerMode = false) }
+                }
             }
-        }
-        viewModelScope.launch {
-            // Only the initial mode follows the setting; the Aa toggle then belongs to this screen.
-            if (readerMode ?: settings.preferences.first().readerModeDefault) enterReaderMode() else mutableState.update { it.copy(readerMode = false) }
         }
         if (markedRead) showToast(ReaderToast.MarkedRead)
     }
@@ -81,6 +84,12 @@ class ReaderViewModel(
                 val step = intent.step.coerceIn(0, READER_TEXT_STEPS - 1)
                 if (step != state.value.textStep) dispatch(Command.ChangeSetting { it.copy(readerTextStep = step) }, null)
             }
+            ReaderIntent.OpenTextOptions -> mutableState.update { it.copy(textOptionsOpen = true) }
+            ReaderIntent.CloseTextOptions -> mutableState.update { it.copy(textOptionsOpen = false) }
+            // Always sent, even when the state shows the same choice: it lags behind a choice that is still being saved.
+            is ReaderIntent.ChooseFont -> dispatch(Command.ChangeSetting { it.copy(readerFont = intent.font) }, null)
+            is ReaderIntent.ChooseLineSpacing -> dispatch(Command.ChangeSetting { it.copy(readerLineSpacing = intent.lineSpacing) }, null)
+            is ReaderIntent.ChooseBackground -> dispatch(Command.ChangeSetting { it.copy(readerBackground = intent.background) }, null)
             ReaderIntent.RetryArticle -> if (state.value.article == ArticleState.Offline) loadArticle()
             ReaderIntent.RetryWeb -> mutableState.update { it.copy(webFailed = false, webProgress = 0f) }
             ReaderIntent.OpenInBrowser -> state.value.item?.let { send(ReaderEffect.OpenInBrowser(it.url)) }

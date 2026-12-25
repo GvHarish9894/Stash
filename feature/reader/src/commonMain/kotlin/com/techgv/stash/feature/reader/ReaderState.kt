@@ -2,6 +2,9 @@ package com.techgv.stash.feature.reader
 
 import androidx.compose.runtime.Immutable
 import com.techgv.stash.core.model.ReaderArticle
+import com.techgv.stash.core.model.ReaderBackground
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.SavedItem
 
 /** Where the reader was opened from; Close returns there (handoff: Home, Search or Archive; a link opens over Home). */
@@ -33,6 +36,12 @@ data class ReaderState(
     val article: ArticleState = ArticleState.Idle,
     /** Reader-mode text step, 0..3, from the settings. */
     val textStep: Int = 1,
+    /** Reader-mode font, line spacing and page colour, from the settings. */
+    val font: ReaderFont = ReaderFont.Serif,
+    val lineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
+    val background: ReaderBackground = ReaderBackground.Theme,
+    /** The user opened "Text options" and has not closed it; see [showTextOptions]. */
+    val textOptionsOpen: Boolean = false,
     /** Web page load progress, 0..1. */
     val webProgress: Float = 0f,
     /** The web page failed to load (offline, or the https page does not answer) and there is no saved copy to show. */
@@ -43,6 +52,9 @@ data class ReaderState(
 ) {
     /** "Mark unread" only makes sense for an item that is read (also when archived). */
     val canMarkUnread: Boolean get() = item?.readAt != null
+
+    /** The "Text options" sheet is up. It goes with reader mode, which ends by itself when the page has no article. */
+    val showTextOptions: Boolean get() = textOptionsOpen && readerMode == true && !missing
 
     /** Load progress for the brass bar, 0..1: the web page's, or the article's in reader mode. */
     val loadProgress: Float

@@ -11,6 +11,9 @@ import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
+import com.techgv.stash.core.model.ReaderBackground
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.ReminderTime
 import com.techgv.stash.core.model.ShelfGrouping
 import com.techgv.stash.core.model.ShelfSort
@@ -64,6 +67,9 @@ class SettingsStoreTest {
         gestureTipDismissed = true,
         readerTextStep = 3,
         notificationPermissionAsked = true,
+        readerFont = ReaderFont.Sans,
+        readerLineSpacing = ReaderLineSpacing.Loose,
+        readerBackground = ReaderBackground.Sepia,
     )
 
     @Test
@@ -96,6 +102,18 @@ class SettingsStoreTest {
         assertEquals(emptySet(), changed.toExport().keys intersect left)
         // Defaults are written too: they replace what the device had.
         assertEquals(UserPreferences(), UserPreferences(theme = ThemeMode.Night).withExport(UserPreferences().toExport()))
+    }
+
+    @Test
+    fun theReaderTextOptionsAreExportedByNameAndImported() {
+        val options = mapOf("reader_font" to "Sans", "reader_line_spacing" to "Loose", "reader_background" to "Sepia")
+        assertEquals(options, changed.toExport().filterKeys { it in options })
+        val chosen = UserPreferences(
+            readerFont = ReaderFont.Sans, readerLineSpacing = ReaderLineSpacing.Loose, readerBackground = ReaderBackground.Sepia,
+        )
+        assertEquals(chosen, UserPreferences().withExport(options))
+        // An export from before these settings existed leaves the device's choices alone.
+        assertEquals(chosen, chosen.withExport(mapOf("theme" to "Auto")))
     }
 
     @Test
@@ -153,6 +171,9 @@ class SettingsStoreTest {
             it[stringPreferencesKey("auto_archive")] = "Days14"
             it[stringPreferencesKey("swipe_start_action")] = "Snooze"
             it[intPreferencesKey("reader_text_step")] = 4
+            it[stringPreferencesKey("reader_font")] = "Monospace"
+            it[stringPreferencesKey("reader_line_spacing")] = "Double"
+            it[stringPreferencesKey("reader_background")] = "Grey"
         }
 
         assertEquals(UserPreferences(), SettingsStore(dataStore).preferences.first())
