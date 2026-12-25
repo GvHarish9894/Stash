@@ -21,7 +21,7 @@ appId: com.techgv.stash
     when:
       platform: iOS
     commands:
-      - waitForAnimationToEnd
+      - runFlow: file-sheet-open.yaml
       # Not from Recents: it also lists files that are gone, under the same name. Browse opens the folder used last or
       # the list of places; a tap on it while a folder is open leaves that folder.
       - runFlow:

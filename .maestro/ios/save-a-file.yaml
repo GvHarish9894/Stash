@@ -9,12 +9,8 @@ tags:
 - runFlow: ../helpers/launch.yaml
 - runFlow: ../helpers/export-import-rows.yaml
 - tapOn: "Export your shelf.*"
-# Save is at the top right of a sheet that Maestro hardly sees into (see export.yaml). A tap in the first second can be
-# ignored, or close the sheet without an answer to Stash. "Cancel", its menu, shows that the top row is there.
-- extendedWaitUntil:
-    visible: "Cancel"
-    timeout: 10000
-- waitForAnimationToEnd
+- runFlow: ../helpers/file-sheet-open.yaml
+# Save, at the top right, which Maestro cannot see (see export.yaml).
 - retry:
     maxRetries: 3
     commands:
