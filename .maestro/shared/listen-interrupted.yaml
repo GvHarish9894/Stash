@@ -10,7 +10,7 @@ tags:
     file: ../helpers/export-import-add-link.yaml
     env:
       URL: "en.wikipedia.org/wiki/Bookbinding"
-- runFlow: ../helpers/allow-notifications.yaml
+# iOS asks about notifications now, and its driver answers by itself: a tap on "Allow" would hit the card underneath
 - extendedWaitUntil:
     visible: "Unread\\. Bookbinding.*"
     timeout: 30000
