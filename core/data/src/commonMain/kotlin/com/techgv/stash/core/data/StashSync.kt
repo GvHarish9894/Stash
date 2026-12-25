@@ -57,20 +57,22 @@ class StashSync internal constructor(
      * republish the widget, schedule the next `DailyMaintenance`. Then fetch metadata for pending items, least recently
      * attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
      * steps, and the fetching one reads the pending list again when its pass ends, skipping the items it already
-     * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. Then a
-     * backup that is overdue runs, with the details just fetched in it, and the call that fetched downloads articles for
-     * reading offline ([downloadArticles]).
+     * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. The
+     * call that fetched then downloads articles for reading offline ([downloadArticles]).
+     *
+     * [opened]: the user opened the app. Then a backup that is overdue runs too, with the details just fetched in it. In
+     * the background that is left to the `Backup` job, which waits for the battery and keeps the process alive.
      */
-    suspend fun onForeground() = catchUp(localSteps = true)
+    suspend fun onForeground(opened: Boolean = false) = catchUp(localSteps = true, backUp = opened)
 
     /**
      * After an import: the part of [onForeground] that fetches, so imported links get their details now and not when the
      * app is next opened. The local steps are left out: the import asks for its own refresh, and auto-archive waits for
      * the next foreground, so nothing leaves the shelf right after the user is told it was imported.
      */
-    internal suspend fun onImported() = catchUp(localSteps = false)
+    internal suspend fun onImported() = catchUp(localSteps = false, backUp = false)
 
-    private suspend fun catchUp(localSteps: Boolean) {
+    private suspend fun catchUp(localSteps: Boolean, backUp: Boolean) {
         if (localSteps) running.withLock {
             ticks.poke()
             isolated { saveSharedLinks() }
@@ -90,7 +92,7 @@ class StashSync internal constructor(
             isolated { jobs.schedule(BackgroundJob.DailyMaintenance) }
         }
         val fetched = fetchPending()
-        if (localSteps) isolated { backups.catchUp() }
+        if (backUp) isolated { backups.catchUp() }
         if (fetched) isolated { downloadArticles() }
     }
 

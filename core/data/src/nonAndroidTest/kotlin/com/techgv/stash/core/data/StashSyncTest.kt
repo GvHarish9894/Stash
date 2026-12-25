@@ -368,13 +368,13 @@ class StashSyncTest {
         data.insert(savedItem("p", addedAt = FIXTURE_NOW - 1.days, fetchStatus = FetchStatus.Pending, title = "https://example.com/p"))
         data.backups.connect()
 
-        data.sync.onForeground()
+        data.sync.onForeground(opened = true)
 
         val stored = data.cloud.stored.single()
         val content = data.backups.open(stored.backup) as ImportCheck.Ready
         assertEquals("Fetched title", (content.content.links.first() as ImportLink.Full).item.title)
 
-        data.sync.onForeground()
+        data.sync.onForeground(opened = true)
         assertEquals(1, data.cloud.stored.size, "not due again today")
         FileSystem.SYSTEM.deleteRecursively(data.backupDirectory)
     }
@@ -388,7 +388,7 @@ class StashSyncTest {
         data.backups.connect()
         data.cloud.failOn("list", BackupProblem.Offline)
 
-        data.sync.onForeground()
+        data.sync.onForeground(opened = true)
 
         assertEquals(BackupProblem.Offline, data.settings.preferences.first().backup.lastFailure?.problem)
         assertTrue((data.database.articleContentDao().get("a")?.htmlBytes ?: 0) > 0, "the step after it ran")
@@ -396,12 +396,13 @@ class StashSyncTest {
     }
 
     @Test
-    fun anImportDoesNotStartABackup() = runTest {
+    fun onlyOpeningTheAppChecksForABackupBesidesItsJob() = runTest {
         val data = TestData(this)
         data.connectivity.unmetered = true
         data.insert(savedItem("a", addedAt = FIXTURE_NOW - 1.days))
         data.backups.connect()
         data.cloud.calls.clear()
+        data.sync.onForeground() // the daily maintenance, or a process the system started: the battery may be low
         data.sync.onImported()
         assertEquals(emptyList(), data.cloud.calls)
     }
