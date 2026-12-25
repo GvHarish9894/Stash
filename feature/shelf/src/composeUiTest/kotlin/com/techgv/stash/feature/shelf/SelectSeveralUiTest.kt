@@ -45,6 +45,8 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.compose.LazyPagingItems
@@ -118,6 +120,7 @@ class SelectSeveralUiTest {
         val intents = mutableListOf<ShelfIntent>()
         var refreshes = 0
         var paged: LazyPagingItems<ShelfListRow>? = null
+        var paneBack: NavigationEventDispatcherOwner? = null
     }
 
     private fun selectionTest(
@@ -142,7 +145,14 @@ class SelectSeveralUiTest {
                     Box(if (width != null) Modifier.width(width.dp).fillMaxHeight() else Modifier.fillMaxSize()) {
                         ShelfScreen(
                             harness.state.value, "", paged, widthClass, undoTimeout, { harness.refreshes++ }, { harness.intents += it },
-                            detailPane = if (withDetailPane) ({ Txt("The open article", Stash.type.body) }) else null,
+                            detailPane = if (withDetailPane) {
+                                {
+                                    harness.paneBack = LocalNavigationEventDispatcherOwner.current
+                                    Txt("The open article", Stash.type.body)
+                                }
+                            } else {
+                                null
+                            },
                             selectedItemId = ItemId("b").takeIf { withDetailPane },
                         )
                     }
@@ -296,8 +306,11 @@ class SelectSeveralUiTest {
         assertTrue(onNodeWithText("Archive").fetchSemanticsNode().boundsInRoot.right <= pane)
         // The card of the article in the pane says whether it is selected, not that it is open.
         onNodeWithTag("item-b").assertIsNotSelected()
+        // Back leaves selecting first, whichever handler the platform would ask first.
+        assertEquals(false, h.paneBack?.navigationEventDispatcher?.isEnabled)
         show(h, normal)
         onNodeWithTag("item-b").assertIsSelected()
+        assertEquals(true, h.paneBack?.navigationEventDispatcher?.isEnabled)
     }
 
     @Test

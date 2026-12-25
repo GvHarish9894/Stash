@@ -86,7 +86,17 @@ class SelectSeveralJourneyTest {
             waitFor(searchPill)
             test.onNodeWithText("Paragraph 1 of In-the-pane", substring = true).assertExists()
             card(open).assertIsSelected()
+            pressBack()
+            waitForText("Nothing open yet")
 
+            // The same when the article comes into the empty pane after selecting started, as from a notification.
+            startSelecting(open)
+            test.runOnIdle { DeepLinks.open(other.value) }
+            waitForText("Paragraph 1 of Beside-it", substring = true)
+            waitForText("1 selected")
+            pressBack()
+            waitGone(hasText("1 selected"))
+            test.onNodeWithText("Paragraph 1 of Beside-it", substring = true).assertExists()
             pressBack()
             waitForText("Nothing open yet")
         }
