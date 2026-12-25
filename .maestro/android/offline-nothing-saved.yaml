@@ -1,0 +1,25 @@
+# A page without an article has nothing to save: in airplane mode it shows the offline message, as before downloads
+# existed.
+appId: com.techgv.stash
+name: android-offline-nothing-saved
+tags:
+  - android
+  - offline-reading
+onFlowComplete: # also when a step fails
+  - setAirplaneMode: disabled
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "example.com"
+      TITLE: "Example Domain"
+- setAirplaneMode: enabled
+- tapOn: "Unread. Example Domain.*"
+- extendedWaitUntil:
+    visible: "This page will open when you’re back online."
+    timeout: 15000
+- assertVisible: "You’re offline."
+- assertVisible: "Open in browser"
+- assertNotVisible: "Larger text"
+- takeScreenshot: offline-nothing-saved

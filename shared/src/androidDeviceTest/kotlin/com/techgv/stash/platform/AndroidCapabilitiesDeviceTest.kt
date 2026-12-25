@@ -2,6 +2,7 @@ package com.techgv.stash.platform
 
 import android.app.LocaleManager
 import android.app.UiAutomation
+import android.net.ConnectivityManager
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -46,9 +48,11 @@ class AndroidCapabilitiesDeviceTest {
         assumeDeviceWideChangesAllowed() // airplane mode
         val connectivity = AndroidConnectivity(context)
         assertTrue(waitFor(30_000) { connectivity.isOnline() }, "online before the test")
+        assertEquals(!context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered, connectivity.isUnmetered())
         try {
             shell("cmd connectivity airplane-mode enable")
             assertTrue(waitFor(15_000) { !connectivity.isOnline() }, "offline in airplane mode")
+            assertFalse(connectivity.isUnmetered(), "no network is not an unmetered one")
         } finally {
             shell("cmd connectivity airplane-mode disable")
         }

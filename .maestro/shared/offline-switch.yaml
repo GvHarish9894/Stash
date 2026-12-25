@@ -1,0 +1,21 @@
+# "Save articles for offline" in Settings → Reading: on by default, turns off, stays off after leaving Settings, and
+# turns on again.
+appId: com.techgv.stash
+name: offline-switch
+tags:
+  - offline-reading
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/open-offline-switch.yaml
+- assertVisible: "Save articles for offline"
+- runFlow: ../helpers/offline-switch-on.yaml
+- takeScreenshot: offline-switch-on
+- tapOn: "Save articles for offline"
+- runFlow: ../helpers/offline-switch-off.yaml
+- tapOn: "Back to shelf"
+- assertVisible: "Search your shelf"
+- runFlow: ../helpers/open-offline-switch.yaml
+- runFlow: ../helpers/offline-switch-off.yaml
+- takeScreenshot: offline-switch-off
+- tapOn: "Save articles for offline"
+- runFlow: ../helpers/offline-switch-on.yaml

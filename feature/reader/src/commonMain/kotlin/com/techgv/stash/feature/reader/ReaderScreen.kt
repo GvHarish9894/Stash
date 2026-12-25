@@ -79,6 +79,7 @@ import com.techgv.stash.core.resources.reader_missing_title
 import com.techgv.stash.core.resources.reader_offline_body
 import com.techgv.stash.core.resources.reader_offline_title
 import com.techgv.stash.core.resources.reader_open_in_browser
+import com.techgv.stash.core.resources.reader_saved_copy
 import com.techgv.stash.core.resources.reader_unavailable
 import com.techgv.stash.core.resources.toast_back_on_unread
 import com.techgv.stash.core.resources.toast_marked_read
@@ -133,7 +134,7 @@ fun ReaderScreen(
                             val url = httpsUrl(item.url)
                             if (state.webFailed || url == null) {
                                 OfflineMessage({ onIntent(ReaderIntent.RetryWeb) }, { onIntent(ReaderIntent.OpenInBrowser) })
-                            } else {
+                            } else if (!state.findingSavedCopy) {
                                 // Created after the reader's first frame, so starting the web engine (on Android it
                                 // blocks the main thread the first time) never holds back the top bar and load bar.
                                 var started by remember { mutableStateOf(false) }
@@ -263,6 +264,7 @@ private fun BoxScope.ToastHost(toast: ReaderToast?, widthClass: WidthClass) {
                 width,
             )
             ReaderToast.ReaderUnavailable -> Toast(stringResource(Res.string.reader_unavailable), width)
+            ReaderToast.SavedCopy -> Toast(stringResource(Res.string.reader_saved_copy), width)
             ReaderToast.ActionFailed -> Toast(stringResource(Res.string.reader_action_failed), width)
             null -> Unit
         }

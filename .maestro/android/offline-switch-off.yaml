@@ -1,0 +1,28 @@
+# With "Save articles for offline" off, a new link is not available in airplane mode. The same article as in
+# offline-reading.yaml, so only the switch makes the difference.
+appId: com.techgv.stash
+name: android-offline-switch-off
+tags:
+  - android
+  - offline-reading
+onFlowComplete: # also when a step fails
+  - setAirplaneMode: disabled
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/open-offline-switch.yaml
+- tapOn: "Save articles for offline"
+- runFlow: ../helpers/offline-switch-off.yaml
+- tapOn: "Back to shelf"
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+      TITLE: "Bookbinding - Wikipedia"
+- setAirplaneMode: enabled
+- tapOn: "Unread. Bookbinding - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "This page will open when you’re back online."
+    timeout: 15000
+- assertVisible: "You’re offline."
+- assertNotVisible: "Larger text"
+- takeScreenshot: offline-switch-off-not-available
