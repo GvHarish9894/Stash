@@ -31,8 +31,8 @@ import platform.posix.fwrite
  * (the picker downloads an iCloud file first), so it can be read again without the picker's access. iOS deletes that
  * copy when it likes, sometimes within seconds, so [open] moves it to a name of its own; the next [open] replaces it.
  *
- * The picker can close without telling its delegate anything (seen once on iOS 26.4, after a tap while it was opening).
- * That counts as a cancel, a few seconds after it has gone.
+ * The picker can close without telling its delegate anything: on iOS 26.4, a tap at its top right while it slides in can do
+ * that, and nothing is saved. It counts as a cancel, a few seconds after the picker has gone; see [awaitWhileShown].
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosFilePicker : FilePicker {

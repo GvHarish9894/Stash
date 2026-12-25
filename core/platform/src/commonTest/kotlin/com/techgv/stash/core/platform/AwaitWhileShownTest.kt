@@ -33,23 +33,31 @@ class AwaitWhileShownTest {
 
     @Test
     fun anAnswerJustAfterTheDialogWentAwayIsKept() = runTest {
-        shown = false
         val result = backgroundScope.async { answer.awaitWhileShown { shown } }
-        advanceTimeBy(LOST_ANSWER_AFTER - 1.milliseconds)
+        advanceTimeBy(1.minutes)
+        shown = false
+        // The time starts at the last look that saw the dialog, a little before it went away.
+        advanceTimeBy(LOST_ANSWER_AFTER - 500.milliseconds)
         answer.complete("file")
         assertEquals("file", result.await())
     }
 
     @Test
-    fun aDialogThatIsSlowToComeUpGetsTheWholeTimeAgainOnceItGoesAway() = runTest {
+    fun aDialogThatIsSlowToComeUpIsNotGivenUp() = runTest {
         shown = false
         val result = backgroundScope.async { answer.awaitWhileShown { shown } }
-        advanceTimeBy(2.seconds)
+        advanceTimeBy(20.seconds)
         shown = true
         advanceTimeBy(1.minutes)
-        shown = false
-        advanceTimeBy(2.seconds)
         answer.complete("file")
         assertEquals("file", result.await())
+    }
+
+    @Test
+    fun aDialogThatNeverComesUpCountsAsCancelled() = runTest {
+        val result = backgroundScope.async { answer.awaitWhileShown { false } }
+        advanceTimeBy(1.minutes)
+        assertTrue(result.isCompleted, "still waiting for a dialog that never came up")
+        assertNull(result.await())
     }
 }
