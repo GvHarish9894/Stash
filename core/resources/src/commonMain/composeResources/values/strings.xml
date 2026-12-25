@@ -525,7 +525,7 @@
     <string name="settings_backup_disconnect_confirm">Disconnect %1$s?</string>
     <string name="settings_backup_disconnect_detail">Stash stops backing up. Your backups stay in your Google Drive. You can remove Stash's access in your Google account's settings, but that may delete them.</string>
     <string name="settings_backup_disconnect_action">Disconnect</string>
-    <!-- Instead of settings_privacy_body while the backup is on. -->
+    <!-- Instead of settings_privacy_body while a Google account is connected. -->
     <string name="settings_privacy_backup_body">Your shelf stays on this device and, as a backup, in your own Google Drive. No tracking.</string>
     <string name="toast_backup_declined">Stash was not allowed to use your Google Drive, so nothing is backed up.</string>
     <string name="toast_backup_connect_failed">Couldn't connect to Google Drive, so nothing is backed up.</string>

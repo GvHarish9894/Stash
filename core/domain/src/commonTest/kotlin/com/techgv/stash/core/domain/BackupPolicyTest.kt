@@ -140,6 +140,14 @@ class BackupPolicyTest {
         assertEquals((6 until 20).map { "mine-$it" }, BackupPolicy.expired(mixed, "me").map { it.id })
     }
 
+    @Test
+    fun anEmptyShelfIsOfferedTheNewestBackupUnlessItIsItsOwn() {
+        assertNull(BackupPolicy.offer(emptyList(), "me"))
+        assertEquals("theirs", BackupPolicy.offer(listOf(stored("theirs", "old phone"), stored("mine", "me")), "me")?.id)
+        // The links in it were removed here afterwards, and stay removed.
+        assertNull(BackupPolicy.offer(listOf(stored("mine", "me"), stored("theirs", "old phone")), "me"))
+    }
+
     // ---- failures ------------------------------------------------------------------------------------------------
 
     @Test
@@ -175,11 +183,11 @@ class BackupPolicyTest {
     fun whatOnlyTheUserCanSolveIsToldAtOnceTheRestAfterThreeDays() {
         for (problem in BackupProblem.entries) {
             val atOnce = problem == BackupProblem.AccessLost || problem == BackupProblem.StorageFull
-            assertEquals(problem.takeIf { atOnce }, BackupPolicy.problemToTell(BackupFailure(problem, since = now, at = now), now), "$problem")
+            assertEquals(problem.takeIf { atOnce }, BackupPolicy.problemToTell(BackupFailure(problem, since = now, at = now)), "$problem")
             val almost = BackupFailure(problem, since = now - 3.days + 1.milliseconds, at = now)
-            assertEquals(problem.takeIf { atOnce }, BackupPolicy.problemToTell(almost, now), "$problem")
-            assertEquals(problem, BackupPolicy.problemToTell(BackupFailure(problem, since = now - 3.days, at = now), now), "$problem")
+            assertEquals(problem.takeIf { atOnce }, BackupPolicy.problemToTell(almost), "$problem")
+            assertEquals(problem, BackupPolicy.problemToTell(BackupFailure(problem, since = now - 3.days, at = now)), "$problem")
         }
-        assertNull(BackupPolicy.problemToTell(null, now))
+        assertNull(BackupPolicy.problemToTell(null))
     }
 }

@@ -13,6 +13,7 @@ import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.ZoneProvider
+import com.techgv.stash.core.domain.isForTheUser
 import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.BackupException
 import com.techgv.stash.core.model.BackupFacts
@@ -96,7 +97,7 @@ internal class BackupEngine(
             val installation = installationId()
             val gone = stored.none { it.facts.installationId == installation }
             effects.startBackups(change { it.copy(on = true, lastSuccess = it.lastSuccess.takeIf { !gone }) })
-            Connected(offer = stored.firstOrNull().takeIf { !items.hasItems() })
+            Connected(offer = BackupPolicy.offer(stored, installation).takeIf { !items.hasItems() })
         }
     }
 
@@ -116,7 +117,11 @@ internal class BackupEngine(
      */
     suspend fun backUpIfDue(): Boolean = turn.withLock {
         val backup = settings.preferences.first().backup
-        if (!BackupPolicy.isDue(backup, clock.now(), zones.zone()) { items.hasItems() && stamp() != backup.lastSuccess?.stamp }) return true
+        if (!BackupPolicy.isDue(backup, clock.now(), zones.zone()) { items.hasItems() && stamp() != backup.lastSuccess?.stamp }) {
+            // Nothing waits to be backed up, so an earlier failure left nothing undone.
+            if (backup.lastFailure?.problem?.isForTheUser == false) change { it.copy(lastFailure = null) }
+            return true
+        }
         networkProblem(backup)?.let {
             failed(it)
             return false
@@ -125,7 +130,7 @@ internal class BackupEngine(
             asking { backUp(byHand = false) }
             true
         } catch (e: BackupException) {
-            with(BackupPolicy) { e.problem.isForTheUser }
+            e.problem.isForTheUser
         }
     }
 

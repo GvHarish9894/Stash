@@ -70,7 +70,7 @@ class BackupViewModel(
         ui.copy(
             prefs = prefs.backup,
             lastBackup = prefs.backup.lastSuccess?.let { relativeTime(it.at, clock.now(), zones.zone()) },
-            problem = BackupPolicy.problemToTell(prefs.backup.lastFailure, clock.now()),
+            problem = BackupPolicy.problemToTell(prefs.backup.lastFailure),
             work = ui.work ?: work,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupState())
@@ -105,7 +105,7 @@ class BackupViewModel(
                 restore(content)
             }
             BackupIntent.Disconnect -> ui.update { it.copy(disconnectConfirm = true) }
-            BackupIntent.ConfirmDisconnect -> disconnect()
+            BackupIntent.ConfirmDisconnect -> if (ui.value.disconnectConfirm) disconnect()
             BackupIntent.CloseTopLayer -> {
                 val s = ui.value
                 when {
@@ -130,7 +130,6 @@ class BackupViewModel(
     }
 
     private suspend fun disconnect() {
-        ui.update { it.copy(disconnectConfirm = false) }
         working(BackupWork.Disconnecting) {
             backups.disconnect()
             closeEverything()
@@ -187,10 +186,14 @@ class BackupViewModel(
         }
     }
 
-    /** Runs [block] unless something else is going on; when it fails, says why, or [failed] when there is no more to say. */
+    /**
+     * Runs [block] unless this screen is doing something else; when it fails, says why, or [failed] when there is no more to
+     * say. Doing something instead of answering a question takes the question back: its answer could not be followed now.
+     */
     private suspend fun <T> working(work: BackupWork, failed: UiText = text(Res.string.toast_backup_failed), block: suspend () -> T): T? {
         if (ui.value.work != null) return null
-        ui.update { it.copy(work = work) }
+        closeQuestion()
+        ui.update { it.copy(work = work, disconnectConfirm = false) }
         return try {
             block()
         } catch (e: BackupException) {

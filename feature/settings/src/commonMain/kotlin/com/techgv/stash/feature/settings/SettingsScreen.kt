@@ -576,7 +576,9 @@ private fun SettingsGroupFor(
                     trailingIcon = StashIcons.external(),
                 )
                 SettingsDivider()
-                SettingsRow(str(Res.string.settings_privacy), str(if (backup.prefs.on) Res.string.settings_privacy_backup_body else Res.string.settings_privacy_body))
+                // Not only while the switch is on: a connected account has backups in its Drive.
+                val connected = backup.prefs.account != null
+                SettingsRow(str(Res.string.settings_privacy), str(if (connected) Res.string.settings_privacy_backup_body else Res.string.settings_privacy_body))
                 SettingsDivider()
                 SettingsRow(str(Res.string.settings_version)) { Txt(appVersion, Stash.type.callout, c.inkFaded) }
             }

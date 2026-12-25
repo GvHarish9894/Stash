@@ -47,7 +47,7 @@ interface BackupRepository {
 
 enum class BackupWork { Connecting, BackingUp, Listing, Opening, Restoring, Disconnecting }
 
-/** [offer]: the shelf is empty and this is the newest backup, so ask whether to restore it. */
+/** [offer]: the shelf is empty and another installation made this newest backup, so ask whether to restore it. */
 data class Connected(val offer: StoredBackup?)
 
 sealed interface BackupResult {

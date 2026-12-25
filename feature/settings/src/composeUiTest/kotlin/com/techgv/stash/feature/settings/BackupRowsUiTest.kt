@@ -305,10 +305,9 @@ class BackupRowsUiTest {
 
     @Test
     fun thePrivacyRowTellsWhereTheShelfIs() {
-        val texts = mapOf(
-            off to "Everything stays on this device. No account, no tracking.",
-            on to "Your shelf stays on this device and, as a backup, in your own Google Drive. No tracking.",
-        )
+        val inDrive = "Your shelf stays on this device and, as a backup, in your own Google Drive. No tracking."
+        val paused = on.copy(prefs = on.prefs.copy(on = false))
+        val texts = mapOf(off to "Everything stays on this device. No account, no tracking.", on to inDrive, paused to inDrive)
         for ((state, text) in texts) {
             runComposeUiTest {
                 show(state, section = SettingsSection.About)

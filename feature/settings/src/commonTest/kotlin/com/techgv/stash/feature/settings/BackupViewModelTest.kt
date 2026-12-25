@@ -289,6 +289,33 @@ class BackupViewModelTest {
         assertNull(env.state.work)
     }
 
+    @Test
+    fun startingSomethingTakesAnOpenQuestionBackInsteadOfDroppingItsAnswer() = runTest(dispatcher) {
+        val env = env(on)
+        env.backups.stored = listOf(stored("a"))
+        env.backups.opened = { ImportCheck.Ready(content()) }
+        val questions = mapOf(
+            listOf(BackupIntent.Disconnect) to BackupIntent.ConfirmDisconnect,
+            listOf(BackupIntent.ToggleBackups, BackupIntent.Choose(choice(stored("a")))) to BackupIntent.ConfirmRestore,
+        )
+        for ((ask, yes) in questions) {
+            ask.forEach { send(env, it) }
+            assertTrue(env.state.disconnectConfirm || env.state.restoreConfirm != null)
+            env.backups.calls.clear()
+            val done = CompletableDeferred<Unit>()
+            env.backups.during = { done.await() }
+            send(env, BackupIntent.BackUpNow)
+            assertFalse(env.state.disconnectConfirm, "the user sees that it is no longer asked")
+            assertNull(env.state.restoreConfirm)
+            send(env, yes)
+            done.complete(Unit)
+            runCurrent()
+            send(env, yes)
+            assertEquals(listOf("backUpNow"), env.backups.calls)
+            assertTrue(env.state.prefs.on)
+        }
+    }
+
     // ---- restoring -----------------------------------------------------------------------------------------------
 
     @Test

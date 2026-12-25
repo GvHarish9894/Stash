@@ -512,12 +512,39 @@ class BackupEngineTest {
         assertEquals(emptyList(), phone.cloud.calls)
         val failure = assertNotNull(phone.state().lastFailure)
         assertEquals(BackupFailure(BackupProblem.NoWifi, since = FIXTURE_NOW, at = FIXTURE_NOW + 3.days), failure)
-        assertEquals(BackupProblem.NoWifi, BackupPolicy.problemToTell(failure, phone.clock.now))
+        assertEquals(BackupProblem.NoWifi, BackupPolicy.problemToTell(failure))
 
         phone.choose { it.copy(wifiOnly = false) }
         assertTrue(phone.backups.backUpIfDue())
         assertNull(phone.state().lastFailure)
         assertEquals(1, phone.cloud.ids.size)
+    }
+
+    @Test
+    fun aFailureIsForgottenOnceNothingWaitsToBeBackedUp() = runTest {
+        suspend fun TestScope.failedPhone(problem: BackupProblem) = connectedPhone().also {
+            it.cloud.failOn("list", problem)
+            it.backups.backUpIfDue()
+            assertEquals(problem, it.state().lastFailure?.problem)
+        }
+        val nothingLeft: Map<String, suspend (TestData) -> Unit> = mapOf(
+            "by hand from now on" to { it.choose { choices -> choices.copy(frequency = BackupFrequency.ByHand) } },
+            "the shelf was emptied" to { it.bus.dispatch(Command.Remove(ItemId("first"))) },
+        )
+        for ((what, change) in nothingLeft) {
+            val phone = failedPhone(BackupProblem.Offline)
+            change(phone)
+            phone.clock.advanceBy(3.days)
+            assertNull(BackupPolicy.problemToTell(phone.state().lastFailure), "$what: nobody tried for three days")
+            phone.backups.catchUp()
+            assertNull(phone.state().lastFailure, what)
+        }
+        // What only the user can solve is still there on the next try.
+        val full = failedPhone(BackupProblem.StorageFull)
+        full.choose { it.copy(frequency = BackupFrequency.ByHand) }
+        full.clock.advanceBy(1.days)
+        full.backups.catchUp()
+        assertEquals(BackupProblem.StorageFull, full.state().lastFailure?.problem)
     }
 
     @Test
@@ -586,6 +613,15 @@ class BackupEngineTest {
         val used = phone(old.cloud)
         used.insert(savedItem("mine"))
         assertEquals(Connected(offer = null), used.backups.connect(), "nothing to offer in place of what is there")
+    }
+
+    @Test
+    fun aShelfThatWasEmptiedHereIsNotOfferedItsOwnBackup() = runTest {
+        val phone = connectedPhone()
+        phone.backups.backUpNow()
+        phone.bus.dispatch(Command.Remove(ItemId("first")))
+        phone.backups.disconnect()
+        assertEquals(Connected(offer = null), phone.backups.connect(), "the removal is newer, so nothing would come back")
     }
 
     @Test

@@ -11,9 +11,12 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+/** Whether trying again is of no use before the user did something about it. */
+val BackupProblem.isForTheUser: Boolean get() = this == BackupProblem.AccessLost || this == BackupProblem.StorageFull
+
 /**
  * When a scheduled backup runs (it is due, and no [networkProblem] keeps it back), which backups make room for a new one,
- * and when the user hears of a failure.
+ * which one an empty shelf is offered, and when the user hears of a failure.
  */
 object BackupPolicy {
     /** How many backups of one installation are kept. */
@@ -22,7 +25,7 @@ object BackupPolicy {
     /** Opening the app again this soon after a failed run does not start another one. */
     val RETRY_AFTER: Duration = 15.minutes
 
-    /** How long failures that may pass by themselves stay unmentioned. */
+    /** How long one try after the other has to fail before a problem that may pass by itself is mentioned. */
     val TOLD_AFTER: Duration = 3.days
 
     /**
@@ -58,6 +61,13 @@ object BackupPolicy {
         stored.filter { it.facts.installationId == installationId }.drop(KEPT - 1)
 
     /**
+     * The backup to offer an empty shelf. None when this installation made the newest one: then the links were removed
+     * here after it, and since the newer change wins, restoring would bring none of them back.
+     */
+    fun offer(stored: List<StoredBackup>, installationId: String): StoredBackup? =
+        stored.firstOrNull()?.takeIf { it.facts.installationId != installationId }
+
+    /**
      * What to remember after one more failure, [last] being the one remembered since the last success. Not getting as far
      * as the storage says nothing about a problem there, so one that only the user can solve stays.
      */
@@ -70,10 +80,10 @@ object BackupPolicy {
         )
     }
 
-    /** What Settings asks the user to look at: at once what only they can solve, anything else after [TOLD_AFTER]. */
-    fun problemToTell(failure: BackupFailure?, now: Instant): BackupProblem? =
-        failure?.problem?.takeIf { it.isForTheUser || now - failure.since >= TOLD_AFTER }
-
-    /** Whether trying again is of no use before the user did something about it. */
-    val BackupProblem.isForTheUser: Boolean get() = this == BackupProblem.AccessLost || this == BackupProblem.StorageFull
+    /**
+     * What Settings asks the user to look at: at once what only they can solve, anything else when it still failed
+     * [TOLD_AFTER] the first time. The time since the last try does not count: nobody knows how one would have ended.
+     */
+    fun problemToTell(failure: BackupFailure?): BackupProblem? =
+        failure?.problem?.takeIf { it.isForTheUser || failure.at - failure.since >= TOLD_AFTER }
 }
