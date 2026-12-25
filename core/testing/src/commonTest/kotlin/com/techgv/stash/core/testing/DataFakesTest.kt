@@ -10,10 +10,12 @@ import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ManualLink
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.SearchFilter
+import com.techgv.stash.core.domain.SelectAll
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
 import com.techgv.stash.core.domain.ShelfRow
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemId
@@ -99,6 +101,21 @@ class DataFakesTest {
         assertIs<DispatchResult.Done>(undone)
         assertEquals(before?.lifecycle, bus.items.get(ItemId("a"))?.lifecycle)
         assertEquals(DispatchResult.Rejected(Rejection.UndoConflict), bus.dispatch(Command.Undo(archived.undoOpId!!)))
+    }
+
+    @Test
+    fun aSelectionIsCountedArchivedAndBroughtBackAsOneBatch() = runTest {
+        val bus = FakeCommandBus(FakeItemRepository(fixture))
+        bus.dispatch(Command.Archive(ItemId("a")))
+        val selection = ShelfSelection(all = SelectAll(ShelfFilter.All, FIXTURE_NOW))
+        assertEquals(2, bus.items.observeSelectedCount(selection).first())
+
+        val done = assertIs<DispatchResult.Done>(bus.dispatch(Command.ArchiveSelection(selection)))
+        assertEquals(2, done.affected)
+        assertEquals(0, bus.items.observeSelectedCount(selection).first())
+
+        assertEquals(DispatchResult.Done(affected = 2), bus.dispatch(Command.UndoBatch(assertNotNull(done.undoBatch))))
+        assertEquals(listOf("b", "c"), bus.items.items.value.filter { it.isOnShelf }.map { it.id.value }, "not the one archived before")
     }
 
     @Test

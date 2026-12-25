@@ -127,6 +127,20 @@ abstract class SavedItemDao {
     @Query("SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +read_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun clearReadCandidates(afterId: String, limit: Int): List<SavedItemEntity>
 
+    /** The items [ids], deleted ones included. Pass a chunk at a time: SQLite limits the values one statement binds. */
+    @Query("SELECT * FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun getAll(ids: List<String>): List<SavedItemEntity>
+
+    /**
+     * What "Select all" (`SelectAll`) covers, the links taken out again included, after [afterId] in id order: on the shelf,
+     * added until [until] and passing the filter: unread when [unreadOnly], of [sourceKey] when it is set.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +added_at <= :until AND (NOT :unreadOnly OR +read_at IS NULL) " +
+            "AND (:sourceKey IS NULL OR +source_key = :sourceKey) AND id > :afterId ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun selectAllCandidates(until: Instant, unreadOnly: Boolean, sourceKey: String?, afterId: String, limit: Int): List<SavedItemEntity>
+
     // Paged lists
 
     /**
@@ -171,4 +185,19 @@ abstract class SavedItemDao {
     internal abstract fun searchSources(match: String): Flow<List<SearchSourceCount>>
 
     fun observeSearchSources(match: FtsMatch): Flow<List<SearchSourceCount>> = searchSources(match.query)
+
+    // How many items selectAllCandidates walks, one query per filter so that each is answered from an index alone.
+
+    @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until")
+    abstract suspend fun countShelfUntil(until: Instant): Int
+
+    /** All unread items less the few added later: no index has both `read_at` and `added_at`. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND read_at IS NULL) - " +
+            "(SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND +read_at IS NULL AND added_at > :until)",
+    )
+    abstract suspend fun countUnreadUntil(until: Instant): Int
+
+    @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until AND source_key = :sourceKey")
+    abstract suspend fun countSourceUntil(until: Instant, sourceKey: String): Int
 }

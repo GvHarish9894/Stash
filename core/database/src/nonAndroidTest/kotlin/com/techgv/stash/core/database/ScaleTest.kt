@@ -219,6 +219,11 @@ class ScaleTest {
             put("auto-archive candidates") { dao.autoArchiveCandidates(cutoff, "", 500) }
             put("auto-archive due count") { dao.countAutoArchiveDue(cutoff) }
             put("clear-read candidates") { dao.clearReadCandidates("", 500) }
+            put("select-all candidates") { dao.selectAllCandidates(FIXTURE_NOW, unreadOnly = true, topSource, "", 500) }
+            put("selected links by id") { dao.getAll(listOf(onShelf.id, "x")) }
+            put("select-all count: All") { dao.countShelfUntil(FIXTURE_NOW) }
+            put("select-all count: Unread") { dao.countUnreadUntil(FIXTURE_NOW) }
+            put("select-all count: Source") { dao.countSourceUntil(FIXTURE_NOW, topSource) }
             put("failed metadata ids (pull to refresh)") { dao.idsWithFetchStatus(FetchStatus.Failed, 200) }
             put("pending metadata ids (catch-up)") { database.metadataAttemptDao().pendingIds(50) }
             put("failed attempts of an item") { database.metadataAttemptDao().failedAttempts(onShelf.id) }
@@ -229,6 +234,7 @@ class ScaleTest {
                 database.appStateDao().observeUnreadZeroSince().first()
             }
             put("operation by id (undo)") { database.operationDao().get("op-1") }
+            put("operations of a batch (undo)") { database.operationDao().batch("op-1", "op-2", FIXTURE_NOW, "op-10", 500) }
             put("prune operations (catch-up)") { database.operationDao().prune(FIXTURE_NOW - 1.days) }
             put("article by item (reader)") { database.articleContentDao().get(onShelf.id) }
             put("saved articles of the newest unread (downloads)") {
@@ -316,6 +322,10 @@ class ScaleTest {
             put("shelf counts", listOf("USING COVERING INDEX $READ_INDEX"))
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
+            put("select-all count: All", listOf("USING COVERING INDEX $SHELF_INDEX"))
+            put("select-all count: Unread", listOf("USING COVERING INDEX $READ_INDEX", "USING INDEX $SHELF_INDEX (deleted_at=? AND archived_at=? AND added_at>?)"))
+            put("select-all count: Source", listOf("USING COVERING INDEX $SOURCE_INDEX"))
+            put("operations of a batch (undo)", listOf("SEARCH operation USING INDEX sqlite_autoindex_operation_1 (op_id>? AND op_id<?)"))
             put("shortest unread (nudge, reminders)", listOf("USING INDEX $READ_INDEX"))
             put("saved articles of the newest unread (downloads)", listOf("SEARCH article_content USING INDEX"))
         }
