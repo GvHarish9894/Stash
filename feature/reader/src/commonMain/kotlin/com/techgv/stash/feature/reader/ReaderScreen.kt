@@ -45,9 +45,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +78,7 @@ import com.techgv.stash.core.designsystem.component.StashIcons
 import com.techgv.stash.core.designsystem.component.TextOptionsSheet
 import com.techgv.stash.core.designsystem.component.Toast
 import com.techgv.stash.core.designsystem.component.Txt
+import com.techgv.stash.core.designsystem.component.WindowSheet
 import com.techgv.stash.core.designsystem.component.coveredByModal
 import com.techgv.stash.core.designsystem.component.enter
 import com.techgv.stash.core.designsystem.component.exit
@@ -113,7 +117,8 @@ typealias WebViewSlot = @Composable (url: String, startAt: Float, onEvent: (WebE
 
 /**
  * The reader: [ReaderTopBar], then the web page or reader mode with its text options, the offline and missing-item states
- * and the toasts. Fills the space it is given, so it works as a full screen or as the detail pane.
+ * and the toasts. Fills the space it is given, so it works as a full screen or as the detail pane; its sheet covers the
+ * window either way.
  */
 @Composable
 fun ReaderScreen(
@@ -124,10 +129,6 @@ fun ReaderScreen(
     webView: WebViewSlot = { url, startAt, onEvent, m -> PlatformWebView(url, startAt, onEvent, m) },
 ) {
     val c = Stash.colors
-    // Only while the sheet is open: otherwise system back is the web page's or the navigation host's.
-    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = state.showTextOptions) {
-        onIntent(ReaderIntent.CloseTextOptions)
-    }
     Box(modifier.fillMaxSize().background(c.bg)) {
         if (state.missing) {
             MissingItem(onClose = { onIntent(ReaderIntent.Close) })
@@ -179,14 +180,28 @@ fun ReaderScreen(
                 }
             }
         }
-        TextOptionsSheet(
-            state.showTextOptions,
-            state.font, { onIntent(ReaderIntent.ChooseFont(it)) },
-            state.lineSpacing, { onIntent(ReaderIntent.ChooseLineSpacing(it)) },
-            state.background, { onIntent(ReaderIntent.ChooseBackground(it)) },
-            onDismiss = { onIntent(ReaderIntent.CloseTextOptions) },
-        )
-        ToastHost(state.toast, widthClass, above = if (state.listening != null) ListeningBarHeight else 0.dp)
+        val focus = LocalFocusManager.current
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(state.showTextOptions) {
+            // By touch nothing in the sheet takes focus: selected text would keep it, and its handles would lie over the sheet.
+            if (state.showTextOptions && inputMode.inputMode == InputMode.Touch) focus.clearFocus()
+        }
+        // Above the sheet while it is open, wherever that is drawn: a choice that did not save has to be seen and announced.
+        if (!state.showTextOptions) ToastHost(state.toast, widthClass, above = if (state.listening != null) ListeningBarHeight else 0.dp)
+        WindowSheet(state.showTextOptions) { open ->
+            // Only while the sheet is open: otherwise system back is the web page's or the navigation host's.
+            NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = open) {
+                onIntent(ReaderIntent.CloseTextOptions)
+            }
+            TextOptionsSheet(
+                open,
+                state.font, { onIntent(ReaderIntent.ChooseFont(it)) },
+                state.lineSpacing, { onIntent(ReaderIntent.ChooseLineSpacing(it)) },
+                state.background, { onIntent(ReaderIntent.ChooseBackground(it)) },
+                onDismiss = { onIntent(ReaderIntent.CloseTextOptions) },
+            )
+            if (open) Box(Modifier.fillMaxSize()) { ToastHost(state.toast, widthClass) }
+        }
     }
 }
 
@@ -381,7 +396,7 @@ fun ReaderEmptyPane(modifier: Modifier = Modifier) {
  * the listening bar, which stays usable.
  */
 @Composable
-private fun BoxScope.ToastHost(toast: ReaderToast?, widthClass: WidthClass, above: Dp) {
+private fun BoxScope.ToastHost(toast: ReaderToast?, widthClass: WidthClass, above: Dp = 0.dp) {
     val shown = rememberLast(toast)
     val width = if (widthClass == WidthClass.Compact) Modifier.fillMaxWidth() else Modifier.width(400.dp)
     AnimatedVisibility(

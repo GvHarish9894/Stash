@@ -40,6 +40,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -64,6 +66,9 @@ import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.techgv.stash.core.designsystem.WidthClass
+import com.techgv.stash.core.designsystem.component.LocalPaneSheetHost
+import com.techgv.stash.core.designsystem.component.PaneSheetHost
+import com.techgv.stash.core.designsystem.component.coveredByModal
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.designsystem.theme.sepiaColors
 import com.techgv.stash.core.designsystem.theme.stashColors
@@ -134,16 +139,24 @@ class ReaderScreenUiTest {
         height: Dp = 844.dp,
         onIntent: (ReaderIntent) -> Unit = { intents += it },
     ) {
-        val owner = rememberNavigationEventDispatcherOwner(parent = null)
-        remember(owner) { owner.navigationEventDispatcher.addInput(back) }
         inputMode = LocalInputModeManager.current
-        StashTheme(theme, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false) {
+        WithBackAndTheme(theme) {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), LocalNavigationEventDispatcherOwner provides owner) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 Box(Modifier.size(width, height)) {
                     ReaderScreen(state, WidthClass.Compact, onIntent, webView = fakeWebView)
                 }
             }
+        }
+    }
+
+    /** What the app puts around every screen: the theme, and system back ([back]). */
+    @Composable
+    private fun WithBackAndTheme(theme: ThemeMode = ThemeMode.Parchment, content: @Composable () -> Unit) {
+        val owner = rememberNavigationEventDispatcherOwner(parent = null)
+        remember(owner) { owner.navigationEventDispatcher.addInput(back) }
+        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+            StashTheme(theme, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false, content = content)
         }
     }
 
@@ -485,6 +498,18 @@ class ReaderScreenUiTest {
     }
 
     @Test
+    fun openingTheTextOptionsByTouchDropsTheSelectionSoItsHandlesDoNotLieOverTheSheet() = runComposeUiTest {
+        showLive()
+        runOnIdle { inputMode?.requestInputMode(InputMode.Touch) }
+        onNodeWithText("1. $paragraph").performTouchInput { longClick(center) }
+        waitForIdle()
+        assertEquals(2, onAllNodes(isPopup()).fetchSemanticsNodes().size, "the handles of the selected word")
+        onNodeWithContentDescription("Text options").performClick()
+        onNodeWithText("Line spacing").assertIsDisplayed()
+        assertEquals(0, onAllNodes(isPopup()).fetchSemanticsNodes().size, "handles over the sheet")
+    }
+
+    @Test
     fun sepiaIsForThePageOnly() = runComposeUiTest {
         val night = stashColors(dark = true, Accent.Leather)
         live = longRead.copy(background = ReaderBackground.Sepia)
@@ -498,6 +523,35 @@ class ReaderScreenUiTest {
         assertEquals(sepiaColors(Accent.Leather).bg.toArgb(), pixelBeside(onNodeWithText("MEDIUM.COM", substring = true)), "the skeleton")
         live = live.copy(article = ArticleState.Offline)
         assertEquals(night.bg.toArgb(), pixelBeside(onNodeWithText("Retry")), "the offline message")
+    }
+
+    @Test
+    fun aChoiceThatDidNotSaveIsSaidOverTheSheetAlsoWhenTheReaderIsAPane() {
+        val failed = longRead.copy(textOptionsOpen = true, toast = ReaderToast.ActionFailed)
+        val announced = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        runComposeUiTest {
+            show(failed)
+            onNodeWithText("That didn’t save. Try again.").assertIsDisplayed().onParent().assert(announced)
+        }
+        runComposeUiTest {
+            val host = PaneSheetHost()
+            setContent {
+                WithBackAndTheme {
+                    Box(Modifier.size(390.dp, 844.dp)) {
+                        // As the shelf does it: the panes are covered, their sheet is drawn over them.
+                        Box(Modifier.coveredByModal(host.open)) {
+                            CompositionLocalProvider(LocalPaneSheetHost provides host) {
+                                ReaderScreen(failed, WidthClass.Compact, { intents += it }, webView = fakeWebView)
+                            }
+                        }
+                        host.Sheet(host.open)
+                    }
+                }
+            }
+            onNodeWithText("Line spacing").assertIsDisplayed()
+            onNodeWithText("0. $paragraph").assertDoesNotExist()
+            onNodeWithText("That didn’t save. Try again.").assertIsDisplayed().onParent().assert(announced)
+        }
     }
 
     // ---- the place where the article was left ---------------------------------------------------------------------
