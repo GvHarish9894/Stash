@@ -13,7 +13,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +66,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -193,7 +198,7 @@ private val PhoneLandscapeMaxHeight = 480.dp
  * toggles. Everything else on the shelf is off but keeps its place, so the list does not move; so are the detail pane's
  * back handlers, because back leaves the selection first.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ShelfScreen(
     state: ShelfState,
@@ -225,6 +230,9 @@ fun ShelfScreen(
         )
     }
 
+    var barHeight by remember { mutableIntStateOf(0) }
+    val scrolling = LocalBringIntoViewSpec.current
+    val belowTheBar = remember(scrolling) { BelowTheBar(scrolling) { barHeight } }
     val pane = if (detailPane == null) Modifier.fillMaxSize() else Modifier.width(ShelfPaneWidth).fillMaxHeight()
     Box(modifier.fillMaxSize().background(c.bg)) {
         // While a sheet is open everything underneath leaves the accessibility tree and keyboard focus; closing it
@@ -232,8 +240,10 @@ fun ShelfScreen(
         Row(Modifier.fillMaxSize().coveredByModal(sheetOpen)) {
             Box(pane) {
                 // Before the list, over which it lies: the first stop for the Tab key and screen readers.
-                if (selecting) SelectionBar(state.selectedCount, state.allSelected, onIntent, column, Modifier.zIndex(1f))
-                ShelfList(state, rows, widthClass, column, onRefresh, onIntent, selectedItemId, settleItemId)
+                if (selecting) SelectionBar(state.selectedCount, state.allSelected, onIntent, column, { barHeight = it }, Modifier.zIndex(1f))
+                CompositionLocalProvider(LocalBringIntoViewSpec provides if (selecting) belowTheBar else scrolling) {
+                    ShelfList(state, rows, widthClass, column, onRefresh, onIntent, selectedItemId, settleItemId)
+                }
                 Box(Modifier.align(Alignment.BottomCenter).then(column), contentAlignment = Alignment.BottomEnd) {
                     val archive = selecting || state.justArchived
                     StashFab(
@@ -297,18 +307,26 @@ private fun toastText(toast: ShelfToast) = when (toast) {
     is ShelfToast.PartlyBack -> plural(Res.plurals.toast_partly_back, toast.count, grouped(toast.back), grouped(toast.count))
 }
 
-/** The bar while links are being selected: leave, how many are selected, and Select all. */
+/** Scrolls a card that gets keyboard focus out from under the selection bar, which covers the top [height] pixels of the list. */
+private class BelowTheBar(private val scrolling: BringIntoViewSpec, private val height: () -> Int) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        scrolling.calculateScrollDistance(offset - height(), size, containerSize - height())
+}
+
+/** The bar while links are being selected: leave, how many are selected, and Select all. [onHeight] gets how much of the list it covers. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectionBar(count: Int, allSelected: Boolean, onIntent: (ShelfIntent) -> Unit, column: Modifier, modifier: Modifier) {
+private fun SelectionBar(
+    count: Int, allSelected: Boolean, onIntent: (ShelfIntent) -> Unit, column: Modifier, onHeight: (Int) -> Unit, modifier: Modifier,
+) {
     val c = Stash.colors
     val s = Stash.spacing
     // Takes every touch, so nothing reaches the cards underneath.
-    Column(modifier.fillMaxWidth().background(c.bg).pointerInput(Unit) {}.statusBarsPad()) {
+    Column(modifier.fillMaxWidth().background(c.bg).pointerInput(Unit) {}.statusBarsPad().onSizeChanged { onHeight(it.height) }) {
         Row(
             column.heightIn(min = 64.dp).padding(start = s.sm, end = s.sm, top = s.xxs, bottom = s.xxs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(s.xxs),
+            horizontalArrangement = Arrangement.spacedBy(s.xs),
         ) {
             BackButton(stringResource(Res.string.selection_leave), { onIntent(ShelfIntent.LeaveSelection) }, icon = StashIcons.close(1.8f))
             // With large text Select all goes below the count, so that neither breaks inside a word.

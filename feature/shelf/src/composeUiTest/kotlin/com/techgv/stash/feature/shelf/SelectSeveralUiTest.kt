@@ -11,7 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -36,12 +40,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -86,6 +94,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -119,6 +128,7 @@ class SelectSeveralUiTest {
         var refreshes = 0
         var paged: LazyPagingItems<ShelfListRow>? = null
         var paneBack: NavigationEventDispatcherOwner? = null
+        lateinit var inputModes: InputModeManager
     }
 
     private fun selectionTest(
@@ -136,6 +146,7 @@ class SelectSeveralUiTest {
         setContent {
             StashTheme(ThemeMode.Parchment, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false) {
                 val density = LocalDensity.current
+                harness.inputModes = LocalInputModeManager.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                     val paged = remember { Pager(PagingConfig(pageSize = 30), pagingSourceFactory = rows.asPagingSourceFactory()).flow }
                         .collectAsLazyPagingItems()
@@ -310,6 +321,30 @@ class SelectSeveralUiTest {
         show(h, normal)
         onNodeWithTag("item-b").assertIsSelected()
         assertEquals(true, h.paneBack?.navigationEventDispatcher?.isEnabled)
+    }
+
+    /** The bar lies over the list: a card that gets focus on the way up must not stop under it. Enter toggles the card with focus. */
+    @Test
+    fun aKeyboardReachesTheBarAndEveryCardInSight() = selectionTest(items = many) { h ->
+        fun press(key: Key, shift: Boolean = false) = onRoot().performKeyInput { if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key) }
+        runOnIdle { h.inputModes.requestInputMode(InputMode.Keyboard) }
+        val leave = onNodeWithContentDescription("Stop selecting").requestFocus()
+        press(Key.Tab)
+        press(Key.Enter)
+        assertEquals<ShelfIntent>(ShelfIntent.SelectAll, h.intents.last())
+
+        val bar = leave.fetchSemanticsNode().boundsInRoot.bottom + 8.dp.value * density.density
+        for (step in 0..60) {
+            // Thirty cards down, then up again past the first one that was in sight.
+            press(Key.Tab, shift = step > 30)
+            press(Key.Enter)
+            val card = assertIs<ShelfIntent.Select>(h.intents.last()).id.value
+            assertEquals("m${if (step > 30) 60 - step else step}", card)
+            assertTrue(bounds(card).top >= bar, "$card is under the bar: ${bounds(card)}, bar to $bar")
+        }
+        press(Key.Tab, shift = true)
+        press(Key.Enter)
+        assertEquals<ShelfIntent>(ShelfIntent.SelectAll, h.intents.last())
     }
 
     @Test
