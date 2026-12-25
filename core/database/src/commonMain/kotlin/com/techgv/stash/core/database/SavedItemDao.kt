@@ -65,6 +65,16 @@ abstract class SavedItemDao {
     @Update
     abstract suspend fun updateAll(items: List<SavedItemEntity>)
 
+    /**
+     * Writes only `read_progress`, and nothing when the item is deleted or already has [progress]: a row that does not
+     * change reloads no list. Returns how many rows changed.
+     */
+    @Query(
+        "UPDATE saved_item SET read_progress = :progress " +
+            "WHERE id = :id AND deleted_at IS NULL AND read_progress IS NOT :progress",
+    )
+    abstract suspend fun setReadProgress(id: String, progress: Float?): Int
+
     // Lookups
 
     @Query("SELECT * FROM saved_item WHERE id = :id")
