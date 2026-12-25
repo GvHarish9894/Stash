@@ -36,15 +36,20 @@ class GoogleDriveAccess(private val context: Context) : DriveAccess {
         if (status == ConnectionResult.SUCCESS) BackupAvailability.Available else BackupAvailability.NoPlayServices
     }
 
-    override suspend fun request(account: String?): String? = try {
-        failuresAsProblems {
-            val result = client.authorize(authorization(account)).await()
-            val dialog = result.dialog ?: return@failuresAsProblems result.token
-            val answer = showActivityDialog(KEY, ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(dialog.intentSender).build())
-            answer?.data?.let { client.getAuthorizationResultFromIntent(it).token }
+    override suspend fun request(account: String?): String? = failuresAsProblems {
+        val result = try {
+            client.authorize(authorization(account)).await()
+        } catch (e: ApiException) {
+            if (account == null || e.statusCode != ACCOUNT_NOT_HERE) throw e
+            client.authorize(authorization(null)).await()
         }
-    } catch (e: BackupException) {
-        if ((e.cause as? ApiException)?.statusCode == CommonStatusCodes.CANCELED) null else throw e
+        val dialog = result.dialog ?: return@failuresAsProblems result.token
+        val answer = showActivityDialog(KEY, ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(dialog.intentSender).build())
+        try {
+            answer?.data?.let { client.getAuthorizationResultFromIntent(it).token }
+        } catch (e: ApiException) {
+            if (e.statusCode == CommonStatusCodes.CANCELED) null else throw e
+        }
     }
 
     override suspend fun token(account: String, rejected: String?): String? = failuresAsProblems {
@@ -76,7 +81,7 @@ class GoogleDriveAccess(private val context: Context) : DriveAccess {
             when ((e as? ApiException)?.statusCode) {
                 CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT -> BackupProblem.Offline
                 // The account left the device, or its password changed.
-                CommonStatusCodes.SIGN_IN_REQUIRED, CommonStatusCodes.INVALID_ACCOUNT, CommonStatusCodes.RESOLUTION_REQUIRED -> BackupProblem.AccessLost
+                ACCOUNT_NOT_HERE, CommonStatusCodes.SIGN_IN_REQUIRED, CommonStatusCodes.INVALID_ACCOUNT, CommonStatusCodes.RESOLUTION_REQUIRED -> BackupProblem.AccessLost
                 else -> BackupProblem.Other
             },
             e,
@@ -85,6 +90,9 @@ class GoogleDriveAccess(private val context: Context) : DriveAccess {
 
     private companion object {
         const val KEY = "stash.driveAccess"
+
+        /** What `authorize` says for an account that is not on the device: "16: [28433] Cannot find a matching credential." */
+        const val ACCOUNT_NOT_HERE = CommonStatusCodes.CANCELED
         val APP_FOLDER = Scope("https://www.googleapis.com/auth/drive.appdata")
     }
 }

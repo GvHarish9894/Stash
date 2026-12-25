@@ -5,6 +5,7 @@
 #          ios-iphone | ios-ipad
 #          android-export-import | ios-export-import (no extra args; wipes the app and removes old exports)
 #          android-import-other-apps | ios-import-other-apps (no extra args; wipes the app)
+#          android-drive-backup (no extra args; wipes the app: the case that --include-tags drive-backup cannot set up)
 # Env: ANDROID_SERIAL (default: the first running emulator), IOS_DEVICE (simulator name or UDID),
 #      ORIENTATION=PORTRAIT|LANDSCAPE_LEFT (default PORTRAIT), SKIP_BUILD=1 to reuse the last build.
 # Results: build/e2e/<target>/ (junit report, screenshots, device.txt).
@@ -70,7 +71,7 @@ case "$target" in
       android-tablet) mode=2 ;;
       android-desktop) mode=3 ;;
       android-resize) mode=0 ;;
-      android-export-import | android-import-other-apps) mode=0 ;;
+      android-export-import | android-import-other-apps | android-drive-backup) mode=0 ;;
       *) echo "Unknown target $target" >&2; exit 2 ;;
     esac
     put_file() { # into Downloads, where the file dialog lists only what the media scanner has seen
@@ -101,6 +102,13 @@ case "$target" in
       put_file not-an-export.json
       step "$serial" shared/import-not-an-export
       step "$serial" android/leave-file-dialogs
+    elif [[ "$target" == android-drive-backup ]]; then
+      # The settings of a phone whose connected Google account was removed. Without a real account no flow gets there.
+      settings=stash.preferences_pb
+      adb -s "$serial" shell pm clear com.techgv.stash >/dev/null
+      adb -s "$serial" push .maestro/fixtures/drive-backup-account-gone.preferences_pb "/data/local/tmp/$settings" >/dev/null
+      adb -s "$serial" shell "run-as com.techgv.stash sh -c 'mkdir -p files && cp /data/local/tmp/$settings files/$settings'"
+      step "$serial" android/drive-backup-account-gone
     elif [[ "$target" == android-import-other-apps ]]; then
       import_other_apps "$serial"
     else

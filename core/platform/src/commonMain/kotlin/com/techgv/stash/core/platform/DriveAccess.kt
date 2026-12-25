@@ -16,8 +16,8 @@ interface DriveAccess {
 
     /**
      * An access token after asking the user what is left to ask. For [account] (its e-mail) nothing shows while the
-     * permission is still there. Null always lets them pick an account in Google's dialog, also one they picked before.
-     * Returns null when they left the dialog without agreeing.
+     * permission is still there. Null always lets them pick an account in Google's dialog, also one they picked before;
+     * so does an [account] that is no longer on the device. Returns null when they left the dialog without agreeing.
      */
     suspend fun request(account: String?): String?
 

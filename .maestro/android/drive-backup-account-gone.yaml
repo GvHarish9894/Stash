@@ -1,0 +1,37 @@
+# The Google account that Stash is connected with was removed from the phone. The backup says so and lets the user connect
+# again with another account, also after a pause. scripts/e2e.sh android-drive-backup puts the app in that state first.
+appId: com.techgv.stash
+name: android-drive-backup-account-gone
+tags:
+  - android
+  - drive-backup-account-gone
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Search your shelf"
+    timeout: 20000
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "example.com"
+      TITLE: "Example Domain"
+- runFlow: ../helpers/open-backup.yaml
+- assertVisible: "Connected as reader@example\\.com"
+- assertVisible:
+    checked: true
+    containsChild: "Back up to Google Drive"
+- tapOn: "Back up now"
+- extendedWaitUntil:
+    visible: "Stash may no longer use its folder in your Google Drive\\. Tap to connect again\\."
+    timeout: 10000
+- takeScreenshot: drive-backup-paused
+- tapOn: "Backup is paused"
+- runFlow: ../helpers/leave-google-dialog.yaml
+- assertVisible: ".*, so nothing is backed up\\."
+- assertVisible: "Backup is paused"
+# Paused, and on again: Google has to ask here too, because the account Stash remembers is not there.
+- tapOn: "Back up to Google Drive"
+- runFlow: ../helpers/backup-is-off.yaml
+- tapOn: "Back up to Google Drive"
+- runFlow: ../helpers/leave-google-dialog.yaml
+- runFlow: ../helpers/backup-is-off.yaml
