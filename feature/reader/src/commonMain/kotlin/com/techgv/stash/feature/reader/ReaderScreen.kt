@@ -37,7 +37,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -157,6 +160,12 @@ fun ReaderScreen(
                     }
                 }
             }
+        }
+        val focus = LocalFocusManager.current
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(state.showTextOptions) {
+            // By touch nothing in the sheet takes focus: selected text would keep it, and its handles would lie over the sheet.
+            if (state.showTextOptions && inputMode.inputMode == InputMode.Touch) focus.clearFocus()
         }
         // Above the sheet while it is open, wherever that is drawn: a choice that did not save has to be seen and announced.
         if (!state.showTextOptions) ToastHost(state.toast, widthClass)

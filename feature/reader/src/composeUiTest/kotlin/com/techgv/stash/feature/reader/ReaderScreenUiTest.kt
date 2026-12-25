@@ -38,6 +38,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
@@ -480,6 +482,18 @@ class ReaderScreenUiTest {
         onNodeWithText("0. $paragraph").assertDoesNotExist()
         onNode(isFocused()).performKeyInput { pressKey(Key.Escape) }
         onNodeWithContentDescription("Text options").assertIsFocused()
+    }
+
+    @Test
+    fun openingTheTextOptionsByTouchDropsTheSelectionSoItsHandlesDoNotLieOverTheSheet() = runComposeUiTest {
+        showLive()
+        runOnIdle { inputMode?.requestInputMode(InputMode.Touch) }
+        onNodeWithText("1. $paragraph").performTouchInput { longClick(center) }
+        waitForIdle()
+        assertEquals(2, onAllNodes(isPopup()).fetchSemanticsNodes().size, "the handles of the selected word")
+        onNodeWithContentDescription("Text options").performClick()
+        onNodeWithText("Line spacing").assertIsDisplayed()
+        assertEquals(0, onAllNodes(isPopup()).fetchSemanticsNodes().size, "handles over the sheet")
     }
 
     @Test
