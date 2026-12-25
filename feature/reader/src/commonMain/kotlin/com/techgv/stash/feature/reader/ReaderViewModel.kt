@@ -11,9 +11,13 @@ import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.domain.ReaderRepository
 import com.techgv.stash.core.domain.ReaderResult
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.SpokenParagraph
+import com.techgv.stash.core.domain.SpokenText
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
+import com.techgv.stash.core.model.SpeechResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -31,7 +35,7 @@ import kotlinx.coroutines.launch
 /**
  * The reader for item [id]. The opener has already dispatched `OpenItem`; [markedRead] says whether that open marked
  * the item read (`DispatchResult.Done.affected == 1`), which shows "Marked as read" once. [readerMode] is the mode to
- * start in when the item moves to another reader (a resize), null for the setting's default.
+ * start in when the item moves to another reader (a resize), null for the setting's default. [speak] is `Speaker.speak`.
  */
 @OptIn(FlowPreview::class)
 class ReaderViewModel(
@@ -42,6 +46,7 @@ class ReaderViewModel(
     private val reader: ReaderRepository,
     private val bus: CommandBus,
     private val settings: SettingsRepository,
+    private val speak: suspend (text: String, languageOf: String) -> SpeechResult,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ReaderState())
     val state: StateFlow<ReaderState> = mutableState.asStateFlow()
@@ -58,6 +63,11 @@ class ReaderViewModel(
     private var unsaved = false
     private val scrolls = Channel<Unit>(Channel.CONFLATED)
 
+    /** What is read aloud of the article. */
+    private var spoken = emptyList<SpokenParagraph>()
+    private var listenJob: Job? = null
+    private var hiddenJob: Job? = null
+
     init {
         viewModelScope.launch {
             items.observe(id).collect { item ->
@@ -65,6 +75,7 @@ class ReaderViewModel(
                 // Only the first time: from then on the reader knows the place better than the database.
                 if (!gone && state.value.item == null) place = item.readProgress ?: 0f
                 mutableState.update { it.copy(item = item.takeUnless { gone }, missing = gone, startAt = place) }
+                if (gone) stopListening()
             }
         }
         viewModelScope.launch {
@@ -98,6 +109,7 @@ class ReaderViewModel(
             ReaderIntent.ToggleReaderMode -> {
                 keepPlace()
                 if (state.value.readerMode == true) {
+                    stopListening()
                     mutableState.update { it.copy(readerMode = false, webProgress = 0f, webFailed = false) }
                 } else {
                     enterReaderMode()
@@ -120,6 +132,21 @@ class ReaderViewModel(
             is ReaderIntent.OpenLink -> browserLink(intent.url)?.let { send(ReaderEffect.OpenInBrowser(it)) }
             is ReaderIntent.Scrolled -> if (state.value.readerMode == true) onScrolled(intent.share)
             ReaderIntent.Pause -> keepPlace()
+            is ReaderIntent.Listen -> (state.value.article as? ArticleState.Ready)?.let { ready ->
+                spoken = SpokenText.paragraphs(ready.article)
+                // Below the last paragraph there are only pictures or code: that paragraph.
+                val index = spoken.indexOfFirst { it.part >= intent.part }.takeIf { it >= 0 } ?: spoken.lastIndex
+                if (index >= 0) listen(index)
+            }
+            ReaderIntent.PauseOrPlay -> if (state.value.listening?.paused == true) listen(reading) else pauseListening()
+            ReaderIntent.PreviousParagraph -> goTo((reading - 1).coerceAtLeast(0))
+            ReaderIntent.NextParagraph -> goTo(reading + 1)
+            ReaderIntent.StopListening -> stopListening()
+            ReaderIntent.Shown -> hiddenJob?.cancel()
+            ReaderIntent.Hidden -> hiddenJob = viewModelScope.launch {
+                delay(TURNED_WITHIN_MILLIS)
+                pauseListening()
+            }
             is ReaderIntent.Web -> when (val event = intent.event) {
                 is WebEvent.Progress -> mutableState.update { if (it.webFailed) it else it.copy(webProgress = event.fraction) }
                 WebEvent.Failed -> onWebFailed()
@@ -206,6 +233,51 @@ class ReaderViewModel(
         }
     }
 
+    /** Index in [spoken] of the paragraph that is read or paused. */
+    private val reading get() = spoken.indexOfFirst { it.part == state.value.listening?.part }
+
+    /** Reads aloud from [spoken]'s paragraph [index] to the end. The state follows at once, so quick taps on "next" all count. */
+    private fun listen(index: Int) {
+        listenJob?.cancel()
+        listenJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val article = SpokenText.pieces(spoken.joinToString("\n") { it.text }).first()
+            for (paragraph in spoken.drop(index)) {
+                mutableState.update { it.copy(listening = Listening(paragraph.part)) }
+                for (piece in SpokenText.pieces(paragraph.text)) {
+                    when (speak(piece, article)) {
+                        SpeechResult.Spoken -> Unit
+                        SpeechResult.Interrupted -> return@launch pauseListening()
+                        SpeechResult.NoVoice -> return@launch stopListening(ReaderToast.NoVoice)
+                        SpeechResult.Failed -> return@launch stopListening(ReaderToast.ListenFailed)
+                    }
+                }
+            }
+            stopListening()
+        }
+    }
+
+    /** Previous and next. A paused reading stays paused; after the last paragraph it is over. */
+    private fun goTo(index: Int) {
+        val now = state.value.listening ?: return
+        val paragraph = spoken.getOrNull(index)
+        when {
+            paragraph == null -> stopListening()
+            now.paused -> mutableState.update { it.copy(listening = now.copy(part = paragraph.part)) }
+            else -> listen(index)
+        }
+    }
+
+    private fun pauseListening() {
+        listenJob?.cancel()
+        mutableState.update { it.copy(listening = it.listening?.copy(paused = true)) }
+    }
+
+    private fun stopListening(because: ReaderToast? = null) {
+        listenJob?.cancel()
+        mutableState.update { it.copy(listening = null) }
+        because?.let(::showToast)
+    }
+
     /** Dispatches [command]; shows [done] when it applied and the failure toast when it was rejected. */
     private fun dispatch(command: Command, done: ReaderToast?) {
         viewModelScope.launch {
@@ -232,6 +304,9 @@ class ReaderViewModel(
     internal companion object {
         const val SCROLLING_STOPPED_MILLIS = 500L
         const val BETWEEN_WRITES_MILLIS = 3_000L
+
+        /** Turning the screen takes the reader down and up again, sooner than this (`ProcessLifecycleOwner` waits as long). */
+        const val TURNED_WITHIN_MILLIS = 700L
     }
 }
 
@@ -240,6 +315,6 @@ internal val ReaderToast.millis: Long
     get() = when (this) {
         ReaderToast.MarkedRead -> 2_200L
         ReaderToast.BackOnUnread -> 1_800L
-        ReaderToast.ReaderUnavailable, ReaderToast.SavedCopy -> 3_000L
+        ReaderToast.ReaderUnavailable, ReaderToast.SavedCopy, ReaderToast.NoVoice, ReaderToast.ListenFailed -> 3_000L
         ReaderToast.ActionFailed -> 2_200L
     }

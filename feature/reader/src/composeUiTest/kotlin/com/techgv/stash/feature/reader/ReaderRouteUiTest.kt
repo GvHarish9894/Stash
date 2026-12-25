@@ -40,6 +40,7 @@ import com.techgv.stash.core.testing.FakeCommandBus
 import com.techgv.stash.core.testing.FakeItemRepository
 import com.techgv.stash.core.testing.FakeReaderRepository
 import com.techgv.stash.core.testing.FakeSettingsRepository
+import com.techgv.stash.core.testing.FakeSpeaker
 import com.techgv.stash.core.testing.savedItem
 import org.koin.compose.KoinIsolatedContext
 import org.koin.dsl.koinApplication
@@ -79,7 +80,7 @@ class ReaderRouteUiTest {
             StashTheme(ThemeMode.Parchment, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false) {
                 KoinIsolatedContext(app) {
                     CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                        Box(Modifier.size(390.dp, 844.dp)) { ReaderRoute(ItemId(item), ReaderOrigin.Home, false, WidthClass.Expanded, {}, {}) }
+                        Box(Modifier.size(390.dp, 844.dp)) { ReaderRoute(ItemId(item), ReaderOrigin.Home, false, WidthClass.Expanded, {}, {}, FakeSpeaker()::speak) }
                     }
                 }
             }

@@ -37,6 +37,19 @@ sealed interface ReaderIntent {
     /** The app goes to the background, or the screen is taken down (closed, rotated): what is not written yet must be now. */
     data object Pause : ReaderIntent
 
+    /** "Listen": reads the article aloud from its [part] on, the first one on the screen (see `SpokenParagraph`). */
+    data class Listen(val part: Int) : ReaderIntent
+
+    /** The listening bar. Play starts the paused paragraph again. */
+    data object PauseOrPlay : ReaderIntent
+    data object PreviousParagraph : ReaderIntent
+    data object NextParagraph : ReaderIntent
+    data object StopListening : ReaderIntent
+
+    /** The reader is on the screen; or it is not, because the app went to the background or the screen is turned. */
+    data object Shown : ReaderIntent
+    data object Hidden : ReaderIntent
+
     data class Web(val event: WebEvent) : ReaderIntent
 }
 

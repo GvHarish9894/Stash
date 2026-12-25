@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,11 +43,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -57,6 +62,8 @@ import coil3.size.Precision
 import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.designsystem.component.EmptyIllustration
 import com.techgv.stash.core.designsystem.component.EmptyState
+import com.techgv.stash.core.designsystem.component.ListeningBar
+import com.techgv.stash.core.designsystem.component.ListeningBarHeight
 import com.techgv.stash.core.designsystem.component.OutlineButton
 import com.techgv.stash.core.designsystem.component.PrimaryButton
 import com.techgv.stash.core.designsystem.component.ProvideReaderColors
@@ -85,6 +92,8 @@ import com.techgv.stash.core.resources.common_retry
 import com.techgv.stash.core.resources.reader_action_failed
 import com.techgv.stash.core.resources.reader_empty_body
 import com.techgv.stash.core.resources.reader_empty_title
+import com.techgv.stash.core.resources.reader_listen_failed
+import com.techgv.stash.core.resources.reader_listen_no_voice
 import com.techgv.stash.core.resources.reader_missing_body
 import com.techgv.stash.core.resources.reader_missing_title
 import com.techgv.stash.core.resources.reader_offline_body
@@ -175,7 +184,7 @@ fun ReaderScreen(
             state.background, { onIntent(ReaderIntent.ChooseBackground(it)) },
             onDismiss = { onIntent(ReaderIntent.CloseTextOptions) },
         )
-        ToastHost(state.toast, widthClass)
+        ToastHost(state.toast, widthClass, above = if (state.listening != null) ListeningBarHeight else 0.dp)
     }
 }
 
@@ -187,12 +196,33 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
         is ArticleState.Ready -> ProvideReaderColors(state.background) {
             val lines = listOf(state.textStep, state.font, state.lineSpacing)
             val place = rememberTextPlace(state.startAt, lines) { onIntent(ReaderIntent.Scrolled(it)) }
-            ReaderModeView(
-                article.article, state.textStep, onTextStep, place.modifier, place.scroll,
-                onLinkClick = { onIntent(ReaderIntent.OpenLink(it)) },
-                image = { ArticleImage(it) },
-                font = state.font, lineSpacing = state.lineSpacing, onTextOptions = onTextOptions,
-            )
+            val listening = state.listening
+            val speaking = listening?.paused == false
+            val listenFocus = remember { FocusRequester() }
+            Column(if (speaking) Modifier.keepScreenOn() else Modifier) {
+                // The bar under the text keeps clear of the navigation bar for both.
+                val text = if (listening != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+                ReaderModeView(
+                    article.article, state.textStep, onTextStep, text.weight(1f).then(place.modifier), place.scroll,
+                    onLinkClick = { onIntent(ReaderIntent.OpenLink(it)) },
+                    image = { ArticleImage(it) },
+                    font = state.font, lineSpacing = state.lineSpacing, onTextOptions = onTextOptions,
+                    onListen = { onIntent(ReaderIntent.Listen(it)) }, spoken = listening?.part, speaking = speaking,
+                    listenFocusRequester = listenFocus,
+                )
+                if (listening != null) {
+                    ListeningBar(
+                        listening.paused,
+                        onPrevious = { onIntent(ReaderIntent.PreviousParagraph) }, onPauseOrPlay = { onIntent(ReaderIntent.PauseOrPlay) },
+                        onNext = { onIntent(ReaderIntent.NextParagraph) },
+                        onStop = {
+                            // The bar goes and takes the keyboard's focus with it.
+                            listenFocus.requestFocus()
+                            onIntent(ReaderIntent.StopListening)
+                        },
+                    )
+                }
+            }
         }
         ArticleState.Offline -> OfflineMessage({ onIntent(ReaderIntent.RetryArticle) }, onOpenInBrowser = null)
         // No blocks yet: ReaderModeView draws the reader skeleton under the item's own headline.
@@ -345,15 +375,16 @@ fun ReaderEmptyPane(modifier: Modifier = Modifier) {
 
 /**
  * Prototype toast: confirmations ("Marked as read", "Back on your unread list") are a green pill with a check;
- * other messages use the design system's toast. Full width on compact windows, 400 dp otherwise.
+ * other messages use the design system's toast. Full width on compact windows, 400 dp otherwise. [above]: the height of
+ * the listening bar, which stays usable.
  */
 @Composable
-private fun BoxScope.ToastHost(toast: ReaderToast?, widthClass: WidthClass) {
+private fun BoxScope.ToastHost(toast: ReaderToast?, widthClass: WidthClass, above: Dp) {
     val shown = rememberLast(toast)
     val width = if (widthClass == WidthClass.Compact) Modifier.fillMaxWidth() else Modifier.width(400.dp)
     AnimatedVisibility(
         toast != null,
-        Modifier.align(Alignment.BottomCenter).navBarsPad().padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+        Modifier.align(Alignment.BottomCenter).navBarsPad().padding(start = 16.dp, end = 16.dp, bottom = 28.dp + above),
         enter = enter(slideInVertically(StashMotion.enter(StashMotion.TOAST)) { it } + fadeIn(tween(StashMotion.TOAST))),
         exit = exit(fadeOut(StashMotion.exit(StashMotion.TOAST))),
     ) {
@@ -365,6 +396,8 @@ private fun BoxScope.ToastHost(toast: ReaderToast?, widthClass: WidthClass) {
             ReaderToast.ReaderUnavailable -> Toast(stringResource(Res.string.reader_unavailable), width)
             ReaderToast.SavedCopy -> Toast(stringResource(Res.string.reader_saved_copy), width)
             ReaderToast.ActionFailed -> Toast(stringResource(Res.string.reader_action_failed), width)
+            ReaderToast.NoVoice -> Toast(stringResource(Res.string.reader_listen_no_voice), width)
+            ReaderToast.ListenFailed -> Toast(stringResource(Res.string.reader_listen_failed), width)
             null -> Unit
         }
     }
