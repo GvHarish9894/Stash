@@ -24,8 +24,12 @@ import android.content.pm.ShortcutManager
 import android.net.Uri
 import com.techgv.stash.core.platform.ForegroundActivity
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -221,34 +225,45 @@ class AppShellTest {
         return read()
     }
 
+    /** Runs [block] with the item ids of the reader links the app is handed meanwhile, also those its screen opens at once. */
+    private fun watchingLinks(block: (handed: List<String>) -> Unit) {
+        val handed = CopyOnWriteArrayList<String>()
+        // Unconfined: told in the call that hands the link over.
+        val watch = CoroutineScope(Dispatchers.Unconfined).launch {
+            DeepLinks.pending.collect { link -> if (link is DeepLink.Reader) handed += link.itemId }
+        }
+        try {
+            block(handed)
+        } finally {
+            watch.cancel()
+            DeepLinks.pending.value?.let(DeepLinks::consumed)
+        }
+    }
+
     @Test
-    fun aDeepLinkOpensOnceAndNotAgainWhenTheActivityIsRecreated() {
+    fun aDeepLinkOpensOnceAndNotAgainWhenTheActivityIsRecreated() = watchingLinks { handed ->
         val link = Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/recreate-test")).setClass(context, MainActivity::class.java)
         ActivityScenario.launch<MainActivity>(link).use { scenario ->
-            val opened = assertIs<DeepLink.Reader>(DeepLinks.pending.value)
-            assertEquals("recreate-test", opened.itemId)
-            DeepLinks.consumed(opened)
+            assertEquals(listOf("recreate-test"), handed)
             scenario.recreate()
-            assertNull(DeepLinks.pending.value, "a rotation must not reopen the reader")
+            assertEquals(listOf("recreate-test"), handed, "a rotation must not reopen the reader")
             // A link arriving while the activity is on top goes through onNewIntent (singleTop).
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/second")).setPackage(context.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
-            val second = assertIs<DeepLink.Reader>(waitFor { DeepLinks.pending.value })
-            assertEquals("second", second.itemId)
-            DeepLinks.consumed(second)
+            waitFor { handed.takeIf { it.size > 1 } }
+            assertEquals(listOf("recreate-test", "second"), handed)
         }
     }
 
     @Test
-    fun aDeepLinkIsNotOpenedAgainWhenItsTaskIsReopenedFromRecents() {
-        assertNull(DeepLinks.pending.value, "precondition")
+    fun aDeepLinkIsNotOpenedAgainWhenItsTaskIsReopenedFromRecents() = watchingLinks { handed ->
         // Recents restarts a task whose activity is gone with the intent that first started it, flagged as from history.
         val fromRecents = Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/recents-test")).setClass(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         ActivityScenario.launch<MainActivity>(fromRecents).use {
-            assertNull(DeepLinks.pending.value, "the reader must not reopen")
+            assertEquals(emptyList(), handed, "the reader must not reopen")
         }
     }
 
