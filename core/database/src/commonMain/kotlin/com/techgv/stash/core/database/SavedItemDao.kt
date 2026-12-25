@@ -99,6 +99,14 @@ abstract class SavedItemDao {
     @Query("SELECT EXISTS(SELECT 1 FROM saved_item WHERE deleted_at IS NULL)")
     abstract suspend fun hasItems(): Boolean
 
+    /**
+     * Differs whenever an item was added or changed, for a backup to see whether there is anything new. Read items are
+     * counted because an import can mark one read without touching `updated_at`. Reads the whole table, so ask it only
+     * when a backup is due: that backup reads every row as well.
+     */
+    @Query("SELECT COUNT(*) || ' ' || COUNT(read_at) || ' ' || COALESCE(SUM(updated_at), 0) FROM saved_item")
+    abstract suspend fun changeStamp(): String
+
     /** Like `ReminderPlanner.shortestUnread`: fewest minutes, unknown minutes last, then newest. */
     @Query(
         "SELECT * FROM saved_item WHERE $ON_SHELF AND read_at IS NULL " +
