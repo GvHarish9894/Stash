@@ -1,0 +1,98 @@
+# The reader's text options: sans, loose lines and the sepia page change the article behind the sheet and are still chosen
+# after the app was closed. The screenshots show the page before and after, and both backgrounds in the dark theme.
+# Needs the network.
+appId: com.techgv.stash
+name: reader-typography
+tags:
+  - reader-typography
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000
+- tapOn: "Unread\\. Bookbinding.*"
+- tapOn: "Reader mode.*"
+- scrollUntilVisible: # below the article's first picture
+    element: "Bookbinding is the process of assembling a book.*"
+    direction: DOWN
+- takeScreenshot: reader-typography-before
+- tapOn: "Text options.*"
+# Not while the sheet slides in: the tap would land where the option was
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Serif"
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Normal"
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Theme"
+- tapOn: "Sans"
+- tapOn: "Loose"
+- tapOn: "Sepia"
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Sepia"
+- takeScreenshot: reader-typography-options
+# System back closes the sheet and leaves the reader open; iOS has no back button
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Close"
+- assertNotVisible: "Line spacing"
+- assertVisible: "Larger text.*"
+- takeScreenshot: reader-typography-sans-loose-sepia
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- tapOn: "Settings"
+- tapOn: "Night library"
+- tapOn: "Back to shelf"
+# The choices come back from the settings file, not from memory
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Read\\. Bookbinding.*"
+    timeout: 20000
+- tapOn: "Read\\. Bookbinding.*"
+- tapOn: "Reader mode.*"
+- scrollUntilVisible:
+    element: "Bookbinding is the process of assembling a book.*"
+    direction: DOWN
+- takeScreenshot: reader-typography-night-sepia
+- tapOn: "Text options.*"
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Sans"
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Loose"
+- runFlow:
+    file: ../helpers/text-option-chosen.yaml
+    env:
+      OPTION: "Sepia"
+- takeScreenshot: reader-typography-night-options
+- tapOn: "Theme"
+- tapOn: "Close"
+- assertNotVisible: "Line spacing"
+- takeScreenshot: reader-typography-night-theme
