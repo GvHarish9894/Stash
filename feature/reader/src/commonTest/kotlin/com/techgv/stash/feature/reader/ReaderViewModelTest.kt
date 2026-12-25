@@ -1,5 +1,9 @@
 package com.techgv.stash.feature.reader
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.cash.turbine.test
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.ReaderResult
@@ -448,5 +452,200 @@ class ReaderViewModelTest {
         f.viewModel.onIntent(ReaderIntent.Web(WebEvent.Progress(1f)))
         advanceUntilIdle()
         assertEquals(false, f.state.readerMode, "online again: the page stays")
+    }
+
+    // ---- reading progress -----------------------------------------------------------------------------------------
+
+    private val halfRead = savedItem("a", readProgress = 0.4f)
+
+    private val Fixture.stored get() = bus.items.items.value.single().readProgress
+    private val Fixture.writes get() = bus.dispatched.filterIsInstance<Command.SaveReadProgress>().map { it.share }
+
+    private fun Fixture.web(event: WebEvent) = viewModel.onIntent(ReaderIntent.Web(event))
+
+    /** What closing the reader and picking another item in the tablet's pane do. */
+    private fun Fixture.clear() {
+        val store = ViewModelStore()
+        ViewModelProvider.create(store, viewModelFactory { initializer { viewModel } })[ReaderViewModel::class]
+        store.clear()
+    }
+
+    @Test
+    fun theReaderStartsWhereTheArticleWasLeftAndWritesNothingUntilTheUserScrolls() = test {
+        for (mode in listOf(false, true)) {
+            val f = fixture(item = halfRead, result = ReaderResult.Ready(article), readerMode = mode)
+            advanceUntilIdle()
+            assertEquals(0.4f, f.state.startAt)
+            f.web(WebEvent.Progress(1f))
+            f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+            f.viewModel.onIntent(ReaderIntent.Pause)
+            advanceUntilIdle()
+            assertEquals(0.4f, f.state.startAt)
+            f.clear()
+            advanceUntilIdle()
+            assertEquals(emptyList(), f.writes)
+        }
+        val new = fixture()
+        advanceUntilIdle()
+        assertEquals(0f, new.state.startAt)
+    }
+
+    @Test
+    fun theTopAndTheEndOfALoadingPageAreNotStored() = test {
+        val f = fixture(item = halfRead)
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(0.3f))
+        f.web(WebEvent.Scrolled(0f))
+        f.web(WebEvent.Scrolled(1f))
+        advanceUntilIdle()
+        f.viewModel.onIntent(ReaderIntent.Pause)
+        f.clear()
+        advanceUntilIdle()
+        assertEquals(emptyList(), f.writes)
+        assertEquals(0.4f, f.state.startAt)
+    }
+
+    @Test
+    fun finishingClearsTheProgress() = test {
+        val f = fixture(item = halfRead)
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.web(WebEvent.Scrolled(0.99f))
+        advanceUntilIdle()
+        assertNull(f.stored)
+        assertEquals(listOf(0.99f), f.writes)
+    }
+
+    @Test
+    fun thePlaceIsWrittenWhenScrollingStopsAndThenNotForAFewSeconds() = test {
+        val f = fixture()
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        repeat(20) {
+            f.web(WebEvent.Scrolled(0.1f + it * 0.01f))
+            advanceTimeBy(100)
+        }
+        assertEquals(emptyList(), f.writes, "still scrolling")
+        advanceTimeBy(ReaderViewModel.SCROLLING_STOPPED_MILLIS)
+        assertEquals(listOf(0.1f + 19 * 0.01f), f.writes)
+
+        // Line by line, with a stop after each.
+        repeat(4) {
+            f.web(WebEvent.Scrolled(0.4f + it * 0.01f))
+            advanceTimeBy(600)
+        }
+        assertEquals(1, f.writes.size)
+        advanceUntilIdle()
+        assertEquals(listOf(0.1f + 19 * 0.01f, 0.4f + 3 * 0.01f), f.writes, "one more, with the latest place")
+    }
+
+    @Test
+    fun aModeChangeKeepsThePlaceAndWritesIt() = test {
+        val f = fixture(item = halfRead, result = ReaderResult.Ready(article))
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.web(WebEvent.Scrolled(0.5f))
+        f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+        assertEquals(0.5f, f.state.startAt)
+        runCurrent()
+        assertEquals(0.5f, f.stored)
+
+        // At the end the progress is gone, the place is not.
+        f.viewModel.onIntent(ReaderIntent.Scrolled(0.98f))
+        f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+        runCurrent()
+        assertEquals(0.98f, f.state.startAt)
+        assertNull(f.stored)
+    }
+
+    @Test
+    fun aViewThatNoLongerShowsReportsNothing() = test {
+        val f = fixture(item = halfRead, result = ReaderResult.Ready(article))
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.viewModel.onIntent(ReaderIntent.Scrolled(0.9f))
+        f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+        f.web(WebEvent.Scrolled(0.8f))
+        advanceUntilIdle()
+        assertEquals(emptyList(), f.writes)
+
+        f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+        f.web(WebEvent.Progress(1f))
+        f.web(WebEvent.Failed)
+        f.web(WebEvent.Scrolled(0.7f))
+        advanceUntilIdle()
+        f.web(WebEvent.Scrolled(0.7f))
+        advanceUntilIdle()
+        assertTrue(f.state.webFailed)
+        assertEquals(emptyList(), f.writes, "a page that failed to load")
+    }
+
+    @Test
+    fun theSavedCopyOpensWhereTheWebPageWasLeft() = test {
+        val f = fixture(item = halfRead)
+        f.reader.saved[id] = article
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.web(WebEvent.Scrolled(0.6f))
+        f.web(WebEvent.Failed)
+        runCurrent()
+        assertEquals(true, f.state.readerMode)
+        assertEquals(0.6f, f.state.startAt)
+        assertEquals(0.6f, f.stored)
+    }
+
+    @Test
+    fun goingToTheBackgroundWritesAtOnceAndAPageCreatedAnewOpensThere() = test {
+        val f = fixture(item = halfRead)
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.web(WebEvent.Scrolled(0.6f))
+        f.viewModel.onIntent(ReaderIntent.Pause)
+        assertEquals(0.6f, f.state.startAt)
+        runCurrent()
+        assertEquals(0.6f, f.stored)
+        f.viewModel.onIntent(ReaderIntent.Pause)
+        advanceUntilIdle()
+        assertEquals(1, f.writes.size)
+    }
+
+    @Test
+    fun closingDuringAFlingStoresTheLastPosition() = test {
+        val f = fixture(item = halfRead, result = ReaderResult.Ready(article), readerMode = true)
+        advanceUntilIdle()
+        for (share in listOf(0.5f, 0.55f, 0.61f)) f.viewModel.onIntent(ReaderIntent.Scrolled(share))
+        f.clear()
+        runCurrent()
+        assertEquals(0.61f, f.stored)
+        assertEquals(listOf(0.61f), f.writes)
+    }
+
+    @Test
+    fun aPlaceThatCouldNotBeStoredIsWrittenWhenTheReaderCloses() = test {
+        val f = fixture(item = halfRead)
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.bus.rejectNext(Rejection.StorageFailure)
+        f.web(WebEvent.Scrolled(0.6f))
+        advanceUntilIdle()
+        assertEquals(0.4f, f.stored)
+        assertNull(f.state.toast, "nothing the user could do about it")
+        f.clear()
+        runCurrent()
+        assertEquals(0.6f, f.stored)
+    }
+
+    @Test
+    fun aChangeOfTheItemDoesNotMoveTheReader() = test {
+        val f = fixture(item = halfRead)
+        advanceUntilIdle()
+        f.web(WebEvent.Progress(1f))
+        f.web(WebEvent.Scrolled(0.6f))
+        f.bus.items.upsert(listOf(halfRead.copy(title = "New title", readProgress = 0.1f)))
+        runCurrent()
+        assertEquals("New title", f.state.item?.title)
+        assertEquals(0.6f, f.state.startAt)
+        advanceUntilIdle()
+        assertEquals(0.6f, f.stored)
     }
 }

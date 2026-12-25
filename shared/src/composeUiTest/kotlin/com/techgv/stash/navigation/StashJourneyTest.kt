@@ -63,7 +63,9 @@ import com.techgv.stash.core.testing.FakeNotificationPermission
 import com.techgv.stash.core.testing.FakePickedFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.koin.dsl.module
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -185,6 +187,81 @@ class StashJourneyTest {
             test.onNode(searchPill).assertDoesNotExist()
             pressBack()
             waitFor(searchPill)
+        }
+    }
+
+    // ---- resume where you left off -----------------------------------------------------------------------------
+
+    private suspend fun Journey.progress(id: ItemId) = koin.get<ItemRepository>().get(id)?.readProgress
+
+    @Test
+    fun aHalfReadArticleOpensWhereItWasLeftAndItsCardSaysHowFar() {
+        var id = ItemId("")
+        journeyTest(seed = {
+            settings { it.copy(readerModeDefault = true) }
+            id = saveFetched("https://example.org/Half-read")
+            // Today's read already happened, so no celebration stands between the reader and the shelf.
+            bus.dispatch(Command.OpenItem(id))
+        }) {
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of Half-read", substring = true)
+            scrollText()
+            test.waitForIdle()
+            val left = textShare()
+            assertTrue(left in 0.05f..0.95f, "in the middle, $left")
+            pressBack()
+            waitFor(labelled("${(left * 100).roundToInt()}% read."))
+            assertEquals(left, progress(id))
+
+            card(id).performClick()
+            waitForText("Paragraph 1 of Half-read", substring = true)
+            test.waitForIdle()
+            assertEquals(left, textShare(), 0.01f)
+
+            // To the end: finished, nothing to show, and the next time from the top.
+            repeat(8) { scrollText() }
+            test.waitForIdle()
+            assertEquals(1f, textShare())
+            pressBack()
+            waitGone(labelled("% read"))
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of Half-read", substring = true)
+            test.waitForIdle()
+            assertEquals(0f, textShare())
+        }
+    }
+
+    @Test
+    fun anotherItemPickedInThePaneDuringAFlingOpensAtItsOwnPlace() {
+        var first = ItemId("")
+        var second = ItemId("")
+        journeyTest(width = TabletWidth, seed = {
+            settings { it.copy(readerModeDefault = true) }
+            first = saveFetched("https://example.org/First-pick")
+            second = saveFetched("https://example.org/Second-pick")
+            bus.dispatch(Command.OpenItem(first))
+        }) {
+            waitFor(cardMatcher(first))
+            card(first).performClick()
+            waitForText("Paragraph 1 of First-pick", substring = true)
+            test.waitForIdle()
+
+            test.mainClock.autoAdvance = false
+            scrollText(fast = true)
+            val atTheTap = textShare()
+            card(second).performClick()
+            repeat(30) { test.mainClock.advanceTimeByFrame() }
+            test.mainClock.autoAdvance = true
+            waitForText("Paragraph 1 of Second-pick", substring = true)
+            test.waitForIdle()
+            assertEquals(0f, textShare())
+            test.mainClock.advanceTimeBy(10_000) // longer than any write waits
+
+            test.waitUntil(timeoutMillis = 5_000) { runBlocking { progress(first) } != null }
+            assertTrue(checkNotNull(progress(first)) >= atTheTap, "${progress(first)}, tapped at $atTheTap")
+            assertEquals(null, progress(second))
         }
     }
 

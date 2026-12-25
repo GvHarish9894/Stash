@@ -20,6 +20,12 @@ sealed interface ReaderIntent {
     /** A link tapped in the reader-mode text. */
     data class OpenLink(val url: String) : ReaderIntent
 
+    /** The user scrolled the reader-mode text to [share] of its length, 0..1. */
+    data class Scrolled(val share: Float) : ReaderIntent
+
+    /** The app goes to the background, or the screen is taken down (closed, rotated): what is not written yet must be now. */
+    data object Pause : ReaderIntent
+
     data class Web(val event: WebEvent) : ReaderIntent
 }
 
@@ -30,4 +36,7 @@ sealed interface WebEvent {
 
     /** The main page failed to load; cancelled navigations are not reported. */
     data object Failed : WebEvent
+
+    /** The user scrolled the article's page to [share] of its length, 0..1; see [WebPlace] for what counts. */
+    data class Scrolled(val share: Float) : WebEvent
 }

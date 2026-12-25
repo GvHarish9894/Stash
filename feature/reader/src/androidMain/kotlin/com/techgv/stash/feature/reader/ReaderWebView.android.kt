@@ -1,6 +1,7 @@
 package com.techgv.stash.feature.reader
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Bundle
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import com.techgv.stash.core.designsystem.theme.Stash
+import kotlin.math.roundToInt
 
 /** Survives activity re-creation (rotation): the page history saved by [WebView.saveState]. */
 private class SavedWebView(val restored: Bundle?) {
@@ -37,11 +39,21 @@ private val SavedWebViewSaver = Saver<SavedWebView, Bundle>(
     restore = { SavedWebView(it) },
 )
 
+/** A [WebView] that tells [WebPlace] how far its page can scroll, which a view keeps to itself. */
+private class PlacedWebView(context: Context) : WebView(context), WebScroll {
+    override val offset get() = scrollY.toFloat()
+    override val range get() = (computeVerticalScrollRange() - computeVerticalScrollExtent()).toFloat()
+    override var onArticle = true
+
+    override fun moveTo(offset: Float) = scrollTo(scrollX, offset.roundToInt())
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, modifier: Modifier) {
+internal actual fun PlatformWebView(url: String, startAt: Float, onEvent: (WebEvent) -> Unit, modifier: Modifier) {
     val events by rememberUpdatedState(onEvent)
+    val place = rememberWebPlace(startAt, onEvent)
     // Until the page paints, the view shows its background: the theme's, never the engine's white.
     val background = Stash.colors.bg.toArgb()
     val saved = rememberSaveable(url, saver = SavedWebViewSaver) { SavedWebView(null) }
@@ -50,7 +62,9 @@ internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, mo
     BackHandler(enabled = canGoBack) { saved.view?.goBack() }
     AndroidView(
         factory = { context ->
-            WebView(context).apply {
+            PlacedWebView(context).apply {
+                place.page = this
+                setOnScrollChangeListener { _, _, _, _, _ -> place.scrolled() }
                 setBackgroundColor(background)
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
@@ -75,6 +89,12 @@ internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, mo
 
                     override fun onPageStarted(view: WebView, startedUrl: String, favicon: Bitmap?) {
                         mainUrl = startedUrl
+                        place.started()
+                    }
+
+                    override fun onPageFinished(view: WebView, finishedUrl: String) {
+                        events(WebEvent.Progress(1f)) // may come before the last onProgressChanged
+                        place.loaded()
                     }
 
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -88,6 +108,7 @@ internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, mo
 
                     override fun doUpdateVisitedHistory(view: WebView, historyUrl: String?, isReload: Boolean) {
                         canGoBack = view.canGoBack()
+                        onArticle = !canGoBack || isSamePage(view.copyBackForwardList().getItemAtIndex(0)?.url, view.url)
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
@@ -99,13 +120,14 @@ internal actual fun PlatformWebView(url: String, onEvent: (WebEvent) -> Unit, mo
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean = true
                 }
                 saved.view = this
-                if (saved.restored?.let { restoreState(it) } == null) loadUrl(url)
+                if (saved.restored?.let { restoreState(it) } == null) loadUrl(url) else place.reopened()
             }
         },
-        modifier = modifier,
+        modifier = modifier.follow(place),
         update = { it.setBackgroundColor(background) },
         onRelease = { view ->
             if (saved.view === view) saved.view = null
+            place.page = null
             view.stopLoading()
             view.destroy()
         },

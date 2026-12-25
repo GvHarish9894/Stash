@@ -3,6 +3,7 @@ package com.techgv.stash.core.designsystem.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -152,7 +153,8 @@ fun ReaderTopBar(
  * blocks at [textStep] (0..3), with the floating A− / A+ group at the bottom end. With no blocks yet it draws skeleton
  * lines (the reader skeleton). [length] replaces the kicker's "N min read" (e.g. "18 min video"); [footnote] is an
  * optional line under the body. Links in the text call [onLinkClick] with their URL. [image] draws image blocks (the
- * reader feature loads them); without it an image shows its alt text. The text can be selected and copied.
+ * reader feature loads them); without it an image shows its alt text. The text can be selected and copied. [scroll] is
+ * where the reader is in it.
  */
 @Composable
 fun ReaderModeView(
@@ -160,6 +162,7 @@ fun ReaderModeView(
     textStep: Int,
     onTextStepChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
     length: String? = null,
     footnote: String? = null,
     onLinkClick: (String) -> Unit = {},
@@ -174,7 +177,7 @@ fun ReaderModeView(
     val bodyStyle = type.readerBody[step].let { it.copy(fontSize = body.sp, lineHeight = (it.lineHeight.value * body / it.fontSize.value).sp) }
     val gap = (16 + 2 * step).dp
     Box(modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             SelectionContainer {
                 Column(
                     Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = MaxReaderWidth).fillMaxWidth()

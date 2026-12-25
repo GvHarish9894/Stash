@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.model.ItemId
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Window sizes through the whole app: phone landscape (decision D29) and the expanded list-detail layout. */
 @OptIn(ExperimentalTestApi::class)
@@ -86,6 +88,36 @@ class WindowLayoutJourneyTest {
             test.onNode(keepReading).performScrollTo().assertIsDisplayed().performClick()
             waitFor(searchPill)
             test.onNode(emptyPane).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aRotationKeepsThePlaceInTheText() {
+        var id = ItemId("")
+        journeyTest(width = portrait.first, height = portrait.second, seed = {
+            settings { it.copy(readerModeDefault = true) }
+            id = saveFetched("https://example.org/Turned")
+            bus.dispatch(Command.OpenItem(id))
+        }) {
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of Turned", substring = true)
+            scrollText()
+            test.waitForIdle()
+            val left = textShare()
+            assertTrue(left in 0.05f..0.95f, "in the middle, $left")
+
+            for (size in listOf(landscape, portrait)) {
+                rotateTo(size)
+                waitForText("Paragraph 1 of Turned", substring = true)
+                test.waitForIdle()
+                assertEquals(left, textShare(), 0.01f)
+            }
+            // Turned without a new activity, as on iOS.
+            width = landscape.first
+            height = landscape.second
+            test.waitForIdle()
+            assertEquals(left, textShare(), 0.01f)
         }
     }
 
