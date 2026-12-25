@@ -64,6 +64,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		2D94A1C67B3E4F0895D1C6A7 /* Exceptions for "ShareExtension" folder in "iosApp" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				InboxWriter.swift,
+				SharedLink.swift,
+			);
+			target = 0E58C6D2D665C27EF0F75391 /* iosApp */;
+		};
 		6B4E4CC5AA57149AE8C3573C /* Exceptions for "ShareExtension" folder in "ShareExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -86,6 +94,13 @@
 				WidgetExtension.entitlements,
 			);
 			target = 343B0F4B45BDB87645E15B2E /* WidgetExtension */;
+		};
+		8F0B52E3A9D7461CB2E4F718 /* Exceptions for "iosApp" folder in "StashTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				SaveToStash.swift,
+			);
+			target = 188962F39C42B8F84CAF2C5E /* StashTests */;
 		};
 		B7125CAF585DC405311D7256 /* Exceptions for "ShareExtension" folder in "StashTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -116,6 +131,7 @@
 		4AF4E3032F3F7C02BF78929A /* ShareExtension */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				2D94A1C67B3E4F0895D1C6A7 /* Exceptions for "ShareExtension" folder in "iosApp" target */,
 				6B4E4CC5AA57149AE8C3573C /* Exceptions for "ShareExtension" folder in "ShareExtension" target */,
 				B7125CAF585DC405311D7256 /* Exceptions for "ShareExtension" folder in "StashTests" target */,
 			);
@@ -141,6 +157,7 @@
 		C3B60A70A77EEEF9060E1D6A /* iosApp */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				8F0B52E3A9D7461CB2E4F718 /* Exceptions for "iosApp" folder in "StashTests" target */,
 				FEC48B4EB7CA7311C98C10FF /* Exceptions for "iosApp" folder in "iosApp" target */,
 			);
 			path = iosApp;
