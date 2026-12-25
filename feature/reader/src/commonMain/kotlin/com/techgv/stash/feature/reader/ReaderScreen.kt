@@ -145,7 +145,9 @@ fun ReaderScreen(
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     val item = state.item
                     when {
-                        item == null || state.readerMode == null -> Unit
+                        state.readerMode == null -> Unit
+                        // Still being read: in reader mode already the page's own colour, or a sepia page would start dark.
+                        item == null -> if (state.readerMode) ProvideReaderColors(state.background) { Box(Modifier.fillMaxSize().background(Stash.colors.bg)) }
                         state.readerMode -> ReaderModeContent(item, state, onIntent)
                         else -> {
                             val url = httpsUrl(item.url)
@@ -183,7 +185,8 @@ private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (Re
     val onTextOptions = { onIntent(ReaderIntent.OpenTextOptions) }
     when (val article = state.article) {
         is ArticleState.Ready -> ProvideReaderColors(state.background) {
-            val place = rememberTextPlace(state.startAt, lines = state.textStep) { onIntent(ReaderIntent.Scrolled(it)) }
+            val lines = listOf(state.textStep, state.font, state.lineSpacing)
+            val place = rememberTextPlace(state.startAt, lines) { onIntent(ReaderIntent.Scrolled(it)) }
             ReaderModeView(
                 article.article, state.textStep, onTextStep, place.modifier, place.scroll,
                 onLinkClick = { onIntent(ReaderIntent.OpenLink(it)) },

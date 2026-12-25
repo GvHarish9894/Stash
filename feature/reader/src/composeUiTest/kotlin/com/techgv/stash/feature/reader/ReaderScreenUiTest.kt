@@ -552,6 +552,22 @@ class ReaderScreenUiTest {
     }
 
     @Test
+    fun aHalfReadSepiaArticleNeverShowsTheNightPageFirst() = androidx.compose.ui.test.v2.runComposeUiTest {
+        mainClock.autoAdvance = false
+        val ready = halfRead().copy(background = ReaderBackground.Sepia)
+        var state by mutableStateOf(ready.copy(item = null, article = ArticleState.Loading))
+        setContent { Screen(state, theme = ThemeMode.Night) }
+        val night = stashColors(dark = true, Accent.Leather).bg.toArgb()
+        val steps = mapOf("the item is being read" to state, "the article is being read" to ready.copy(article = ArticleState.Loading), "the article" to ready)
+        for ((name, step) in steps) {
+            state = step
+            mainClock.advanceTimeByFrame()
+            val size = onRoot().fetchSemanticsNode().size
+            assertFalse(night in pixels(Rect(0f, size.height / 2f, size.width.toFloat(), size.height.toFloat())), name)
+        }
+    }
+
+    @Test
     fun scrollingReportsTheShareOfTheText() = runComposeUiTest {
         show(halfRead())
         waitForIdle()
@@ -572,11 +588,14 @@ class ReaderScreenUiTest {
     @Test
     fun textThatBreaksItsLinesAnewKeepsItsShareAndIsNotTakenForAScroll() = runComposeUiTest {
         var width by mutableStateOf(390.dp)
-        var state by mutableStateOf(halfRead())
+        var state by mutableStateOf(halfRead(paragraphs + paragraphs)) // long enough for a scroll before each change
         setContent { Screen(state, width = width) }
         waitForIdle()
-        // Larger and smaller text, longer and shorter lines, each after the user has scrolled.
-        val changes = listOf({ state = state.copy(textStep = 3) }, { width = 700.dp }, { state = state.copy(textStep = 0) }, { width = 390.dp })
+        // Larger and smaller text, longer and shorter lines, another font and line spacing, each after the user has scrolled.
+        val changes = listOf(
+            { state = state.copy(textStep = 3) }, { width = 700.dp }, { state = state.copy(textStep = 0) }, { width = 390.dp },
+            { state = state.copy(font = ReaderFont.Sans) }, { state = state.copy(lineSpacing = ReaderLineSpacing.Loose) },
+        )
         for ((n, change) in changes.withIndex()) {
             val share = userScrolls()
             val length = scrolled().second
