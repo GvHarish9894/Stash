@@ -5,7 +5,8 @@ import com.techgv.stash.core.model.PickedFile
 /**
  * The system's file dialogs: the Storage Access Framework on Android, `UIDocumentPickerViewController` on iOS. No
  * storage permission is involved: the app sees only the file the user picks. Safe to call from any thread, one dialog
- * at a time. Both functions throw when the dialog cannot be shown.
+ * at a time. Both functions throw when the dialog cannot be shown. A dialog that goes away without an answer counts as
+ * cancelled.
  */
 interface FilePicker {
     /** Lets the user pick a file of one of [mimeTypes] (`application/json`, `text/csv`, …). Null when they cancel. */
