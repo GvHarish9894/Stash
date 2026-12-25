@@ -2,6 +2,7 @@ package com.techgv.stash.core.testing
 
 import com.techgv.stash.core.domain.BackupRepository
 import com.techgv.stash.core.domain.BackupResult
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.Connected
@@ -116,7 +117,9 @@ class FakeShelfTransfer(
  */
 class FakeBackupRepository(private val settings: FakeSettingsRepository = FakeSettingsRepository()) : BackupRepository {
     var availability = BackupAvailability.Available
-    override val running = MutableStateFlow(false)
+
+    /** Set it to what goes on without this screen: a scheduled backup, or a restore the user walked away from. */
+    override val work = MutableStateFlow<BackupWork?>(null)
     val calls = mutableListOf<String>()
     var failure: BackupProblem? = null
 

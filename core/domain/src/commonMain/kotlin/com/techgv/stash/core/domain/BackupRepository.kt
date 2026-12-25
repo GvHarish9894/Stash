@@ -13,16 +13,23 @@ import kotlinx.coroutines.flow.StateFlow
 interface BackupRepository {
     suspend fun availability(): BackupAvailability
 
-    /** True while a backup runs, also one that the schedule started. */
-    val running: StateFlow<Boolean>
+    /**
+     * What is going on, whoever asked for it: also the schedule, and a screen the user has left meanwhile. Null when
+     * nothing is. Only one thing goes on at a time; the functions below wait for it.
+     */
+    val work: StateFlow<BackupWork?>
 
     /**
-     * Lets the user pick an account and agree, if they still have to, and switches the backup on. Null when they did not
-     * agree; the backup then stays off, as it does after an exception.
+     * Switches the backup on. Without a connected account, or when its access was lost, the user picks one and agrees; null
+     * when they did not. The backup then stays off, as it does after an exception. Once they agreed it runs to the end even
+     * if the caller is cancelled.
      */
     suspend fun connect(): Connected?
 
-    /** Switches the backup off, stops its schedule and gives the permission back. The backups stay in the storage. */
+    /**
+     * Switches the backup off, stops its schedule and forgets the account, even if the caller is cancelled. The backups
+     * stay in the storage, and so does the permission: giving it back may delete them.
+     */
     suspend fun disconnect()
 
     /** Backs up whatever the interval and the network choice say. Runs to the end even if the caller is cancelled. */
@@ -37,6 +44,8 @@ interface BackupRepository {
     /** [ShelfTransfer.import] of what [open] found. No backup starts meanwhile. */
     suspend fun restore(content: ImportContent): ImportResult
 }
+
+enum class BackupWork { Connecting, BackingUp, Listing, Opening, Restoring, Disconnecting }
 
 /** [offer]: the shelf is empty and this is the newest backup, so ask whether to restore it. */
 data class Connected(val offer: StoredBackup?)

@@ -18,7 +18,9 @@ internal class FakeBackupBackend : BackupBackend {
 
     /** Who agrees when asked; null: the user declines. */
     var account: String? = "reader@example.com"
-    var connected = false
+
+    /** The account each connect asked for; null: a free choice. */
+    val askedFor = mutableListOf<String?>()
 
     /** The name of every call, in order. */
     val calls = mutableListOf<String>()
@@ -45,9 +47,10 @@ internal class FakeBackupBackend : BackupBackend {
 
     override suspend fun availability() = BackupAvailability.Available
 
-    override suspend fun connect(): String? = call("connect") { account.also { connected = it != null } }
-
-    override suspend fun disconnect() = call("disconnect") { connected = false }
+    override suspend fun connect(account: String?): String? = call("connect") {
+        askedFor += account
+        this.account
+    }
 
     override suspend fun list(): List<StoredBackup> = call("list") { stored.map { it.backup } }
 

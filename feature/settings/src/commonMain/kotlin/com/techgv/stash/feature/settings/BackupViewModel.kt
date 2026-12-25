@@ -10,6 +10,7 @@ import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.domain.BackupPolicy
 import com.techgv.stash.core.domain.BackupRepository
 import com.techgv.stash.core.domain.BackupResult
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
@@ -65,13 +66,12 @@ class BackupViewModel(
     /** What [BackupState.restoreConfirm] asks about. */
     private var checked: ImportContent? = null
 
-    val state: StateFlow<BackupState> = combine(settings.preferences, backups.running, ui) { prefs, running, ui ->
-        val now = clock.now()
+    val state: StateFlow<BackupState> = combine(settings.preferences, backups.work, ui) { prefs, work, ui ->
         ui.copy(
             prefs = prefs.backup,
-            lastBackup = prefs.backup.lastSuccess?.let { relativeTime(it.at, now, zones.zone()) },
-            problem = BackupPolicy.problemToTell(prefs.backup.lastFailure, now),
-            work = ui.work ?: BackupWork.BackingUp.takeIf { running },
+            lastBackup = prefs.backup.lastSuccess?.let { relativeTime(it.at, clock.now(), zones.zone()) },
+            problem = BackupPolicy.problemToTell(prefs.backup.lastFailure, clock.now()),
+            work = ui.work ?: work,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupState())
 

@@ -3,14 +3,12 @@ package com.techgv.stash.feature.settings
 import androidx.compose.runtime.Immutable
 import com.techgv.stash.core.designsystem.presentation.RelativeTime
 import com.techgv.stash.core.designsystem.presentation.UiText
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.BackupPreferences
 import com.techgv.stash.core.model.BackupProblem
 import com.techgv.stash.core.model.StoredBackup
 import kotlinx.datetime.LocalDate
-
-/** What is going on with the backup, also when the schedule started it. The rows that need the storage wait meanwhile. */
-enum class BackupWork { Connecting, BackingUp, Listing, Opening, Restoring, Disconnecting }
 
 /** A backup to choose, with the local date it was made on. */
 @Immutable
@@ -26,6 +24,7 @@ data class BackupState(
     val lastBackup: RelativeTime? = null,
     /** What the user has to look at before backups go on. */
     val problem: BackupProblem? = null,
+    /** What is going on, also without this screen. The rows that need the storage wait meanwhile. */
     val work: BackupWork? = null,
     /** The shelf is empty: "Restore 1,240 links from Nov 10, 2026?" It stays while that backup is restored. */
     val offer: BackupChoice? = null,

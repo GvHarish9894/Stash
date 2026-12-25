@@ -9,17 +9,19 @@ import com.techgv.stash.core.model.StoredBackup
 import com.techgv.stash.core.network.DriveFiles
 import com.techgv.stash.core.platform.DriveAccess
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /** The user's own cloud storage, where [BackupEngine] keeps backups. Whatever fails throws a [BackupException]. */
 internal interface BackupBackend {
     suspend fun availability(): BackupAvailability
 
-    /** Lets the user pick an account and agree. The account's name to show, or null when they did not agree. */
-    suspend fun connect(): String?
-
-    /** Gives the permission back. The backups stay. */
-    suspend fun disconnect()
+    /**
+     * Makes sure of the permission of [account], or lets the user pick one when it is null. Returns the name of the account
+     * that agreed, or null when none did. Once one agreed it runs to the end even if the caller is cancelled.
+     */
+    suspend fun connect(account: String?): String?
 
     /** Every backup, the last stored first by the storage's own clock: the device's may have been wrong. */
     suspend fun list(): List<StoredBackup>
@@ -44,14 +46,10 @@ internal class DriveBackend(
 
     override suspend fun availability(): BackupAvailability = access.availability()
 
-    override suspend fun connect(): String? {
+    override suspend fun connect(account: String?): String? {
+        val token = access.request(account) ?: return null
         // The account's name, which later tokens are asked for with, comes from Drive: this first one asks for it.
-        val token = access.request() ?: return null
-        return DriveFiles(client) { rejected -> token.takeIf { rejected == null } }.email()
-    }
-
-    override suspend fun disconnect() {
-        account()?.let { access.revoke(it) }
+        return withContext(NonCancellable) { DriveFiles(client) { rejected -> token.takeIf { rejected == null } }.email() }
     }
 
     override suspend fun list(): List<StoredBackup> = files.list()

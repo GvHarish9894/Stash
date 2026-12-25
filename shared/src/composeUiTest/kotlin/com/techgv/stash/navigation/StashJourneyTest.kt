@@ -374,7 +374,7 @@ class StashJourneyTest {
     fun aBackupThatCannotBeConnectedSaysSoAndStaysOffAlsoAfterLeavingSettings() = journeyTest {
         val drive = koin.get<DriveAccess>() as FakeDriveAccess
         val switch = hasText("Back up to Google Drive") and isToggleable()
-        drive.agrees = false
+        drive.picks = null
         test.onNodeWithContentDescription("Settings").performClick()
         settingsRow("Back up to Google Drive")
         test.onNode(switch).assertIsOff().performClick()
@@ -382,7 +382,7 @@ class StashJourneyTest {
         test.onNode(switch).assertIsOff()
 
         // The user agrees, but no Drive answers: the mock network serves pages.
-        drive.agrees = true
+        drive.picks = "reader@example.com"
         test.onNode(switch).performClick()
         waitForText("Couldn't connect to Google Drive, so nothing is backed up.")
         test.onNode(switch).assertIsOff()

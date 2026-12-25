@@ -13,10 +13,12 @@ import com.techgv.stash.core.database.writeTransaction
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportContent
 import com.techgv.stash.core.domain.LinkCapture
 import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ReminderText
 import com.techgv.stash.core.domain.ReminderTextRenderer
+import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.Operation
@@ -51,6 +53,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -59,6 +62,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.io.IOException
 import okio.FileSystem
@@ -98,6 +102,9 @@ internal class TestData(
 
     /** Runs before each apply reaches the scheduler, for example to hold one apply back. */
     var beforeApply: (suspend () -> Unit)? = null
+
+    /** Runs before a restored backup is imported, while the engine is already at it. */
+    var beforeRestore: suspend () -> Unit = {}
     val connectivity = FakeConnectivity()
     val appScope = CoroutineScope(scope.backgroundScope.coroutineContext + Job(scope.backgroundScope.coroutineContext.job))
 
@@ -148,8 +155,17 @@ internal class TestData(
     val shelfTransfer: StashShelfTransfer by lazy {
         StashShelfTransfer(database, settings, LinkImporter(database, SequenceIdGenerator("imported"), clock, zones), clock, zones, effects, sync, appScope)
     }
+    private val heldUpTransfer by lazy {
+        object : ShelfTransfer by shelfTransfer {
+            // Like the import itself, not to be cancelled once it started.
+            override suspend fun import(content: ImportContent) = withContext(NonCancellable) {
+                beforeRestore()
+                shelfTransfer.import(content)
+            }
+        }
+    }
     val backups = BackupEngine(
-        backend(settings), lazy { shelfTransfer }, database, settings, effects, connectivity, DeviceInfo(device, "Test phone", "1.1.0"),
+        backend(settings), lazy { heldUpTransfer }, database, settings, effects, connectivity, DeviceInfo(device, "Test phone", "1.1.0"),
         { "installation-${Random.nextLong().toULong()}" }, clock, zones, backupDirectory,
     )
     val sync: StashSync = StashSync(inboxOrFailure, bus, metadata, downloader, database, settings, clock, effects, jobsOrFailure, ticks, backups, maxCacheBytes = 10_000)

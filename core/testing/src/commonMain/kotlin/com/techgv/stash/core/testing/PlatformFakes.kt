@@ -105,11 +105,18 @@ class FakeConnectivity(var online: Boolean = true, var unmetered: Boolean = fals
 }
 
 /**
- * Hands out `token-1`, `token-2`, … [agrees] scripts the user's answer to Google's dialog; clear [granted] to take the
- * permission away behind the app's back.
+ * Hands out tokens that name their account: `reader@example.com#1`, `reader@example.com#2`, … [picks] is the account the
+ * user picks and agrees with in Google's dialog, null when they leave it.
  */
-class FakeDriveAccess(var availability: BackupAvailability = BackupAvailability.Available, var agrees: Boolean = true) : DriveAccess {
-    var granted = false
+class FakeDriveAccess(
+    var availability: BackupAvailability = BackupAvailability.Available,
+    var picks: String? = "reader@example.com",
+) : DriveAccess {
+    /** Accounts that gave the permission. Take one out to have it lost behind the app's back. */
+    val granted = mutableSetOf<String>()
+
+    /** Every time Google's dialog showed, with the account it was for; null for a free choice. */
+    val dialogs = mutableListOf<String?>()
 
     /** Every account [token] was asked for, and every token it was told was refused. */
     val accounts = mutableListOf<String>()
@@ -118,20 +125,19 @@ class FakeDriveAccess(var availability: BackupAvailability = BackupAvailability.
 
     override suspend fun availability(): BackupAvailability = availability
 
-    override suspend fun request(): String? {
-        granted = agrees
-        return next()
+    override suspend fun request(account: String?): String? {
+        if (account != null && account in granted) return next(account)
+        dialogs += account
+        val picked = picks ?: return null
+        granted += picked
+        return next(picked)
     }
 
     override suspend fun token(account: String, rejected: String?): String? {
         accounts += account
         rejected?.let { this.rejected += it }
-        return next()
+        return if (account in granted) next(account) else null
     }
 
-    override suspend fun revoke(account: String) {
-        granted = false
-    }
-
-    private fun next(): String? = if (granted) "token-${++tokens}" else null
+    private fun next(account: String) = "$account#${++tokens}"
 }

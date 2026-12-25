@@ -6,6 +6,7 @@ import com.techgv.stash.core.designsystem.presentation.UiText
 import com.techgv.stash.core.designsystem.presentation.plural
 import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.domain.BackupResult
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.domain.Connected
 import com.techgv.stash.core.domain.ImportCheck
 import com.techgv.stash.core.domain.ImportContent
@@ -154,12 +155,15 @@ class BackupViewModelTest {
     }
 
     @Test
-    fun aBackupTheScheduleStartedShowsToo() = runTest(dispatcher) {
+    fun whatGoesOnWithoutThisScreenShowsToo() = runTest(dispatcher) {
+        // A backup of the schedule, or a restore that went on after the user left Settings.
         val env = env(on)
-        env.backups.running.value = true
-        runCurrent()
-        assertEquals(BackupWork.BackingUp, env.state.work)
-        env.backups.running.value = false
+        for (work in listOf(BackupWork.BackingUp, BackupWork.Opening, BackupWork.Restoring)) {
+            env.backups.work.value = work
+            runCurrent()
+            assertEquals(work, env.state.work)
+        }
+        env.backups.work.value = null
         runCurrent()
         assertNull(env.state.work)
     }
@@ -463,12 +467,12 @@ class BackupViewModelTest {
     @Test
     fun aFailedDisconnectSaysSoAndStaysConnected() = runTest(dispatcher) {
         val env = env(on)
-        env.backups.failure = BackupProblem.Offline
+        env.backups.failure = BackupProblem.Other
         send(env, BackupIntent.Disconnect)
         send(env, BackupIntent.ConfirmDisconnect)
         assertTrue(env.state.prefs.on)
         assertFalse(env.state.disconnectConfirm)
-        assertEquals(text(Res.string.toast_backup_offline), env.state.toast)
+        assertEquals(text(Res.string.toast_backup_failed), env.state.toast)
     }
 
     // ---- back and messages ---------------------------------------------------------------------------------------
@@ -479,8 +483,8 @@ class BackupViewModelTest {
         env.backups.stored = listOf(stored("a"))
         env.backups.opened = { ImportCheck.Ready(content()) }
         send(env, BackupIntent.ToggleBackups)
-        send(env, BackupIntent.Disconnect)
         send(env, BackupIntent.Choose(choice(stored("a"))))
+        send(env, BackupIntent.Disconnect)
         send(env, BackupIntent.CloseTopLayer)
         assertNull(env.state.restoreConfirm)
         assertTrue(env.state.disconnectConfirm)

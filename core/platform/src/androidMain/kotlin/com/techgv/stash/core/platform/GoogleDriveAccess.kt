@@ -10,7 +10,6 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
@@ -37,9 +36,9 @@ class GoogleDriveAccess(private val context: Context) : DriveAccess {
         if (status == ConnectionResult.SUCCESS) BackupAvailability.Available else BackupAvailability.NoPlayServices
     }
 
-    override suspend fun request(): String? = try {
+    override suspend fun request(account: String?): String? = try {
         failuresAsProblems {
-            val result = client.authorize(authorization(account = null)).await()
+            val result = client.authorize(authorization(account)).await()
             val dialog = result.dialog ?: return@failuresAsProblems result.token
             val answer = showActivityDialog(KEY, ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(dialog.intentSender).build())
             answer?.data?.let { client.getAuthorizationResultFromIntent(it).token }
@@ -51,19 +50,17 @@ class GoogleDriveAccess(private val context: Context) : DriveAccess {
     override suspend fun token(account: String, rejected: String?): String? = failuresAsProblems {
         // Play services would hand out the cached one again.
         if (rejected != null) client.clearToken(ClearTokenRequest.builder().setToken(rejected).build()).await()
-        val result = client.authorize(authorization(Account(account, GoogleAuthUtil.GOOGLE_ACCOUNT_TYPE))).await()
+        val result = client.authorize(authorization(account)).await()
         result.token.takeIf { result.dialog == null }
     }
 
-    override suspend fun revoke(account: String) {
-        failuresAsProblems {
-            val request = RevokeAccessRequest.builder().setAccount(Account(account, GoogleAuthUtil.GOOGLE_ACCOUNT_TYPE)).setScopes(listOf(APP_FOLDER))
-            client.revokeAccess(request.build()).await()
-        }
+    private fun authorization(account: String?): AuthorizationRequest {
+        val request = AuthorizationRequest.builder().setRequestedScopes(listOf(APP_FOLDER))
+        // Play services remember the account picked last and would take it again without a word.
+        if (account == null) request.setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT)
+        else request.setAccount(Account(account, GoogleAuthUtil.GOOGLE_ACCOUNT_TYPE))
+        return request.build()
     }
-
-    private fun authorization(account: Account?): AuthorizationRequest =
-        AuthorizationRequest.builder().setRequestedScopes(listOf(APP_FOLDER)).apply { account?.let(::setAccount) }.build()
 
     private val AuthorizationResult.dialog: PendingIntent? get() = if (hasResolution()) pendingIntent else null
 

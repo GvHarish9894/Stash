@@ -49,7 +49,8 @@ Under **Google Auth Platform** (<https://console.cloud.google.com/auth/overview>
 https://www.googleapis.com/auth/drive.appdata
 ```
 
-It covers only the app's own hidden folder. Google lists it as non-sensitive, so no verification is needed.
+It covers only the app's own hidden folder. Google lists it as non-sensitive; such scopes "only require basic OAuth
+App Verification". The console says under **Verification Center** whether anything is left to do.
 
 ## 5. Two Android clients
 
@@ -65,22 +66,24 @@ Nothing has to be downloaded or copied from there. A new client can take from fi
 ## 6. Check it once with a real account
 
 Nothing behind Google's dialog could be tested before this setup, so go through it before the first release that has the
-backup. Use a phone or emulator with Google Play services and a Google account.
+backup. Use a phone or emulator with Google Play services, best with two Google accounts.
 
 | # | Do | Expect |
 |---|---|---|
 | 1 | Save two links, switch the backup on, pick an account and agree | "Connected as …" with the right e-mail; on Wi-Fi "Last backup: just now · 2 links" within a minute |
-| 2 | Switch it on again on a phone with two Google accounts, and pick the second | That e-mail shows, and later backups go on without a dialog |
-| 3 | Leave Google's dialog with Back | A message, and the switch is off |
-| 4 | **Disconnect, then connect the same account again and open "Restore from a backup"** | **The earlier backup is still listed.** See below |
-| 5 | Clear the app's data, connect again | "Restore 2 links from …?" before anything else; Restore brings both back |
-| 6 | "Back up now" twice | "Backed up 2 links", then "Nothing new since the last backup" |
-| 7 | On a second phone or install: save another link, back up, look at the list on the first | Both installations are listed, each with its device's name |
-| 8 | Remove Stash at <https://myaccount.google.com/connections>, then "Back up now" | "Backup is paused … Tap to connect again", and connecting again works |
+| 2 | Leave Google's dialog with Back instead | A message, and the switch is off |
+| 3 | Switch it off and on again | On at once, without a dialog |
+| 4 | Disconnect, then switch it on again | Google asks which account, although it still knows the first. With the other one: its e-mail, and a backup of its own |
+| 5 | Disconnect, connect the first account again, open "Restore from a backup" | The earlier backups are still listed |
+| 6 | Clear the app's data, connect again | "Restore 2 links from …?" before anything else; Restore brings both back |
+| 7 | "Back up now" twice | "Backed up 2 links", then "Nothing new since the last backup" |
+| 8 | On a second phone: save another link, back up, look at the list on the first | Both phones are listed, each with its name |
 | 9 | Leave the phone overnight on Wi-Fi after saving a link | A backup from the night |
-| 10 | The same steps 1 and 6 with the release APK | The same |
+| 10 | Steps 1 and 7 with the release APK | The same |
+| 11 | Last: remove Stash at <https://myaccount.google.com/connections>, then "Back up now" | "Backup is paused … Tap to connect again", and connecting again works. **Are the earlier backups still listed? Write the answer down** |
 
-**Step 4 decides about data.** Google's documentation says that the hidden folder is deleted when a user "uninstalls" an app
-from their Drive. It does not say whether giving the permission back, as Disconnect does, counts as that. Stash tells the user
-that the backups stay. If they are gone after step 4, do not release it like this: remove the call
-`backend.disconnect()` in `BackupEngine.disconnect`, so that Stash forgets the account without giving the permission back.
+**Step 11 answers a question for a later version.** Google says of the hidden folder: "The application data folder is deleted
+when a user uninstalls your app from their My Drive." It does not say whether taking away the app's access counts as that. So
+Disconnect does not give the permission back: it forgets the account on this phone, and tells the user that they can remove the
+access in their Google account, which may delete the backups. If the backups survive step 11, a later version can give the
+permission back by itself.

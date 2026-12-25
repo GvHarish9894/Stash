@@ -19,12 +19,22 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-/** As much of the Drive API as `DriveFiles` uses, in memory, for one account. [refused] tokens get a 401. */
-internal class FakeDrive(private val email: String = "reader@example.com") {
+/**
+ * As much of the Drive API as `DriveFiles` uses, in memory. A token names its account, as `FakeDriveAccess` makes them;
+ * [refused] ones get a 401.
+ */
+internal class FakeDrive {
     class File(val properties: JsonObject, val createdAt: Instant, val content: ByteArray)
 
-    val files = LinkedHashMap<String, File>()
+    private val accounts = HashMap<String, LinkedHashMap<String, File>>()
+
+    /** What [account] has in the app's folder. */
+    fun files(account: String = "reader@example.com"): LinkedHashMap<String, File> = accounts.getOrPut(account) { LinkedHashMap() }
+
     val refused = mutableSetOf<String>()
+
+    /** Runs before a request to this path is answered. */
+    var before: suspend (path: String) -> Unit = {}
     private val sessions = HashMap<String, JsonObject>()
     private var ids = 0
     private var clock = Instant.parse("2026-11-01T00:00:00Z")
@@ -34,10 +44,13 @@ internal class FakeDrive(private val email: String = "reader@example.com") {
     private suspend fun MockRequestHandleScope.answer(request: HttpRequestData): HttpResponseData {
         val token = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
         if (token == null || token in refused) return json("{}", HttpStatusCode.Unauthorized)
+        val account = token.substringBefore('#')
+        val files = files(account)
         val path = request.url.encodedPath
+        before(path)
         val id = path.substringAfterLast('/')
         return when {
-            path == "/drive/v3/about" -> json("""{"user":{"emailAddress":"$email"}}""")
+            path == "/drive/v3/about" -> json("""{"user":{"emailAddress":"$account"}}""")
             path == "/upload/drive/v3/files" && request.method == HttpMethod.Post -> {
                 val session = "session-${++ids}"
                 sessions[session] = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
@@ -48,7 +61,7 @@ internal class FakeDrive(private val email: String = "reader@example.com") {
                 files["file-${++ids}"] = File(sessions.getValue(id)["appProperties"]!!.jsonObject, clock, request.body.toByteArray())
                 json("""{"id":"file-$ids"}""")
             }
-            path == "/drive/v3/files" -> json(listing())
+            path == "/drive/v3/files" -> json(listing(files))
             id !in files -> json("{}", HttpStatusCode.NotFound)
             request.method == HttpMethod.Delete -> {
                 files.remove(id)
@@ -58,7 +71,7 @@ internal class FakeDrive(private val email: String = "reader@example.com") {
         }
     }
 
-    private fun listing(): String {
+    private fun listing(files: Map<String, File>): String {
         val listed = files.map { (id, file) ->
             JsonObject(mapOf("id" to JsonPrimitive(id), "createdTime" to JsonPrimitive(file.createdAt.toString()), "appProperties" to file.properties))
         }

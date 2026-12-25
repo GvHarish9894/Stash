@@ -4,6 +4,7 @@ import com.techgv.stash.core.database.StashDatabase
 import com.techgv.stash.core.domain.BackupPolicy
 import com.techgv.stash.core.domain.BackupRepository
 import com.techgv.stash.core.domain.BackupResult
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.domain.Connected
 import com.techgv.stash.core.domain.IdGenerator
 import com.techgv.stash.core.domain.ImportCheck
@@ -72,17 +73,24 @@ internal class BackupEngine(
     private val outgoing = directory / "stash-backup.json.gz"
     private val incoming = directory / "stash-restore.json.gz"
 
-    // Backing up, restoring, connecting and disconnecting wait for each other.
+    // One thing at a time: they share the storage, the account and the two files.
     private val turn = Mutex()
-    private val runs = MutableStateFlow(false)
-    override val running: StateFlow<Boolean> = runs
+    private val current = MutableStateFlow<BackupWork?>(null)
+    override val work: StateFlow<BackupWork?> = current
+
+    /** What [open] found last, whose file is still there for [restore]. */
+    private var opened: ImportContent? = null
 
     override suspend fun availability(): BackupAvailability = backend.availability()
 
-    override suspend fun connect(): Connected? = asking {
-        turn.withLock {
-            val account = backend.connect() ?: return@withLock null
-            // Every request from here on needs it. What was backed up before counts only for the account it went to.
+    override suspend fun connect(): Connected? = taking(BackupWork.Connecting) {
+        val before = settings.preferences.first().backup
+        // One that lost its access is not asked for again: it may have left the device, or the user wants another.
+        val known = before.account.takeIf { before.lastFailure?.problem != BackupProblem.AccessLost }
+        val account = backend.connect(known) ?: return@taking null
+        // The user agreed. Leaving Settings now does not take that back.
+        withContext(NonCancellable) {
+            // Every request from here on needs the account. What was backed up before counts only for the one it went to.
             change { it.copy(account = account, lastSuccess = it.lastSuccess.takeIf { _ -> it.account == account }, lastFailure = null) }
             val stored = backend.list()
             val installation = installationId()
@@ -92,15 +100,8 @@ internal class BackupEngine(
         }
     }
 
-    override suspend fun disconnect() = asking {
-        turn.withLock {
-            try {
-                backend.disconnect()
-            } catch (e: BackupException) {
-                // The permission is still there, and the user can try again. After any other failure they would be stuck
-                // with a backup they want gone.
-                if (e.problem == BackupProblem.Offline) throw e
-            }
+    override suspend fun disconnect() = withContext(NonCancellable) {
+        taking(BackupWork.Disconnecting) {
             effects.scheduleBackup(change { it.copy(on = false, account = null, lastSuccess = null, lastFailure = null) })
         }
     }
@@ -109,26 +110,22 @@ internal class BackupEngine(
         withContext(NonCancellable) { asking { turn.withLock { backUp(byHand = true) } } }
 
     /**
-     * For the schedule: backs up if one is due and the network is one the user allows. False when it failed in a way that
-     * may pass by itself: try again later. Unlike [backUpNow] it stops when the caller is cancelled, because the job is
-     * when it loses its network.
+     * For the schedule: backs up if one is due and the network is one the user allows. Waits for what is going on, which
+     * may fail, or change what there is to back up. False when it failed in a way that may pass by itself: try again
+     * later. Unlike [backUpNow] it stops when the caller is cancelled, because the job is when it loses its network.
      */
-    suspend fun backUpIfDue(): Boolean {
-        // Whoever has the turn is backing up already, or is about to change what there is to back up.
-        if (!turn.tryLock()) return true
+    suspend fun backUpIfDue(): Boolean = turn.withLock {
+        val backup = settings.preferences.first().backup
+        if (!BackupPolicy.isDue(backup, clock.now(), zones.zone()) { items.hasItems() && stamp() != backup.lastSuccess?.stamp }) return true
+        networkProblem(backup)?.let {
+            failed(it)
+            return false
+        }
         try {
-            val backup = settings.preferences.first().backup
-            if (!BackupPolicy.isDue(backup, clock.now(), zones.zone()) { items.hasItems() && stamp() != backup.lastSuccess?.stamp }) return true
-            networkProblem(backup)?.let {
-                failed(it)
-                return false
-            }
             asking { backUp(byHand = false) }
-            return true
+            true
         } catch (e: BackupException) {
-            return with(BackupPolicy) { e.problem.isForTheUser }
-        } finally {
-            turn.unlock()
+            with(BackupPolicy) { e.problem.isForTheUser }
         }
     }
 
@@ -140,7 +137,7 @@ internal class BackupEngine(
     /** Call with the [turn]. */
     private suspend fun backUp(byHand: Boolean): BackupResult {
         if (!items.hasItems()) return BackupResult.EmptyShelf
-        runs.value = true
+        current.value = BackupWork.BackingUp
         try {
             val backup = settings.preferences.first().backup
             val installation = installationId()
@@ -170,34 +167,35 @@ internal class BackupEngine(
             throw e
         } finally {
             files.delete(outgoing)
-            runs.value = false
+            current.value = null
         }
     }
 
-    override suspend fun list(): List<StoredBackup> = asking { backend.list() }
+    override suspend fun list(): List<StoredBackup> = taking(BackupWork.Listing) { backend.list() }
 
-    override suspend fun open(backup: StoredBackup): ImportCheck = asking {
-        if (backup.facts.formatVersion > StashExportFormat.VERSION) return@asking ImportCheck.NewerVersion
-        var ready = false
+    override suspend fun open(backup: StoredBackup): ImportCheck = taking(BackupWork.Opening) {
+        if (backup.facts.formatVersion > StashExportFormat.VERSION) return@taking ImportCheck.NewerVersion
+        opened = null
         try {
             files.sink(incoming).buffer().use { file -> backend.download(backup.id) { file.write(it) } }
             val check = transfer.value.check(Contents { files.source(incoming).gzip() })
             // What is no Stash export was searched for links like another app's file: here it is a damaged backup.
-            ready = check is ImportCheck.Ready && check.content.source == ImportSource.Stash
-            if (ready || check == ImportCheck.NewerVersion) check else ImportCheck.Unreadable
+            opened = (check as? ImportCheck.Ready)?.content?.takeIf { it.source == ImportSource.Stash }
+            if (opened != null || check == ImportCheck.NewerVersion) check else ImportCheck.Unreadable
         } finally {
             // What the import is to read stays until [restore] has read it, or the next one takes its place.
-            if (!ready) files.delete(incoming)
+            if (opened == null) files.delete(incoming)
         }
     }
 
-    override suspend fun restore(content: ImportContent): ImportResult = withContext(Dispatchers.IO) {
-        turn.withLock {
-            try {
-                transfer.value.import(content)
-            } finally {
-                files.delete(incoming)
-            }
+    override suspend fun restore(content: ImportContent): ImportResult = taking(BackupWork.Restoring) {
+        // Another backup was opened since, and its file has taken the place of this one's.
+        if (content !== opened) return@taking ImportResult.Failed
+        try {
+            transfer.value.import(content)
+        } finally {
+            opened = null
+            files.delete(incoming)
         }
     }
 
@@ -229,6 +227,18 @@ internal class BackupEngine(
 
     private suspend fun change(transform: (BackupPreferences) -> BackupPreferences): BackupPreferences =
         settings.update { it.copy(backup = transform(it.backup)) }.backup
+
+    /** [asking] once everything else is over, with [work] shown meanwhile. */
+    private suspend fun <T> taking(work: BackupWork, block: suspend () -> T): T = asking {
+        turn.withLock {
+            current.value = work
+            try {
+                block()
+            } finally {
+                current.value = null
+            }
+        }
+    }
 
     /**
      * Runs [block], which may read and write files, off the main thread. Whatever fails comes out as a [BackupException],

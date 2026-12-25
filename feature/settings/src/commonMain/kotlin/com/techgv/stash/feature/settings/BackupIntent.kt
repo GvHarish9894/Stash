@@ -3,10 +3,10 @@ package com.techgv.stash.feature.settings
 import com.techgv.stash.core.model.BackupFrequency
 
 sealed interface BackupIntent {
-    /** On asks Google for the permission, unless it is still there. Off only stops the backups. */
+    /** On asks Google for the permission, unless the connected account still gives it. Off only stops the backups. */
     data class Switch(val on: Boolean) : BackupIntent
 
-    /** The permission is gone: ask again. */
+    /** The permission is gone: ask again, for this account or another. */
     data object Reconnect : BackupIntent
     data object BackUpNow : BackupIntent
     data class SetFrequency(val frequency: BackupFrequency) : BackupIntent

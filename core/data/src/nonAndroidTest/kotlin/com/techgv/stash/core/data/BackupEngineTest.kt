@@ -2,6 +2,7 @@ package com.techgv.stash.core.data
 
 import com.techgv.stash.core.domain.BackupPolicy
 import com.techgv.stash.core.domain.BackupResult
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.Connected
 import com.techgv.stash.core.domain.ImportCheck
@@ -24,13 +25,15 @@ import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.Buffer
 import okio.FileSystem
@@ -411,20 +414,37 @@ class BackupEngineTest {
     }
 
     @Test
-    fun aRunThatIsAlreadyGoingIsNotStartedTwice() = runTest {
+    fun aRunWaitsForTheOneThatIsGoingAndThenFindsNothingLeftToDo() = runTest {
         val phone = connectedPhone()
         val holdUp = HoldUp()
         phone.cloud.before = { if (it == "upload") holdUp.pass() }
+        lateinit var later: Deferred<Boolean>
         lateinit var byHand: Deferred<BackupResult>
         val first = holdUp.during({ phone.backups.backUpIfDue() }) {
-            assertTrue(phone.backups.running.value)
-            assertTrue(phone.backups.backUpIfDue())
+            assertEquals(BackupWork.BackingUp, phone.backups.work.value)
+            later = async { phone.backups.backUpIfDue() }
             byHand = async { phone.backups.backUpNow() }
         }
         assertTrue(first.await())
-        assertEquals(BackupResult.UpToDate, byHand.await(), "it waited and found nothing left to do")
+        assertTrue(later.await())
+        assertEquals(BackupResult.UpToDate, byHand.await())
         assertEquals(1, phone.cloud.ids.size)
-        assertFalse(phone.backups.running.value)
+        assertNull(phone.backups.work.value)
+    }
+
+    @Test
+    fun aRunThatWaitedForOneThatDiedTakesItsPlace() = runTest {
+        val phone = connectedPhone()
+        val holdUp = HoldUp()
+        phone.cloud.before = { if (it == "upload") holdUp.pass() }
+        lateinit var later: Deferred<Boolean>
+        holdUp.during({ phone.backups.backUpIfDue() }) { first ->
+            later = async { phone.backups.backUpIfDue() }
+            runCurrent()
+            first.cancel()
+        }
+        assertTrue(later.await())
+        assertEquals(1, phone.cloud.ids.size, "not only on the next day")
     }
 
     @Test
@@ -437,7 +457,7 @@ class BackupEngineTest {
             assertEquals(if (byHand) 1 else 0, phone.cloud.ids.size, "by hand: $byHand")
             assertNull(phone.state().lastFailure, "being stopped is no failure")
             assertEquals(emptyList(), phone.leftovers())
-            assertFalse(phone.backups.running.value)
+            assertNull(phone.backups.work.value)
         }
     }
 
@@ -569,6 +589,54 @@ class BackupEngineTest {
     }
 
     @Test
+    fun onceTheUserAgreedLeavingTheScreenDoesNotStopConnecting() = runTest {
+        val phone = phone()
+        phone.insert(savedItem("a"))
+        val holdUp = HoldUp()
+        phone.cloud.before = { if (it == "list") holdUp.pass() }
+        holdUp.during({ phone.backups.connect() }) { caller ->
+            assertEquals(BackupWork.Connecting, phone.backups.work.value)
+            caller.cancel()
+        }
+        assertTrue(phone.state().on)
+        assertEquals("reader@example.com", phone.state().account)
+        assertNotNull(phone.jobs.backup)
+        assertNull(phone.backups.work.value)
+    }
+
+    @Test
+    fun leavingWhileGoogleStillAsksConnectsNothing() = runTest {
+        val phone = phone()
+        val holdUp = HoldUp()
+        phone.cloud.before = { if (it == "connect") holdUp.pass() }
+        holdUp.during({ phone.backups.connect() }) { caller -> caller.cancel() }
+        assertEquals(BackupPreferences(), phone.state())
+        assertNull(phone.jobs.backup)
+        phone.cloud.before = {}
+        assertNotNull(phone.backups.connect(), "and the next try is not held up by it")
+    }
+
+    @Test
+    fun theUserPicksTheAccountUnlessOneIsConnectedAndWorks() = runTest {
+        val phone = connectedPhone()
+        phone.choose { it.copy(on = false) }
+        phone.backups.connect()
+        assertEquals(listOf(null, "reader@example.com"), phone.cloud.askedFor, "switched off and on again: no question")
+
+        phone.cloud.failOn("list", BackupProblem.AccessLost)
+        phone.backups.backUpIfDue()
+        phone.cloud.before = {}
+        phone.backups.connect()
+        assertNull(phone.cloud.askedFor.last(), "the account whose access was lost may be gone")
+
+        phone.backups.disconnect()
+        phone.cloud.account = "other@example.com"
+        phone.backups.connect()
+        assertNull(phone.cloud.askedFor.last(), "after a disconnect it is a free choice, although Google still knows the last one")
+        assertEquals("other@example.com", phone.state().account)
+    }
+
+    @Test
     fun decliningOrFailingLeavesTheBackupOff() = runTest {
         val phone = phone()
         phone.cloud.account = null
@@ -618,18 +686,21 @@ class BackupEngineTest {
     }
 
     @Test
-    fun disconnectingGivesThePermissionBackAndKeepsTheBackups() = runTest {
+    fun disconnectingForgetsTheAccountAndKeepsTheBackupsAndTheChoices() = runTest {
         val phone = connectedPhone()
         phone.choose { it.copy(frequency = BackupFrequency.Weekly, wifiOnly = false) }
         phone.backups.backUpNow()
         val installation = phone.state().installationId
+        phone.connectivity.online = false
+        phone.cloud.calls.clear()
 
         phone.backups.disconnect()
 
-        assertFalse(phone.cloud.connected)
+        assertEquals(emptyList(), phone.cloud.calls, "it asks nothing of Google, so it works offline and leaves the permission alone")
         assertEquals(1, phone.cloud.ids.size)
         assertNull(phone.jobs.backup)
         assertEquals(BackupPreferences(frequency = BackupFrequency.Weekly, wifiOnly = false, installationId = installation), phone.state())
+        phone.connectivity.online = true
         assertTrue(phone.dayWithALink(1))
         assertEquals(1, phone.cloud.ids.size)
 
@@ -641,22 +712,21 @@ class BackupEngineTest {
     }
 
     @Test
-    fun withoutAConnectionDisconnectingFailsAndChangesNothing() = runTest {
+    fun leavingTheScreenDoesNotStopADisconnectThatWaitsForABackup() = runTest {
         val phone = connectedPhone()
-        val before = phone.state()
-        phone.cloud.failOn("disconnect", BackupProblem.Offline)
-        assertEquals(BackupProblem.Offline, problemOf { phone.backups.disconnect() })
-        assertEquals(before, phone.state())
-        assertNotNull(phone.jobs.backup)
-
-        // Google took the permission away already, or fails for good: the user still gets rid of it here.
-        for (problem in listOf(BackupProblem.AccessLost, BackupProblem.Other)) {
-            phone.backups.connect()
-            phone.cloud.failOn("disconnect", problem)
-            phone.backups.disconnect()
-            assertNull(phone.state().account, "$problem")
-            assertNull(phone.jobs.backup, "$problem")
+        val holdUp = HoldUp()
+        phone.cloud.before = { if (it == "upload") holdUp.pass() }
+        lateinit var screen: Job
+        holdUp.during({ phone.backups.backUpIfDue() }) {
+            screen = launch { phone.backups.disconnect() }
+            runCurrent()
+            screen.cancel()
         }
+        screen.join()
+        assertFalse(phone.state().on)
+        assertNull(phone.state().account)
+        assertNull(phone.state().lastSuccess)
+        assertNull(phone.jobs.backup)
     }
 
     @Test
@@ -752,18 +822,64 @@ class BackupEngineTest {
         phone.backups.backUpNow()
         val content = assertIs<ImportCheck.Ready>(phone.backups.open(phone.cloud.stored.first().backup)).content
         val holdUp = HoldUp()
-        val slow = ImportContent(ImportSource.Stash, 1, flow {
-            holdUp.pass()
-            content.links.collect { emit(it) }
-        })
-        holdUp.during({ phone.backups.restore(slow) }) {
-            phone.clock.advanceBy(1.days)
-            phone.cloud.calls.clear()
-            phone.settings.update { it.copy(theme = ThemeMode.Night) }
-            assertTrue(phone.backups.backUpIfDue())
+        phone.beforeRestore = holdUp::pass
+        phone.clock.advanceBy(1.days)
+        phone.settings.update { it.copy(theme = ThemeMode.Night) }
+        phone.cloud.calls.clear()
+        lateinit var due: Deferred<Boolean>
+        holdUp.during({ phone.backups.restore(content) }) {
+            due = async { phone.backups.backUpIfDue() }
+            runCurrent()
             assertEquals(emptyList(), phone.cloud.calls, "half a restored shelf is not worth a backup")
         }
-        phone.backups.backUpIfDue()
-        assertEquals(2, phone.cloud.ids.size)
+        assertTrue(due.await())
+        assertEquals(2, phone.cloud.ids.size, "it waited for the whole one")
+    }
+
+    /** Two backups of another phone, the newest with [links] links, the older with one more that was removed since. */
+    private suspend fun TestScope.cloudWithTwoBackups(links: Int): FakeBackupBackend {
+        val other = connectedPhone()
+        other.insert(savedItem("only-in-the-older", addedAt = FIXTURE_NOW - 20.days))
+        other.backups.backUpNow()
+        other.bus.dispatch(Command.Remove(ItemId("only-in-the-older")))
+        other.insert(*Array(links - 1) { savedItem("newer-$it", addedAt = FIXTURE_NOW - 10.days) })
+        other.backups.backUpNow()
+        return other.cloud
+    }
+
+    @Test
+    fun openingAnotherBackupWaitsForTheRestoreThatIsStillRunning() = runTest {
+        val cloud = cloudWithTwoBackups(links = 1_200)
+        val (newest, older) = cloud.stored.map { it.backup }
+        val phone = phone(cloud)
+        val content = assertIs<ImportCheck.Ready>(phone.backups.open(newest)).content
+        val holdUp = HoldUp()
+        phone.beforeRestore = holdUp::pass
+        lateinit var other: Deferred<ImportCheck>
+        val restored = holdUp.during({ phone.backups.restore(content) }) { screen ->
+            screen.cancel() // The user left Settings, came back and picked another backup.
+            assertEquals(BackupWork.Restoring, phone.backups.work.value, "so that the rows wait")
+            other = async { phone.backups.open(older) }
+            runCurrent()
+        }
+        assertTrue(restored.isCancelled)
+        assertEquals(1_200, phone.itemIds().count { phone.item(it)?.deletedAt == null }, "the first restore finished, and from its own file")
+        val ready = assertIs<ImportCheck.Ready>(other.await())
+        assertEquals(2, ready.content.linkCount)
+        phone.beforeRestore = {}
+        assertIs<ImportResult.Done>(phone.backups.restore(ready.content))
+        assertEquals(emptyList(), phone.leftovers())
+    }
+
+    @Test
+    fun aBackupWhoseFileAnotherOneReplacedIsNotRestoredFromIt() = runTest {
+        val cloud = cloudWithTwoBackups(links = 3)
+        val (newest, older) = cloud.stored.map { it.backup }
+        val phone = phone(cloud)
+        val first = assertIs<ImportCheck.Ready>(phone.backups.open(newest)).content
+        val second = assertIs<ImportCheck.Ready>(phone.backups.open(older)).content
+        assertEquals(ImportResult.Failed, phone.backups.restore(first))
+        assertEquals(emptyList(), phone.itemIds())
+        assertEquals(ImportResult.Done(imported = 2, alreadyThere = 0), phone.backups.restore(second))
     }
 }

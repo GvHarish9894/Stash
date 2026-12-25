@@ -25,6 +25,7 @@ import com.techgv.stash.core.designsystem.presentation.long
 import com.techgv.stash.core.designsystem.presentation.resolve
 import com.techgv.stash.core.designsystem.presentation.short
 import com.techgv.stash.core.designsystem.theme.Stash
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.BackupFrequency
 import com.techgv.stash.core.model.BackupProblem

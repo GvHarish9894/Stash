@@ -34,6 +34,7 @@ import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.designsystem.presentation.RelativeTime
 import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.designsystem.theme.StashTheme
+import com.techgv.stash.core.domain.BackupWork
 import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.BackupAvailability
@@ -279,7 +280,10 @@ class BackupRowsUiTest {
     fun disconnectingAsksInPlaceOfItsRow() = runComposeUiTest {
         val intents = show(on.copy(disconnectConfirm = true))
         reveal("Disconnect reader@example.com?").assertIsDisplayed().assertIsFocused()
-        reveal("Stash stops backing up. The backups you have stay in your Google Drive.").assertIsDisplayed()
+        reveal(
+            "Stash stops backing up. Your backups stay in your Google Drive. You can remove Stash's access in your Google account's " +
+                "settings, but that may delete them.",
+        ).assertIsDisplayed()
         assertAbsent("Disconnect Google Drive")
         reveal("Cancel").performClick()
         reveal("Disconnect").performClick()
@@ -289,7 +293,7 @@ class BackupRowsUiTest {
     @Test
     fun theDisconnectRowAsksForTheQuestion() = runComposeUiTest {
         val intents = show(on)
-        reveal("Disconnect Google Drive").assert(isButton).performClick()
+        reveal("Disconnect Google Drive").assert(isButton).assert(hasText("Stops backing up and forgets the account")).performClick()
         assertEquals(listOf<BackupIntent>(BackupIntent.Disconnect), intents)
     }
 

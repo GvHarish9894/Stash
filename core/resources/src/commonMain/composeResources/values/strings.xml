@@ -520,10 +520,10 @@
     <string name="settings_backup_restoring">Restoring…</string>
     <string name="settings_backup_list_empty">There are no backups in your Google Drive yet</string>
     <string name="settings_backup_disconnect">Disconnect Google Drive</string>
-    <string name="settings_backup_disconnect_body">Stops backing up and gives the permission back</string>
+    <string name="settings_backup_disconnect_body">Stops backing up and forgets the account</string>
     <!-- 1: the e-mail of the Google account. -->
     <string name="settings_backup_disconnect_confirm">Disconnect %1$s?</string>
-    <string name="settings_backup_disconnect_detail">Stash stops backing up. The backups you have stay in your Google Drive.</string>
+    <string name="settings_backup_disconnect_detail">Stash stops backing up. Your backups stay in your Google Drive. You can remove Stash's access in your Google account's settings, but that may delete them.</string>
     <string name="settings_backup_disconnect_action">Disconnect</string>
     <!-- Instead of settings_privacy_body while the backup is on. -->
     <string name="settings_privacy_backup_body">Your shelf stays on this device and, as a backup, in your own Google Drive. No tracking.</string>

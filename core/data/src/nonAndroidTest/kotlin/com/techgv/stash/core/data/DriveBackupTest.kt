@@ -18,7 +18,9 @@ import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.FakeDriveAccess
 import com.techgv.stash.core.testing.FakePickedFile
 import com.techgv.stash.core.testing.savedItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
@@ -152,7 +154,7 @@ class DriveBackupTest {
         phone.insert(savedItem("a"))
         phone.backups.connect()
         // The next one it will hand out: refused, as an old one from the cache of Play services would be.
-        val next = "token-${access.accounts.size + 2}"
+        val next = "reader@example.com#${access.accounts.size + 2}"
         drive.refused += next
         assertEquals(BackupResult.Done(links = 1), phone.backups.backUpNow())
         assertEquals(listOf(next), access.rejected)
@@ -165,27 +167,59 @@ class DriveBackupTest {
         val phone = phone(access)
         phone.insert(savedItem("a"))
         phone.backups.connect()
-        access.granted = false
+        access.granted.clear()
         assertEquals(BackupProblem.AccessLost, assertFailsWith<BackupException> { phone.backups.backUpNow() }.problem)
         assertEquals(BackupProblem.AccessLost, phone.settings.preferences.first().backup.lastFailure?.problem)
 
         assertNotNull(phone.backups.connect())
+        assertEquals(listOf<String?>(null, null), access.dialogs, "with a free choice of the account")
         assertNull(phone.settings.preferences.first().backup.lastFailure)
         assertTrue(phone.backups.backUpIfDue())
-        assertEquals(1, drive.files.size)
+        assertEquals(1, drive.files().size)
     }
 
     @Test
-    fun disconnectingRevokesTheAccessOfTheConnectedAccountAndLeavesTheFiles() = runTest {
+    fun afterADisconnectAnotherAccountCanBePickedAlthoughGoogleStillKnowsTheFirst() = runTest {
         val access = FakeDriveAccess()
         val phone = phone(access)
         phone.insert(savedItem("a"))
         phone.backups.connect()
         phone.backups.backUpNow()
         phone.backups.disconnect()
-        assertFalse(access.granted)
-        assertEquals(1, drive.files.size)
-        assertFalse(phone.settings.preferences.first().backup.on)
+        assertEquals(setOf("reader@example.com"), access.granted, "never given back: Google may delete the backups then")
+
+        access.picks = "other@example.com"
+        access.accounts.clear()
+        phone.backups.connect()
+        assertEquals(BackupResult.Done(links = 1), phone.backups.backUpNow(), "the other Drive has no backup of this shelf yet")
+        assertEquals(setOf("other@example.com"), access.accounts.toSet())
+        assertEquals(1, drive.files("other@example.com").size)
+        assertEquals(1, drive.files("reader@example.com").size, "and the first keeps its own")
+    }
+
+    @Test
+    fun leavingTheScreenRightAfterAgreeingStillConnects() = runTest {
+        val phone = phone()
+        phone.insert(savedItem("a"))
+        val asked = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        drive.before = { path ->
+            if (path == "/drive/v3/about") {
+                asked.complete(Unit)
+                answer.await()
+            }
+        }
+        val screen = launch { phone.backups.connect() }
+        try {
+            asked.await()
+            screen.cancel()
+        } finally {
+            answer.complete(Unit) // Also when this fails: the request it holds up cannot be cancelled.
+        }
+        screen.join()
+        val backup = phone.settings.preferences.first().backup
+        assertTrue(backup.on)
+        assertEquals("reader@example.com", backup.account)
     }
 
     @Test
@@ -195,7 +229,7 @@ class DriveBackupTest {
         phone.backups.backUpNow()
         phone.bus.dispatch(Command.MarkRead(ItemId("unread")))
         phone.backups.backUpNow()
-        assertFalse("token-" in phone.settings.preferences.first().toString())
-        assertTrue(drive.files.values.none { "token-" in it.properties.toString() })
+        assertFalse("@example.com#" in phone.settings.preferences.first().toString())
+        assertTrue(drive.files().values.none { "@example.com" in it.properties.toString() })
     }
 }

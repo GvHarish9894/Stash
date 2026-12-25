@@ -19,8 +19,8 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.measureTimedValue
 
 /**
- * 50,000 items out into the storage and back. The times are printed for information; a step's memory shows in the
- * largest piece that passes between the export, the storage and the import (`ShelfTransferScaleTest` covers the pages).
+ * 50,000 items out into the storage and back, without the whole of them in memory: each way the backup passes through a
+ * file, in small pieces (`ShelfTransferScaleTest` covers the pages of the export itself). The times are for information.
  */
 class BackupScaleTest {
     private val directories = mutableListOf<Path>()
@@ -43,7 +43,11 @@ class BackupScaleTest {
         items.chunked(500).forEach { old.insert(*it.toTypedArray()) }
         old.backups.connect()
 
+        fun onDisk(phone: TestData) = FileSystem.SYSTEM.list(phone.backupDirectory).sumOf { FileSystem.SYSTEM.metadata(it).size ?: 0 }
+        var writtenOut = 0L
+        cloud.before = { if (it == "upload") writtenOut = onDisk(old) }
         assertEquals(BackupResult.Done(links), timed("back up") { old.backups.backUpNow() })
+        assertEquals(cloud.stored.single().content.size.toLong(), writtenOut, "all of it is in the file before the upload starts")
         val stored = cloud.stored.single()
         println("  ${stored.content.size / 1024} KB stored")
         assertEquals(BackupResult.UpToDate, timed("nothing new, by hand") { old.backups.backUpNow() })
@@ -55,6 +59,7 @@ class BackupScaleTest {
         val offer = assertNotNull(new.backups.connect()?.offer)
         assertEquals(links, offer.facts.links)
         val content = assertIs<ImportCheck.Ready>(timed("download and check") { new.backups.open(offer) }).content
+        assertEquals(stored.content.size.toLong(), onDisk(new), "what is restored is read from the file")
         assertEquals(ImportResult.Done(links, alreadyThere = 0), timed("restore") { new.backups.restore(content) })
         assertTrue(cloud.largestPiece <= 64 * 1024 && cloud.largestPiece < stored.content.size / 20, "largest piece: ${cloud.largestPiece}")
         old.close()
