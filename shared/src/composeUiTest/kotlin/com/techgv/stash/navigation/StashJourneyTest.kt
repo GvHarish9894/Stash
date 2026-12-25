@@ -569,6 +569,8 @@ class StashJourneyTest {
             id = saveFetched("https://example.org/Side-by-side")
         }) {
             waitForText("Nothing open yet")
+            // The empty pane shows at once; the shelf's rows come later, from the database.
+            waitFor(cardMatcher(id))
             card(id).performClick()
             waitForText("Paragraph 1 of Side-by-side", substring = true)
             // Selected, not navigated: Home is still there beside it.

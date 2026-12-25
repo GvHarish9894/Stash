@@ -299,6 +299,22 @@ class CommandDeciderTest {
     }
 
     @Test
+    fun aRestoredItemIsDueAgainOnlyAPeriodAfterTheRestoreAndUndoPutsItsStampsBack() {
+        val period = AutoArchivePeriod.Days30
+        val old = item(addedAt = now - 90.days, readAt = now - 60.days)
+        val autoArchived = applied(decider.applyAutoArchive(listOf(old), period, now - 1.days)).items.single()
+        val restore = applied(decider.decide(autoArchived, Command.Restore(old.id), now))
+        val restored = restore.items.single()
+
+        assertEquals(Rejection.NothingToApply, rejection(decider.applyAutoArchive(listOf(restored), period, now)))
+        assertEquals(Rejection.NothingToApply, rejection(decider.applyAutoArchive(listOf(restored), period, now + 29.days)))
+        assertEquals(listOf(old.id), applied(decider.applyAutoArchive(listOf(restored), period, now + 30.days)).items.map { it.id })
+
+        val undone = applied(decider.undo(restore.operations.single(), restored, now + 1.minutes)).items.single()
+        assertEquals(autoArchived.lifecycleStamps, undone.lifecycleStamps)
+    }
+
+    @Test
     fun retryMetadataOnlyRetriesFailedItemsThatStillExist() {
         val failed = item(fetchStatus = FetchStatus.Failed)
         val result = applied(decider.decide(failed, Command.RetryMetadata(failed.id), now))

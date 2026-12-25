@@ -3,6 +3,7 @@ package com.techgv.stash.core.data
 import com.techgv.stash.core.database.ArticleContentEntity
 import com.techgv.stash.core.database.toEntity
 import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemId
@@ -144,6 +145,30 @@ class StashSyncTest {
     }
 
     @Test
+    fun aRestoredItemStaysOnTheShelfUntilThePeriodHasPassedAgain() = runTest {
+        val data = TestData(this)
+        data.insert(savedItem("old", addedAt = FIXTURE_NOW - 60.days, readAt = FIXTURE_NOW - 31.days))
+        data.sync.onForeground()
+        val archived = data.item("old")!!
+        assertEquals(ItemLifecycle.Archived, archived.lifecycle)
+
+        // Undo of the restore: everything as it was, so it is still in the archive.
+        val first = data.bus.dispatch(Command.Restore(ItemId("old"))) as DispatchResult.Done
+        data.bus.dispatch(Command.Undo(first.undoOpId!!))
+        assertEquals(archived, data.item("old"))
+
+        data.bus.dispatch(Command.Restore(ItemId("old")))
+        data.sync.onForeground()
+        assertEquals(ItemLifecycle.Read, data.item("old")!!.lifecycle, "the next app open")
+        assertEquals(0, data.items.countAutoArchiveDue(AutoArchivePeriod.Days30))
+        assertEquals(emptyList(), data.strings("SELECT local_date FROM streak_day WHERE first_read_at IS NOT NULL"), "a restore is not a read")
+
+        data.clock.now = FIXTURE_NOW + 30.days
+        data.sync.onForeground()
+        assertEquals(ItemLifecycle.Archived, data.item("old")!!.lifecycle, "a full period later")
+    }
+
+    @Test
     fun autoArchiveFollowsTheSetting() = runTest {
         val data = TestData(this)
         data.insert(savedItem("old", addedAt = FIXTURE_NOW - 60.days, readAt = FIXTURE_NOW - 31.days))
@@ -279,6 +304,7 @@ class StashSyncTest {
             calls.forEach { it.join() }
 
             val attempts = pending.map { data.database.metadataAttemptDao().failedAttempts(it.id.value) }
+            assertEquals(8, data.requests.size, "requests, held open: $heldOpen")
             assertEquals(List(8) { 1 }, attempts, "held open: $heldOpen")
             data.close()
         }
