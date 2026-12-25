@@ -170,8 +170,8 @@ fun ReaderTopBar(
  * the text, [lineSpacing] the text only; the kicker and code keep their fonts. [ProvideReaderColors] around it sets the
  * page's colours. [onListen], when given, adds the "Listen" button and gets the first paragraph on the screen
  * ([SpokenParagraph.part]). The paragraph [spoken] is marked, and brought into view when it changes and, while it is being
- * read ([speaking]), when the lines break anew; but not while the user scrolls. [listenFocusRequester] is attached to "Listen", so that keyboard focus can
- * return there.
+ * read ([speaking]), when the lines break anew; but not while the user scrolls. [listenFocusRequester] is attached to
+ * "Listen", so that keyboard focus can return there.
  */
 @Composable
 fun ReaderModeView(
