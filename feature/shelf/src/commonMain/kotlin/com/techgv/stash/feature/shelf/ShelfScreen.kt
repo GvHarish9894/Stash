@@ -240,7 +240,7 @@ fun ShelfScreen(
                         if (selecting) StashIcons.archive() else StashIcons.bookmarkAdd(),
                         { onIntent(if (selecting) ShelfIntent.ArchiveSelection else ShelfIntent.OpenAddLink) },
                         Modifier.navBarsPad().padding(end = SideMargin, bottom = 28.dp),
-                        enabled = !selecting || (state.selectedCount > 0 && !state.archiving),
+                        enabled = !selecting || state.canArchive,
                     )
                 }
                 UndoBar(state.undo, undoTimeout, onIntent, column)

@@ -17,7 +17,6 @@ import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ManualLink
-import com.techgv.stash.core.domain.OperationBatch
 import com.techgv.stash.core.domain.ReminderPlanner
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.domain.ShelfFilter
@@ -183,15 +182,7 @@ class ShelfViewModel(
             ShelfIntent.LeaveSelection -> local.update { it.copy(selection = null) }
             ShelfIntent.ArchiveSelection -> archiveSelection()
             is ShelfIntent.BrowserOpened -> toast(if (intent.opened) ShelfToast.OpenedInBrowser else ShelfToast.BrowserFailed)
-            ShelfIntent.Undo -> {
-                val offer = local.value.undo ?: return
-                local.update { it.copy(undo = null) }
-                if (offer.batch != null) return undoBatch(offer.batch, offer.count)
-                dispatch(Command.Undo(offer.opId)) ?: return
-                // The card comes back with the fly-back (handoff); a torn card must not tear again.
-                local.update { it.copy(flyBackItemId = offer.itemId, tearingItemId = it.tearingItemId.takeUnless { id -> id == offer.itemId }) }
-                later("flyBack", FLY_BACK_MILLIS) { copy(flyBackItemId = null) }
-            }
+            ShelfIntent.Undo -> undo()
             is ShelfIntent.DismissUndo -> local.update { if (it.undo?.opId == intent.opId) it.copy(undo = null) else it }
             ShelfIntent.OpenAddLink -> {
                 addLinkUrl = ""
@@ -298,8 +289,8 @@ class ShelfViewModel(
 
     /** One batch at a time; selecting ends once the links are in the archive. A refused one keeps the selection. */
     private suspend fun archiveSelection() {
+        if (!local.value.canArchive) return
         val selection = local.value.selection ?: return
-        if (local.value.archiving) return
         local.update { it.copy(archiving = true) }
         val done = dispatchBatch(Command.ArchiveSelection(selection), ShelfToast.Archiving)
         local.update {
@@ -313,9 +304,29 @@ class ShelfViewModel(
         }
     }
 
-    private suspend fun undoBatch(batch: OperationBatch, count: Int) {
-        val done = dispatchBatch(Command.UndoBatch(batch), ShelfToast.BringingBack) ?: return
-        if (done.affected < count) toast(ShelfToast.PartlyBack(done.affected, count))
+    /**
+     * Takes the offered Undo. Until it is done nothing selected can be archived, and a "Select all" ends with it: the links
+     * come back with their old dates, so it would cover them, and the user did not see them selected.
+     */
+    private suspend fun undo() {
+        val offer = local.value.undo ?: return
+        local.update { it.copy(undo = null, undoing = true) }
+        val done = if (offer.batch == null) dispatch(Command.Undo(offer.opId)) else dispatchBatch(Command.UndoBatch(offer.batch), ShelfToast.BringingBack)
+        local.update {
+            if (done != null && it.selection?.allUntil != null) {
+                it.copy(undoing = false, selection = ShelfSelection(it.selection.filter), selectedCount = 0)
+            } else {
+                it.copy(undoing = false)
+            }
+        }
+        if (done == null) return
+        if (offer.batch != null) {
+            if (done.affected < offer.count) toast(ShelfToast.PartlyBack(done.affected, offer.count))
+            return
+        }
+        // The card comes back with the fly-back (handoff); a torn card must not tear again.
+        local.update { it.copy(flyBackItemId = offer.itemId, tearingItemId = it.tearingItemId.takeUnless { id -> id == offer.itemId }) }
+        later("flyBack", FLY_BACK_MILLIS) { copy(flyBackItemId = null) }
     }
 
     /** Remove from the menu: the card tears first (handoff) and reports [ShelfIntent.Torn]; the timer covers a card that left the screen. */

@@ -53,6 +53,8 @@ data class ShelfState(
     val selectedCount: Int = 0,
     /** The selection is on its way to the archive. */
     val archiving: Boolean = false,
+    /** An Undo is bringing links back. */
+    val undoing: Boolean = false,
     /** What a command over thousands of links does, once it takes longer than a moment; shown like a toast until it ends. */
     val working: ShelfToast? = null,
 ) {
@@ -60,6 +62,9 @@ data class ShelfState(
 
     /** Everything [filter] shows is selected, so "Select all" now selects nothing. */
     val allSelected: Boolean get() = selection != null && selectedCount == chips.count(filter)
+
+    /** Something is selected, and neither a batch nor an Undo is on its way. */
+    val canArchive: Boolean get() = selection != null && selectedCount > 0 && !archiving && !undoing
 }
 
 /** The nudge banner: [title] is the shortest unread item's title, already capped. */

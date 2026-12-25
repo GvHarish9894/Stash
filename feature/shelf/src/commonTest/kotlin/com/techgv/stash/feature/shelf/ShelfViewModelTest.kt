@@ -11,6 +11,7 @@ import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.GroupLabel
+import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ManualLink
 import com.techgv.stash.core.domain.Rejection
@@ -37,6 +38,7 @@ import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -80,6 +82,8 @@ class ShelfViewModelTest {
         collectEffects: Boolean = true,
         /** How long the view model waits for each command. */
         commandTime: Duration = Duration.ZERO,
+        /** How long after a change the count of the selection arrives. */
+        countTime: Duration = Duration.ZERO,
     ) {
         val clock = TestClock()
         val repo = FakeItemRepository(items, clock)
@@ -91,7 +95,10 @@ class ShelfViewModelTest {
                 return bus.dispatch(command)
             }
         }
-        val vm = ShelfViewModel(repo, busyBus, settings, bus.streak, clock, repo.zones)
+        private val lateCounts = object : ItemRepository by repo {
+            override fun observeSelectedCount(selection: ShelfSelection) = repo.observeSelectedCount(selection).onEach { delay(countTime) }
+        }
+        val vm = ShelfViewModel(lateCounts, busyBus, settings, bus.streak, clock, repo.zones)
         val effects = mutableListOf<ShelfEffect>()
 
         init {
@@ -120,8 +127,9 @@ class ShelfViewModelTest {
         items: List<SavedItem> = listOf(savedItem("a"), savedItem("b", addedAt = FIXTURE_NOW - 1.hours)),
         preferences: UserPreferences = UserPreferences(),
         commandTime: Duration = Duration.ZERO,
+        countTime: Duration = Duration.ZERO,
         block: suspend TestScope.(Shelf) -> Unit,
-    ) = runTest(scheduler) { block(Shelf(this, items, preferences, commandTime = commandTime)) }
+    ) = runTest(scheduler) { block(Shelf(this, items, preferences, commandTime = commandTime, countTime = countTime)) }
 
     private fun at(time: String) = Instant.parse("2026-11-12T$time:00Z")
 
@@ -363,8 +371,9 @@ class ShelfViewModelTest {
         savedItem("archived", ItemLifecycle.Archived, addedAt = FIXTURE_NOW - 60.hours),
     )
 
-    private fun selectionTest(commandTime: Duration = Duration.ZERO, items: List<SavedItem> = fewItems, block: suspend TestScope.(Shelf) -> Unit) =
-        shelfTest(items, tipSeen, commandTime, block)
+    private fun selectionTest(
+        commandTime: Duration = Duration.ZERO, countTime: Duration = Duration.ZERO, items: List<SavedItem> = fewItems, block: suspend TestScope.(Shelf) -> Unit,
+    ) = shelfTest(items, tipSeen, commandTime, countTime, block)
 
     private fun Shelf.startSelecting(id: String) {
         send(ShelfIntent.OpenMenu(ItemId(id)))
@@ -474,6 +483,7 @@ class ShelfViewModelTest {
         assertEquals(ShelfToast.ActionFailed, shelf.state.toast)
         assertEquals(listOf("a", "b"), shelf.selected)
         assertEquals(2, shelf.state.selectedCount)
+        assertTrue(shelf.state.canArchive)
         assertNull(shelf.state.undo)
 
         shelf.send(ShelfIntent.ArchiveSelection)
@@ -535,6 +545,61 @@ class ShelfViewModelTest {
         assertEquals(listOf("b"), shelf.selected)
         shelf.select("read")
         assertEquals(2, shelf.state.selectedCount)
+    }
+
+    /** The Undo of thousands of links takes seconds, and they come back with their old dates. */
+    @Test
+    fun whileAnUndoRunsNothingIsArchivedAndSelectAllEndsWithIt() = selectionTest(
+        commandTime = 5.seconds, countTime = 1.seconds, items = fewItems + savedItem("c", addedAt = FIXTURE_NOW - 3.hours),
+    ) { shelf ->
+        shelf.startSelecting("a")
+        shelf.select("b")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        assertEquals(ItemLifecycle.Archived, shelf.item("b").lifecycle)
+
+        shelf.send(ShelfIntent.Undo)
+        shelf.startSelecting("read")
+        shelf.send(ShelfIntent.SelectAll)
+        assertEquals(listOf("read", "c"), shelf.selected)
+        assertFalse(shelf.state.canArchive)
+        shelf.send(ShelfIntent.ArchiveSelection)
+        advanceTimeBy(5.seconds)
+        runCurrent()
+        // They are back, but the count of what is selected is not there yet.
+        assertEquals(ItemLifecycle.Unread, shelf.item("b").lifecycle)
+        assertEquals(ShelfSelection(), shelf.state.selection)
+        shelf.send(ShelfIntent.ArchiveSelection)
+        advanceTimeBy(20.seconds)
+        runCurrent()
+        assertEquals(1, shelf.bus.dispatched.count { it is Command.ArchiveSelection })
+        assertTrue(listOf("a", "b", "read", "c").all { shelf.item(it).isOnShelf })
+
+        shelf.send(ShelfIntent.SelectAll)
+        advanceTimeBy(1.seconds)
+        runCurrent()
+        assertEquals(4, shelf.state.selectedCount)
+        assertTrue(shelf.state.canArchive, "the Undo is done")
+        shelf.send(ShelfIntent.ArchiveSelection)
+        assertTrue(shelf.state.archiving)
+    }
+
+    @Test
+    fun anUndoKeepsWhatWasTappedMeanwhile() = selectionTest(commandTime = 5.seconds) { shelf ->
+        shelf.send(ShelfIntent.Act(ItemId("b"), SwipeOutcome.Archive))
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        shelf.startSelecting("a")
+        shelf.send(ShelfIntent.Undo)
+        assertFalse(shelf.state.canArchive)
+        shelf.select("read")
+        advanceTimeBy(6.seconds)
+        runCurrent()
+        assertEquals(ItemLifecycle.Unread, shelf.item("b").lifecycle)
+        assertEquals(listOf("a", "read"), shelf.selected)
+        assertEquals(2, shelf.state.selectedCount)
+        assertTrue(shelf.state.canArchive)
     }
 
     @Test

@@ -214,10 +214,11 @@ class SelectSeveralUiTest {
         onNodeWithText("Add link").assertDoesNotExist()
         onNodeWithText("Archive").assertIsEnabled().performClick()
         assertEquals(listOf<ShelfIntent>(ShelfIntent.ArchiveSelection), h.intents)
-        show(h, onlyA.copy(archiving = true))
-        onNodeWithText("Archive").assertIsNotEnabled()
-        show(h, normal.copy(selection = ShelfSelection(), selectedCount = 0))
-        onNodeWithText("Archive").assertIsNotEnabled().performTouchInput { click() }
+        for (off in listOf(onlyA.copy(archiving = true), onlyA.copy(undoing = true), onlyA.copy(selection = ShelfSelection(), selectedCount = 0))) {
+            show(h, off)
+            onNodeWithText("Add link").assertDoesNotExist()
+            onNodeWithText("Archive").assertIsNotEnabled().performTouchInput { click() }
+        }
         assertEquals(1, h.intents.size)
         show(h, normal)
         onNodeWithText("Archive").assertDoesNotExist()
