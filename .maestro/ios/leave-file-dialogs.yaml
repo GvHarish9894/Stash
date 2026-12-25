@@ -1,6 +1,6 @@
 # Cancel and a swipe down leave each of Apple's sheets without a word, and both rows work again.
 #
-# A sheet ignores what comes too soon after it opened, so each way out is repeated until Settings is back.
+# A sheet can ignore what comes soon after it opened, so each way out is repeated until Settings is back.
 appId: com.techgv.stash
 name: ios-leave-file-dialogs
 tags:
@@ -12,7 +12,7 @@ tags:
 # The save sheet opens in a folder, where it has no Cancel: "<" at the top left goes to the list of places, and there the
 # ✕ is in the same spot. Maestro cannot see either; tapping "Cancel" by name opens the sheet's menu.
 - tapOn: "Export your shelf.*"
-- waitForAnimationToEnd
+- runFlow: ../helpers/file-sheet-open.yaml
 - retry:
     maxRetries: 3
     commands:
@@ -23,7 +23,7 @@ tags:
           timeout: 4000
 - runFlow: ../helpers/export-import-nothing-said.yaml
 - tapOn: "Export your shelf.*"
-- waitForAnimationToEnd
+- runFlow: ../helpers/file-sheet-open.yaml
 - retry:
     maxRetries: 3
     commands:
@@ -36,7 +36,7 @@ tags:
           timeout: 4000
 - runFlow: ../helpers/export-import-nothing-said.yaml
 - tapOn: "Import from a file.*"
-- waitForAnimationToEnd
+- runFlow: ../helpers/file-sheet-open.yaml
 - retry:
     maxRetries: 3
     commands:
@@ -46,7 +46,7 @@ tags:
           timeout: 4000
 - runFlow: ../helpers/export-import-nothing-said.yaml
 - tapOn: "Import from a file.*"
-- waitForAnimationToEnd
+- runFlow: ../helpers/file-sheet-open.yaml
 - retry:
     maxRetries: 3
     commands:

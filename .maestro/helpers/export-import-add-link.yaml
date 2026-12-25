@@ -2,6 +2,9 @@
 appId: com.techgv.stash
 ---
 - tapOn: "Add link"
+# Not while the sheet slides in: the tap would land where the field was.
+- waitForAnimationToEnd:
+    timeout: 3000
 - tapOn: "https://"
 # Typing can lose a letter (backlog U-17): then clear the field and type again.
 - retry:

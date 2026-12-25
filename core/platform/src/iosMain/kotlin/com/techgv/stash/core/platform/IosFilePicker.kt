@@ -6,10 +6,11 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
@@ -29,6 +30,9 @@ import platform.posix.fwrite
  * `UIDocumentPickerViewController` over whatever is on top. Picking a file copies it into the app's temporary directory
  * (the picker downloads an iCloud file first), so it can be read again without the picker's access. iOS deletes that
  * copy when it likes, sometimes within seconds, so [open] moves it to a name of its own; the next [open] replaces it.
+ *
+ * The picker can close without telling its delegate anything: on iOS 26.4, a tap at its top right while it slides in can do
+ * that, and nothing is saved. It counts as a cancel, a few seconds after the picker has gone; see [awaitWhileShown].
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosFilePicker : FilePicker {
@@ -66,20 +70,27 @@ class IosFilePicker : FilePicker {
     }
 
     /**
-     * What [onPicked] makes of the URL the user picked, or null when they cancelled or swiped the picker away.
+     * What [onPicked] makes of the URL the user picked, or null when they cancelled or swiped the picker away, or when it
+     * went away without an answer. Cancelling the caller closes the picker.
      * [onPicked] runs while the picker still answers, before iOS can clean up after it.
      */
     private suspend fun <T : Any> pick(picker: () -> UIDocumentPickerViewController, onPicked: (NSURL) -> T): T? = withContext(Dispatchers.Main) {
         val presenter = checkNotNull(topViewController()) { "nothing on screen to present from" }
-        suspendCancellableCoroutine { continuation ->
-            val controller = picker()
-            delegate = PickerDelegate { url ->
-                delegate = null
-                // An exception must not cross into UIKit.
-                if (continuation.isActive) continuation.resumeWith(runCatching { url?.let(onPicked) })
-            }
-            controller.delegate = delegate
-            presenter.presentViewController(controller, animated = true, completion = null)
+        val controller = picker()
+        val answer = CompletableDeferred<T?>()
+        delegate = PickerDelegate { url ->
+            // An exception must not cross into UIKit.
+            if (answer.isActive) answer.completeWith(runCatching { url?.let(onPicked) })
+        }
+        controller.delegate = delegate
+        presenter.presentViewController(controller, animated = true, completion = null)
+        try {
+            answer.awaitWhileShown { controller.view.window != null }
+        } finally {
+            // An answer after this reaches nobody: an export that was saved goes without its message, an import is picked again.
+            controller.delegate = null
+            delegate = null
+            if (!answer.isCompleted) controller.presentingViewController?.dismissViewControllerAnimated(true, completion = null)
         }
     }
 

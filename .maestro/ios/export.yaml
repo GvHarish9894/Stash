@@ -11,12 +11,10 @@ tags:
 - runFlow: ../helpers/export-import-rows.yaml
 - takeScreenshot: export-rows
 - tapOn: "Export your shelf.*"
-- waitForAnimationToEnd:
-    timeout: 5000
-# Maestro cannot see the buttons of this sheet. It opens in On My iPhone, with Save at the top right, and ignores a tap
-# that comes too soon after it opened.
+- runFlow: ../helpers/file-sheet-open.yaml
+# Maestro cannot see Save. The sheet opens in On My iPhone, with Save at the top right.
 - retry:
-    maxRetries: 2
+    maxRetries: 3
     commands:
       - tapOn:
           point: "87%,13%"
