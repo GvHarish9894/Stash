@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextLanguage
 import androidx.annotation.RequiresApi
@@ -161,18 +162,27 @@ class AndroidSpeaker(
         engine = null
     }
 
-    /** Gives [tts] a voice for the language of [sample]; false when it has none. */
+    /** Gives [tts] a voice for the language of [sample]; false when this phone has none. */
     private suspend fun hasVoice(tts: TextToSpeech, sample: String): Boolean {
         if (voiceFor == sample) return true
         val found = withContext(Dispatchers.IO) {
-            val language = languageOf(sample)
+            val own = tts.defaultVoice
+            val language = languageOf(sample) ?: own?.locale ?: return@withContext false
+            // Also makes the engine fetch a voice that this phone does not have yet.
+            tts.setLanguage(language)
+            val usual = tts.voice
+            fun fits(voice: Voice) = voice.locale.code == language.code && voice.isOnThisPhone
             // The voice chosen in the system settings knows more than the language: the user's accent.
-            val own = tts.defaultVoice?.takeIf { language == null || it.locale.code == language.code }
-            if (own != null) tts.setVoice(own) == TextToSpeech.SUCCESS else language != null && tts.setLanguage(language) >= TextToSpeech.LANG_AVAILABLE
+            val voice = listOfNotNull(own, usual).firstOrNull(::fits)
+                ?: tts.voices.orEmpty().filter(::fits).minByOrNull { it.locale != usual?.locale }
+            voice != null && tts.setVoice(voice) == TextToSpeech.SUCCESS
         }
         if (found) voiceFor = sample
         return found
     }
+
+    /** With any other voice the engine may send the text to a server, and the app promises that everything stays on the device. */
+    private val Voice.isOnThisPhone get() = !isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features.orEmpty()
 
     /** Null when the device cannot tell: below Android 10, or without a text classifier. */
     private fun languageOf(text: String): Locale? {

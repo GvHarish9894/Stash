@@ -6,8 +6,11 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Handler
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import androidx.test.platform.app.InstrumentationRegistry
 import com.techgv.stash.core.model.SpeechResult
 import com.techgv.stash.core.platform.AndroidSpeaker
@@ -20,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -139,6 +143,64 @@ class AndroidSpeakerDeviceTest {
         } finally {
             talkBack.shutdown()
         }
+    }
+
+    /**
+     * An engine with these [voices]: the first of a language is its usual one, the last of all is the one chosen in the
+     * system settings. It speaks nothing and is done at once.
+     */
+    private class ScriptedEngine(context: Context, private val voices: List<Voice>) : TextToSpeech(context, {}) {
+        var spokenBy: String? = null
+        private var chosen: Voice? = null
+        private var listener: UtteranceProgressListener? = null
+
+        override fun getDefaultVoice() = voices.last()
+        override fun getVoices() = voices.toSet()
+        override fun getVoice() = chosen
+        override fun setLanguage(loc: Locale): Int {
+            val usual = voices.firstOrNull { it.locale.language == loc.language } ?: return LANG_NOT_SUPPORTED
+            chosen = usual
+            return LANG_AVAILABLE
+        }
+
+        override fun setVoice(voice: Voice): Int {
+            chosen = voice
+            return SUCCESS
+        }
+
+        override fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int {
+            this.listener = listener
+            return SUCCESS
+        }
+
+        override fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int {
+            spokenBy = chosen?.name
+            listener?.onDone(utteranceId)
+            return SUCCESS
+        }
+    }
+
+    private fun voice(name: String, locale: Locale, online: Boolean = false, installed: Boolean = true) =
+        Voice(name, locale, Voice.QUALITY_NORMAL, Voice.LATENCY_NORMAL, online, if (installed) emptySet() else setOf(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+
+    @Test
+    fun onlyAVoiceThatIsOnThePhoneReadsTheText() = runBlocking {
+        suspend fun reads(vararg voices: Voice): Pair<SpeechResult, String?> {
+            lateinit var engine: ScriptedEngine
+            val speaker = AndroidSpeaker(context) { c, listener -> ScriptedEngine(c, voices.toList()).also { engine = it; listener.onInit(TextToSpeech.SUCCESS) } }
+            return withTimeout(10.seconds) { speaker.speak("One", article) } to engine.spokenBy
+        }
+        val german = voice("German", Locale.GERMANY)
+        val online = voice("online", Locale.US, online = true)
+        val missing = voice("not installed", Locale.US, installed = false)
+        val american = voice("American", Locale.US)
+        val british = voice("British", Locale.UK)
+        assertEquals(SpeechResult.Spoken to "British", reads(american, british), "the user's own voice")
+        assertEquals(SpeechResult.Spoken to "American", reads(american, british, german), "the engine's usual voice")
+        assertEquals(SpeechResult.Spoken to "American", reads(missing, online, british, american, german), "another one for the same region")
+        assertEquals(SpeechResult.Spoken to "British", reads(missing, online, british, german), "or for another region")
+        assertEquals(SpeechResult.NoVoice to null, reads(missing, online, german))
+        assertEquals(SpeechResult.NoVoice to null, reads(online), "not even the one from the system settings")
     }
 
     private suspend fun engine(context: Context): TextToSpeech {
