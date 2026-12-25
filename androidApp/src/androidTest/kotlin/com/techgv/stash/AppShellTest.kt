@@ -18,7 +18,9 @@ import com.techgv.stash.core.model.WidgetSize
 import com.techgv.stash.navigation.DeepLink
 import com.techgv.stash.navigation.DeepLinks
 import com.techgv.stash.widget.openAppIntent
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.net.Uri
 import com.techgv.stash.core.platform.ForegroundActivity
 import androidx.lifecycle.Lifecycle
@@ -65,6 +67,41 @@ class AppShellTest {
         } finally {
             restoreLeather()
         }
+    }
+
+    @Test
+    fun theIconKeepsItsShortcutsWhicheverAppIconIsChosen() = runBlocking {
+        val shortcuts = context.getSystemService(ShortcutManager::class.java)
+        try {
+            (AppIcon.entries + AppIcon.Leather).forEach { icon ->
+                val alias = icons.alias(icon)
+                val declared = context.packageManager.getActivityInfo(alias, PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS)
+                assertEquals(R.xml.shortcuts, declared.metaData?.getInt("android.app.shortcuts"), icon.name)
+
+                assertTrue(icons.set(icon), icon.name)
+                icons.applyPending()
+                // The system reads them from the newly enabled alias a moment later.
+                val shown = assertNotNull(
+                    waitFor { shortcuts.manifestShortcuts.takeIf { list -> list.isNotEmpty() && list.all { it.activity == alias } } }, icon.name,
+                )
+                assertEquals(listOf("add", "search", "read_short"), shown.sortedBy { it.rank }.map { it.id }, icon.name)
+            }
+        } finally {
+            restoreLeather()
+        }
+    }
+
+    @Test
+    fun eachShortcutStartsMainActivityWithALinkTheAppKnows() {
+        val links = context.getSystemService(ShortcutManager::class.java).manifestShortcuts.associate { shortcut ->
+            val intent = assertNotNull(shortcut.intent, shortcut.id)
+            assertEquals(ComponentName(context, MainActivity::class.java), intent.component, shortcut.id)
+            assertTrue(DeepLinks.open(assertNotNull(intent.dataString)), shortcut.id)
+            shortcut.id to assertNotNull(DeepLinks.pending.value).also(DeepLinks::consumed)
+        }
+        assertIs<DeepLink.Add>(links["add"])
+        assertIs<DeepLink.Search>(links["search"])
+        assertIs<DeepLink.ReadShort>(links["read_short"])
     }
 
     @Test

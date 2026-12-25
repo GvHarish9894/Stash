@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Stash</string>
+
+    <!-- The app icon's shortcuts. A launcher shows the long label where it fits, else the short one (about 10 characters). -->
+    <string name="shortcut_add">Add link</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_read_short">Short read</string>
+    <string name="shortcut_read_short_long">Read something short</string>
 </resources>
