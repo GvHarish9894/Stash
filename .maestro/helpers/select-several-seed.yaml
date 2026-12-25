@@ -1,0 +1,27 @@
+# Three links on a clean shelf, the third on top. Their host never resolves, so the cards keep the address as their title.
+# Works offline.
+appId: com.techgv.stash
+---
+- runFlow: launch.yaml
+- runFlow:
+    file: export-import-add-link.yaml
+    env:
+      URL: "links.invalid/first"
+- runFlow: allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "All · 1"
+    timeout: 10000
+- runFlow:
+    file: export-import-add-link.yaml
+    env:
+      URL: "links.invalid/second"
+- extendedWaitUntil:
+    visible: "All · 2"
+    timeout: 10000
+- runFlow:
+    file: export-import-add-link.yaml
+    env:
+      URL: "links.invalid/third"
+- extendedWaitUntil:
+    visible: "All · 3"
+    timeout: 10000

@@ -1,0 +1,41 @@
+# Selecting ends without a change: with Back on Android, with the X on both.
+appId: com.techgv.stash
+name: select-several-leave
+tags:
+  - select-several
+---
+- runFlow: ../helpers/select-several-seed.yaml
+- longPressOn: "Unread\\..*links\\.invalid/third\\..*"
+- tapOn: "Select"
+- extendedWaitUntil:
+    visible: "1 selected"
+    timeout: 5000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          visible: "Search your shelf"
+          timeout: 5000
+      - assertNotVisible: "1 selected"
+      - longPressOn: "Unread\\..*links\\.invalid/third\\..*"
+      - tapOn: "Select"
+      - extendedWaitUntil:
+          visible: "1 selected"
+          timeout: 5000
+# Nothing selected: selecting goes on, and Archive does nothing.
+- tapOn: "Unread\\..*links\\.invalid/third\\..*"
+- extendedWaitUntil:
+    visible: "0 selected"
+    timeout: 5000
+- takeScreenshot: select-several-none
+- tapOn: "Archive"
+- assertVisible: "0 selected"
+- tapOn: "Stop selecting"
+- extendedWaitUntil:
+    visible: "Search your shelf"
+    timeout: 5000
+- assertNotVisible: "0 selected"
+- assertVisible: "Add link"
+- assertVisible: "All · 3"
