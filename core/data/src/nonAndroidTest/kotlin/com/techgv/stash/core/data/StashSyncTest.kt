@@ -304,6 +304,7 @@ class StashSyncTest {
             calls.forEach { it.join() }
 
             val attempts = pending.map { data.database.metadataAttemptDao().failedAttempts(it.id.value) }
+            assertEquals(8, data.requests.size, "requests, held open: $heldOpen")
             assertEquals(List(8) { 1 }, attempts, "held open: $heldOpen")
             data.close()
         }
