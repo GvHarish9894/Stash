@@ -122,3 +122,30 @@ tags:
 - tapOn: "Close"
 - assertNotVisible: "Line spacing"
 - takeScreenshot: reader-typography-night-theme
+# A phone turned sideways keeps the sheet open, with every option in reach. Not on a tablet: turned upright it has no
+# reader pane any more, and the sheet closes with it.
+- runFlow:
+    when:
+      notVisible: "Search your shelf"
+    commands:
+      - tapOn: "Text options.*"
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - setOrientation: LANDSCAPE_LEFT
+      # Until the long article has been laid out again; nothing on screen says when
+      - extendedWaitUntil:
+          visible: "no such text"
+          timeout: 5000
+          optional: true
+      - tapOn: "Normal"
+      - runFlow:
+          file: ../helpers/text-option-chosen.yaml
+          env:
+            OPTION: "Normal"
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: reader-typography-landscape
+      - tapOn: "Close"
+      - assertNotVisible: "Line spacing"
+      - assertVisible: "Larger text.*"
+      - setOrientation: PORTRAIT
