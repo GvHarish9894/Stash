@@ -38,7 +38,7 @@ fun ReaderRoute(
     }
     // Keyed by item: in the detail pane one back-stack entry shows one item after another.
     val viewModel = koinViewModel<ReaderViewModel>(key = "reader:${itemId.value}") { parametersOf(itemId, markedRead, readerMode) }
-    val state by key(viewModel) { viewModel.state.collectAsStateWithLifecycle() }
+    val state by key(itemId) { viewModel.state.collectAsStateWithLifecycle() }
     LifecycleResumeEffect(viewModel) { onPauseOrDispose { viewModel.onIntent(ReaderIntent.Pause) } }
     val modeChanged by rememberUpdatedState(onReaderModeChange)
     LaunchedEffect(state.readerMode) { state.readerMode?.let(modeChanged) }
@@ -53,5 +53,6 @@ fun ReaderRoute(
         }
     }
     // A new item gets a new screen: a page of the last one that still scrolls must not report its place as the new item's.
-    key(viewModel) { ReaderScreen(state, widthClass, viewModel::onIntent, modifier) }
+    // Not keyed by the view model, a new object after the process ended: the web view would not find its saved state.
+    key(itemId) { ReaderScreen(state, widthClass, viewModel::onIntent, modifier) }
 }
