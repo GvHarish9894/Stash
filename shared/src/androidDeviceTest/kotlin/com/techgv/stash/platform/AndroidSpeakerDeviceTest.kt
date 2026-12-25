@@ -18,6 +18,7 @@ import org.junit.Assume.assumeTrue
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -73,6 +74,8 @@ class AndroidSpeakerDeviceTest {
             waitUntil(30.seconds) { engine.isSpeaking }
             reading.cancelAndJoin()
             waitUntil(2.seconds) { !engine.isSpeaking }
+            delay(1.seconds)
+            assertFalse(engine.isSpeaking, "silent for good")
         } finally {
             engine.shutdown()
         }
@@ -90,6 +93,23 @@ class AndroidSpeakerDeviceTest {
             assertEquals(SpeechResult.Interrupted, withTimeout(1.seconds) { behind.await() })
         } finally {
             engine.shutdown()
+        }
+    }
+
+    @Test
+    fun whatTalkBackSaysComesFirstAndThenTheTextIsReadAgain() = runBlocking {
+        assumeTrue("the device has a speech engine", deviceHasEngine)
+        val speaker = AndroidSpeaker(context)
+        val talkBack = engine(context)
+        try {
+            val reading = async(Dispatchers.Default) { speaker.speak("One, two, three, four, five, six.", article) }
+            waitUntil(30.seconds) { talkBack.isSpeaking }
+            // The platform's hidden QUEUE_DESTROY, which TalkBack uses: it clears the texts of all apps.
+            talkBack.speak("Pause, button", 2, null, "TalkBack")
+            waitUntil(20.seconds) { reading.isCompleted }
+            assertEquals(SpeechResult.Spoken, reading.await())
+        } finally {
+            talkBack.shutdown()
         }
     }
 

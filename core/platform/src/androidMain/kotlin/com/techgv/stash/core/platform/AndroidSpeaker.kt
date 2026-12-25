@@ -57,9 +57,12 @@ class AndroidSpeaker(
     @Volatile
     private var current: Utterance? = null
 
-    private class Utterance {
+    private class Utterance(private val tts: TextToSpeech, private val text: String) {
         val id = UUID.randomUUID().toString()
         val end = CompletableDeferred<SpeechResult>()
+
+        /** Behind what the engine is saying for another app. */
+        fun enqueue() = tts.speak(text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.SUCCESS
     }
 
     override suspend fun speak(text: String, languageOf: String): SpeechResult = withContext(Dispatchers.Main) {
@@ -87,13 +90,13 @@ class AndroidSpeaker(
     }
 
     private suspend fun say(tts: TextToSpeech, text: String): SpeechResult {
-        val utterance = Utterance().also { current = it }
+        val utterance = Utterance(tts, text).also { current = it }
         ContextCompat.registerReceiver(context, headphones, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
         val result = try {
-            val accepted = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utterance.id) == TextToSpeech.SUCCESS
             // An engine that dies reports nothing more: given up like a dialog that is gone without an answer.
-            if (accepted) utterance.end.awaitWhileShown { tts.isSpeaking } else null
+            if (utterance.enqueue()) utterance.end.awaitWhileShown { tts.isSpeaking } else null
         } finally {
+            current = null
             tts.stop()
             context.unregisterReceiver(headphones)
         }
@@ -105,7 +108,15 @@ class AndroidSpeaker(
     private val progress = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String) = Unit
         override fun onDone(utteranceId: String) = ended(utteranceId, SpeechResult.Spoken)
-        override fun onStop(utteranceId: String, interrupted: Boolean) = ended(utteranceId, SpeechResult.Interrupted)
+
+        /**
+         * Another app has cleared the engine, as TalkBack does for everything it says: the text is spoken again after that.
+         * Were it interrupted, "Pause" would be "Play" by the time TalkBack has read out its name.
+         */
+        override fun onStop(utteranceId: String, interrupted: Boolean) {
+            scope.launch { current?.takeIf { it.id == utteranceId && it.end.isActive }?.enqueue() }
+        }
+
         override fun onError(utteranceId: String, errorCode: Int) =
             ended(utteranceId, if (errorCode == TextToSpeech.ERROR_NOT_INSTALLED_YET) SpeechResult.NoVoice else SpeechResult.Failed)
 
