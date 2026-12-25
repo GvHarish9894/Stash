@@ -148,7 +148,10 @@ internal class BackupEngine(
             val stored = backend.list()
             // Taken before the export: a change made meanwhile is news to the next run.
             val stamp = stamp()
-            if (stamp == backup.lastSuccess?.stamp && stored.any { it.facts.installationId == installation }) return BackupResult.UpToDate
+            if (stamp == backup.lastSuccess?.stamp && stored.any { it.facts.installationId == installation }) {
+                change { it.copy(lastFailure = null) }
+                return BackupResult.UpToDate
+            }
             val at = clock.now()
             val links = files.sink(outgoing).gzip().buffer().use { file -> transfer.value.export(device.appVersion) { file.write(it) } }
             // The last link can have gone since the check above.

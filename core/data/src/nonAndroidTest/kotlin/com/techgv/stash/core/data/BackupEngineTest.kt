@@ -378,6 +378,14 @@ class BackupEngineTest {
         repeat(10) { assertEquals(BackupResult.UpToDate, phone.backups.backUpNow()) }
         assertEquals(listOf("backup-1"), phone.cloud.ids)
 
+        // A failure on the way there is over once the storage answers and holds everything.
+        phone.cloud.failOn("list", BackupProblem.Other)
+        assertEquals(BackupProblem.Other, problemOf { phone.backups.backUpNow() })
+        assertNotNull(phone.state().lastFailure)
+        phone.cloud.before = {}
+        phone.backups.backUpNow()
+        assertNull(phone.state().lastFailure)
+
         // The user cleared the app's data in Google Drive: now there is something to do, although nothing changed here.
         phone.cloud.stored.clear()
         assertEquals(BackupResult.Done(links = 1), phone.backups.backUpNow())

@@ -512,9 +512,9 @@
     <string name="backup_frequency_weekly">Weekly</string>
     <string name="backup_frequency_by_hand">Manual</string>
     <string name="settings_backup_wifi_only">Wi-Fi only</string>
-    <string name="settings_backup_wifi_only_body">Scheduled backups never use mobile data</string>
+    <string name="settings_backup_wifi_only_body">Scheduled backups wait for Wi-Fi</string>
     <string name="settings_backup_restore">Restore from a backup</string>
-    <string name="settings_backup_restore_body">Adds its links to your shelf and removes none</string>
+    <string name="settings_backup_restore_body">Choose one of the backups in your Google Drive</string>
     <string name="settings_backup_listing">Looking for your backups…</string>
     <string name="settings_backup_opening">Getting the backup…</string>
     <string name="settings_backup_restoring">Restoring…</string>

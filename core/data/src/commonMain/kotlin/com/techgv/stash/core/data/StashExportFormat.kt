@@ -19,8 +19,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlin.time.Instant
 
 /**
- * The Stash export file, version 1: one UTF-8 JSON object without extra whitespace. Google Drive backup is meant to
- * store the same document.
+ * The Stash export file, version 1: one UTF-8 JSON object without extra whitespace. A backup ([BackupEngine]) is the
+ * same document, gzipped.
  *
  * ```
  * {"format":"stash-export",            always this text; anything else is not a Stash export

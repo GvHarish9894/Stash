@@ -178,7 +178,7 @@ class BackupRowsUiTest {
         reveal("Daily").assertIsSelected()
         reveal("Weekly").performClick()
         reveal("Manual").performClick()
-        reveal(hasText("Wi-Fi only") and isToggleable()).assertIsOn().assert(hasText("Scheduled backups never use mobile data")).performClick()
+        reveal(hasText("Wi-Fi only") and isToggleable()).assertIsOn().assert(hasText("Scheduled backups wait for Wi-Fi")).performClick()
         assertEquals(
             listOf(BackupIntent.SetFrequency(BackupFrequency.Weekly), BackupIntent.SetFrequency(BackupFrequency.ByHand), BackupIntent.SetWifiOnly(false)),
             intents,

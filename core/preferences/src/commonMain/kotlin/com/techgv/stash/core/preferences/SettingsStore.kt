@@ -30,7 +30,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsRep
 
     /**
      * Applies [transform] atomically (decision D12): concurrent updates each see the result of the one before. Only the
-     * command bus calls this; everything else reads through [SettingsRepository].
+     * command bus, an import and the backup engine call this; everything else reads through [SettingsRepository].
      */
     suspend fun update(transform: (UserPreferences) -> UserPreferences): UserPreferences =
         dataStore.updateData { stored ->

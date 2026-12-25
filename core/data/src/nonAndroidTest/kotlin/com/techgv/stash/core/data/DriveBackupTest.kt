@@ -120,7 +120,7 @@ class DriveBackupTest {
     }
 
     @Test
-    fun aRestoreNeverRemovesWhatIsOnTheShelf() = runTest {
+    fun aRestoreKeepsTheLinksTheBackupDoesNotKnow() = runTest {
         val old = usedPhone()
         old.backups.connect()
         old.backups.backUpNow()
@@ -129,6 +129,20 @@ class DriveBackupTest {
         here.insert(*mine.toTypedArray())
         assertEquals(ImportResult.Done(imported = 4, alreadyThere = 0), here.restoreNewest())
         assertEquals<List<SavedItem?>>(mine, mine.map { here.item(it.id.value) })
+    }
+
+    /** As for an exported file: the newer change wins, so a backup is no undo for links removed on the same phone. */
+    @Test
+    fun aLinkRemovedAfterTheBackupStaysRemovedOnThatPhoneAndComesBackOnAnEmptyOne() = runTest {
+        val phone = phone()
+        phone.insert(savedItem("kept", addedAt = FIXTURE_NOW - 2.days), savedItem("removed", addedAt = FIXTURE_NOW - 2.days))
+        phone.backups.connect()
+        phone.backups.backUpNow()
+        phone.bus.dispatch(Command.Remove(ItemId("removed")))
+
+        assertEquals(ImportResult.Done(imported = 0, alreadyThere = 1), phone.restoreNewest())
+        assertEquals(ItemLifecycle.Deleted, phone.item("removed")?.lifecycle)
+        assertEquals(ImportResult.Done(imported = 2, alreadyThere = 0), phone().restoreNewest())
     }
 
     @Test
