@@ -34,6 +34,11 @@ tags:
 - extendedWaitUntil:
     notVisible: "Stop listening"
     timeout: 5000
+# Away for three seconds: a return within 0.7 seconds passes for turning the phone
+- extendedWaitUntil:
+    visible: "Nothing shows this text"
+    timeout: 3000
+    optional: true
 - launchApp:
     stopApp: false
 - extendedWaitUntil:
