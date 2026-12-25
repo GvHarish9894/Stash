@@ -220,6 +220,8 @@ class LinkJourneyTest {
                 test.onNode(keepReading).performClick()
                 waitGone(keepReading)
                 waitFor(opened)
+                test.waitForIdle()
+                if (url == SEARCH) test.onNode(searchField).assertIsFocused()
             }
         }
     }

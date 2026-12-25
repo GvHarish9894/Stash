@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
@@ -219,7 +220,9 @@ internal fun StashNavHost() {
     fun openInBrowser(url: String): Boolean = browser.open(url, colors.primary.toArgb(), colors.dark)
     val undoTimeout = remember(a11y) { { a11y.recommendedTimeout(DefaultUndoTimeout) } }
 
+    // A link to Search wants the keyboard focus in its field, which refuses it while a celebration covers the screen.
     val searchField = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
     val window = LocalWindowInfo.current
     LaunchedEffect(Unit) {
         DeepLinks.pending.filterNotNull().collect { link ->
@@ -244,10 +247,11 @@ internal fun StashNavHost() {
                     navController.popBackStack<Shelf>(inclusive = false)
                     shelf.onIntent(ShelfIntent.OpenAddLink)
                 }
-                // Already open: its query stays, and the field takes the focus back.
-                is DeepLink.Search ->
-                    if (navController.currentBackStackEntry?.layer() == Layer.Search) searchField.requestFocus()
-                    else navController.navigate(Search) { popUpTo<Shelf>() }
+                is DeepLink.Search -> {
+                    // Already open: it stays, with its query.
+                    if (navController.currentBackStackEntry?.layer() != Layer.Search) navController.navigate(Search) { popUpTo<Shelf>() }
+                    focusSearch = true
+                }
                 is DeepLink.ReadShort -> {
                     navController.popBackStack<Shelf>(inclusive = false)
                     streak.onIntent(StreakSheetIntent.ReadShort)
@@ -305,6 +309,13 @@ internal fun StashNavHost() {
 
     val shown = held?.takeIf { it.readerKey == null }?.celebration
     val overlayOpen = streakOpen || shown != null
+    LaunchedEffect(focusSearch, overlayOpen) {
+        if (!focusSearch || overlayOpen) return@LaunchedEffect
+        // A frame later the screen is there, and a celebration that closed has let go of the focus.
+        withFrameNanos { }
+        searchField.requestFocus()
+        focusSearch = false
+    }
     // The reader's bar is the primary colour, light in the dark theme: its icons follow onPrimary there.
     SystemBars(darkIcons = if (top?.layer() == Layer.Reader) colors.dark else !colors.dark, background = colors.bg)
 
