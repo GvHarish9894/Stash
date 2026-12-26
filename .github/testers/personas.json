@@ -1,0 +1,32 @@
+[
+  {
+    "id": "maya",
+    "platform": "android",
+    "profile": "Product designer, 31, saves articles all day, taps fast, dark mode everywhere.",
+    "goal": "Try what this pull request changed, then save two links and read one.",
+    "locale": "en-US",
+    "geo": [40.7128, -74.006],
+    "device": {
+      "name": "Pixel 7, Android 14",
+      "profile": "pixel_7",
+      "android_api": 34,
+      "font_scale": 1.0,
+      "theme": "dark"
+    }
+  },
+  {
+    "id": "ravi",
+    "platform": "android",
+    "profile": "Shop owner, 62, reads Hindi, low vision, uses the largest text size.",
+    "goal": "Try what this pull request changed, then save a link and read it, without help and without zooming.",
+    "locale": "hi-IN",
+    "geo": [28.6139, 77.209],
+    "device": {
+      "name": "Small phone, Android 14, 200% text",
+      "profile": "Nexus 5",
+      "android_api": 34,
+      "font_scale": 2.0,
+      "theme": "light"
+    }
+  }
+]
