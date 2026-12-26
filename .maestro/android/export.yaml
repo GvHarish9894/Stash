@@ -1,0 +1,21 @@
+# Exports a small shelf with Android's save dialog. The import flows need the file it leaves in Downloads.
+appId: com.techgv.stash
+name: android-export
+tags:
+  - android
+  - export-import
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-seed.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- takeScreenshot: export-rows
+- tapOn: "Export your shelf"
+# The dialog suggests the dated name and opens in the folder used last, on a new device Downloads.
+- extendedWaitUntil:
+    visible: "stash-\\d{4}-\\d{2}-\\d{2}\\.json"
+    timeout: 10000
+- tapOn: "SAVE|Save"
+- extendedWaitUntil:
+    visible: "Exported 3 links"
+    timeout: 10000
+- takeScreenshot: exported

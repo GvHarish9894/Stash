@@ -151,8 +151,9 @@ private val ShelfPaneWidth = 400.dp
 private val PhoneLandscapeMaxHeight = 480.dp
 
 /**
- * Home. Stateless: [state] and the paged [rows] from [ShelfViewModel], [onIntent] for every action. [undoTimeout] is
- * asked each time an undo bar appears; [onRefresh] runs while the pull-to-refresh indicator shows. Medium width centres
+ * Home. Stateless: [state] and the paged [rows] from [ShelfViewModel], [onIntent] for every action. [addLinkUrl] is the
+ * Add-link field's text, kept apart from [state] so typing never waits on a flow. [undoTimeout] is asked each time an undo
+ * bar appears; [onRefresh] runs while the pull-to-refresh indicator shows. Medium width centres
  * a 640 dp column (two columns for large-image cards). With a [detailPane] (expanded windows) the shelf is a 400 dp pane
  * beside it, and the shelf's sheets and their scrim cover both panes; under a sheet the detail pane leaves the
  * accessibility tree and its back handlers pause. [selectedItemId] is the item open in that pane (its card shows
@@ -162,6 +163,7 @@ private val PhoneLandscapeMaxHeight = 480.dp
 @Composable
 fun ShelfScreen(
     state: ShelfState,
+    addLinkUrl: String,
     rows: LazyPagingItems<ShelfListRow>,
     widthClass: WidthClass,
     undoTimeout: () -> Duration,
@@ -174,7 +176,7 @@ fun ShelfScreen(
 ) {
     val c = Stash.colors
     val column = if (widthClass == WidthClass.Medium) Modifier.contentWidth() else Modifier.fillMaxWidth()
-    val sheetOpen = state.menuItem != null || state.moreSourcesOpen || state.addLink != null
+    val sheetOpen = state.sheetOpen
     // Deprecated for NavigationEventHandler, whose artifact is not in the catalog; shared's App uses the same.
     @Suppress("DEPRECATION")
     BackHandler(enabled = sheetOpen) {
@@ -225,7 +227,7 @@ fun ShelfScreen(
         val add = rememberLast(state.addLink)
         AddLinkSheet(
             visible = state.addLink != null,
-            url = add?.url.orEmpty(),
+            url = addLinkUrl,
             onUrlChange = { onIntent(ShelfIntent.AddLinkUrlChanged(it)) },
             clipboard = add?.clipboard,
             error = when (add?.error) {

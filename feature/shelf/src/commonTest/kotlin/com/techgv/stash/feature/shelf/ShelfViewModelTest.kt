@@ -495,13 +495,59 @@ class ShelfViewModelTest {
         assertNull(shelf.state.addLink?.error)
         shelf.send(ShelfIntent.SaveLink)
         assertEquals(AddLinkError.NotALink, shelf.state.addLink?.error)
-        assertEquals("not a link", shelf.state.addLink?.url)
+        assertEquals("not a link", shelf.vm.addLinkUrl)
 
         shelf.send(ShelfIntent.AddLinkUrlChanged("example.org/ok"))
         assertNull(shelf.state.addLink?.error)
         shelf.send(ShelfIntent.SaveLink)
         assertNull(shelf.state.addLink)
         assertTrue(shelf.repo.items.value.any { it.url == "https://example.org/ok" })
+    }
+
+    @Test
+    fun theTypedTextAppliesBeforeAnyCoroutineRunsAndReopeningStartsEmpty() = shelfTest { shelf ->
+        shelf.send(ShelfIntent.OpenAddLink)
+        shelf.vm.onIntent(ShelfIntent.AddLinkUrlChanged("exa"))
+        assertEquals("exa", shelf.vm.addLinkUrl, "at once: the field is drawn again before the state flow delivers")
+        runCurrent()
+        assertEquals("exa", shelf.vm.addLinkUrl)
+
+        shelf.send(ShelfIntent.CloseAddLink)
+        shelf.send(ShelfIntent.OpenAddLink)
+        assertEquals("", shelf.vm.addLinkUrl)
+    }
+
+    @Test
+    fun askingForAddLinkWhileItIsOpenKeepsTheTypedTextAndLooksAtTheClipboardAgain() = shelfTest { shelf ->
+        shelf.send(ShelfIntent.OpenAddLink)
+        shelf.send(ShelfIntent.AddLinkUrlChanged("not a link"))
+        shelf.send(ShelfIntent.SaveLink)
+        val open = shelf.state.addLink
+        assertEquals(AddLinkState(error = AddLinkError.NotALink), open)
+
+        shelf.send(ShelfIntent.OpenAddLink)
+        assertEquals("not a link", shelf.vm.addLinkUrl)
+        assertEquals(open, shelf.state.addLink)
+        assertEquals(ShelfEffect.PeekClipboard, shelf.effects.last(), "a link copied since is offered")
+    }
+
+    @Test
+    fun addLinkReplacesAnotherOpenSheet() = shelfTest { shelf ->
+        shelf.send(ShelfIntent.OpenMenu(ItemId("a")))
+        shelf.send(ShelfIntent.OpenMoreSources)
+        shelf.send(ShelfIntent.OpenAddLink)
+        assertNotNull(shelf.state.addLink)
+        assertNull(shelf.state.menuItem, "else the first Back would close the menu underneath")
+        assertFalse(shelf.state.moreSourcesOpen)
+    }
+
+    @Test
+    fun useOnAClipboardWithoutALinkFillsTheFieldAndShowsTheError() = shelfTest { shelf ->
+        shelf.send(ShelfIntent.OpenAddLink)
+        shelf.send(ShelfIntent.ClipboardPeeked(ClipboardSuggestion.Hidden))
+        shelf.send(ShelfIntent.ClipboardRead("not a link"))
+        assertEquals("not a link", shelf.vm.addLinkUrl)
+        assertEquals(AddLinkError.NotALink, shelf.state.addLink?.error)
     }
 
     @Test
@@ -525,7 +571,7 @@ class ShelfViewModelTest {
         shelf.send(ShelfIntent.AddLinkUrlChanged("https://example.org/new"))
         shelf.bus.rejectNext(Rejection.StorageFailure)
         shelf.send(ShelfIntent.SaveLink)
-        assertEquals("https://example.org/new", shelf.state.addLink?.url)
+        assertEquals("https://example.org/new", shelf.vm.addLinkUrl)
         assertEquals(ShelfToast.SaveFailed, shelf.state.toast)
         assertEquals(ShelfEffect.Haptic(HapticKind.Reject), shelf.effects.last())
         assertEquals(2, shelf.repo.items.value.size)

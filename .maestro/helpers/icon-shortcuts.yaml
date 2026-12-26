@@ -1,0 +1,56 @@
+# Leaves Stash and long-presses its icon; the menu with the three shortcuts is open at the end.
+#
+# iOS: in Spotlight, which shows the same menu. Maestro's long press lasts 3 seconds, and on the home screen iOS starts to
+# rearrange the icons by then. The id of each quick action is its link; "Search" by name is also a button of the home screen.
+appId: com.techgv.stash
+---
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # The list of all apps
+      - swipe:
+          start: "50%,85%"
+          end: "50%,15%"
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - scrollUntilVisible:
+          element: "Stash"
+          direction: DOWN
+      - longPressOn: "Stash"
+      - assertVisible: "Add link"
+      - assertVisible:
+          text: "Search"
+          below: "Add link"
+      - assertVisible: "Short read"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # An app opened from Spotlight goes back to Spotlight; the second Home closes that
+      - pressKey: Home
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - tapOn:
+          id: "spotlight-pill"
+      - eraseText: 20 # Spotlight remembers the last search for a while
+      - inputText: "Stash"
+      - extendedWaitUntil:
+          visible:
+            id: "Stash"
+          timeout: 20000
+      - longPressOn:
+          id: "Stash"
+      - assertVisible:
+          id: "stash://add"
+          text: "Add link"
+      - assertVisible:
+          id: "stash://search"
+          text: "Search"
+      - assertVisible:
+          id: "stash-shortcut://read-short"
+          text: "Read something short"

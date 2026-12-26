@@ -41,12 +41,15 @@ data class ShelfState(
     /** The item whose options sheet is open. */
     val menuItem: SavedItem? = null,
     val moreSourcesOpen: Boolean = false,
-    /** The add-link sheet, null while closed. */
+    /** The add-link sheet, null while closed. Its text is [ShelfViewModel.addLinkUrl]. */
     val addLink: AddLinkState? = null,
     val undo: UndoOffer? = null,
     val toast: ShelfToast? = null,
 ) {
     val showGestureTip: Boolean get() = !preferences.gestureTipDismissed
+
+    /** One of the shelf's own sheets is open. On an expanded window it covers the reader pane too. */
+    val sheetOpen: Boolean get() = menuItem != null || moreSourcesOpen || addLink != null
 }
 
 /** The nudge banner: [title] is the shortest unread item's title, already capped. */
@@ -55,7 +58,6 @@ data class ShelfNudge(val level: ReminderLevel, val streak: Int, val itemId: Ite
 
 @Immutable
 data class AddLinkState(
-    val url: String = "",
     /** What shared found on the clipboard when the sheet opened; null for nothing (or not answered yet). */
     val clipboard: ClipboardSuggestion? = null,
     val error: AddLinkError? = null,

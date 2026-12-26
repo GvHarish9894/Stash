@@ -4,30 +4,50 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Hand-over point for `stash://reader/{id}` links (notification taps, widget rows).
+ * What a link opens. Every link is an object of its own (no data classes, no singletons), so the same link twice in a row
+ * is two links, also when the second arrives while the first is being opened.
+ */
+sealed interface DeepLink {
+    /** The id may no longer exist (a widget row can outlive its item): the reader handles that. */
+    class Reader(val itemId: String) : DeepLink
+
+    /** The shelf with the Add-link sheet open. */
+    class Add : DeepLink
+
+    class Search : DeepLink
+
+    /** The shortest unread item, as the streak sheet's "Read something short" opens it. */
+    class ReadShort : DeepLink
+}
+
+/**
+ * Hand-over point for links into the app: notification taps, widget rows, the app icon's shortcuts and `stash://` URLs.
  *
- * The platform shell calls [open] with the item id; the navigation host observes [pending], opens the reader with
- * Home underneath, and calls [consumed] with the id it handled. Process-wide because a link can arrive before the UI
+ * The platform shell calls [open] with the URL; the navigation host observes [pending], opens what the link asks for with
+ * Home underneath, and calls [consumed] with the link it handled. Process-wide because a link can arrive before the UI
  * exists. Android calls [open] from `onNewIntent`, and from `onCreate` only when `savedInstanceState == null`
- * (otherwise every rotation reopens the reader). The id may no longer exist (a widget row can outlive its item): the
- * reader handles that.
+ * (otherwise every rotation opens the link again).
  */
 object DeepLinks {
-    private val state = MutableStateFlow<String?>(null)
-    val pending: StateFlow<String?> = state
+    private val state = MutableStateFlow<DeepLink?>(null)
+    val pending: StateFlow<DeepLink?> = state
 
-    fun open(itemId: String) {
-        state.value = itemId
+    /** Makes the link in [url] the pending one. A URL that is no link of this app changes nothing and returns false. */
+    fun open(url: String): Boolean {
+        state.value = read(url) ?: return false
+        return true
     }
 
-    /** Clears [itemId] if it is still the pending link; a newer link that arrived meanwhile stays. */
-    fun consumed(itemId: String) {
-        state.compareAndSet(itemId, null)
-    }
+    /** Clears [link] and returns true if it is still the pending one; a newer link that arrived meanwhile stays. */
+    fun consumed(link: DeepLink): Boolean = state.compareAndSet(link, null)
 
-    /** The item id in a `stash://reader/{id}` URL, or null for anything else. */
-    fun itemIdOf(url: String): String? =
-        url.removePrefix("stash://reader/").takeIf { it != url }
-            ?.substringBefore('?')?.substringBefore('#')
-            ?.takeIf { it.isNotEmpty() && '/' !in it }
+    private fun read(url: String): DeepLink? = when (val address = url.substringBefore('?').substringBefore('#')) {
+        "stash://add" -> DeepLink.Add()
+        "stash://search" -> DeepLink.Search()
+        // Marks an item read, so it is not in the scheme the app registers, which any web page can open on iOS: only the
+        // app icon's shortcuts send it.
+        "stash-shortcut://read-short" -> DeepLink.ReadShort()
+        else -> address.removePrefix("stash://reader/").takeIf { it != address && it.isNotEmpty() && '/' !in it }
+            ?.let { DeepLink.Reader(it) }
+    }
 }

@@ -9,6 +9,7 @@ import com.techgv.stash.core.data.MetadataFetchOutcome
 import com.techgv.stash.core.data.StashSync
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.platform.BackgroundJob
+import com.techgv.stash.core.platform.BackgroundJobs
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -37,14 +38,26 @@ class FetchMetadataWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 }
 
-/** `BackgroundJob.DailyMaintenance`: the same catch-up the app runs on every foreground. */
+/** `BackgroundJob.DownloadArticles`: retried, once its constraints hold again, when it could not finish. */
+class DownloadArticlesWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), KoinComponent {
+    private val sync: StashSync by inject()
+
+    override suspend fun doWork(): Result = if (sync.downloadArticles()) Result.success() else Result.retry()
+}
+
+/**
+ * `BackgroundJob.DailyMaintenance`: the same catch-up the app runs on every foreground. It has no constraints, so the
+ * articles it could not download on a metered network are left to the job that waits for an unmetered one.
+ */
 class DailyMaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), KoinComponent {
     private val sync: StashSync by inject()
+    private val jobs: BackgroundJobs by inject()
 
     override suspend fun doWork(): Result {
         // The process-start catch-up then skips: this run is that catch-up.
         ProcessCatchUp.ran = true
         sync.onForeground()
+        jobs.schedule(BackgroundJob.DownloadArticles)
         return Result.success()
     }
 }

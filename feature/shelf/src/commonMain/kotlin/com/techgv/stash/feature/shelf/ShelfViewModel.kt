@@ -1,5 +1,8 @@
 package com.techgv.stash.feature.shelf
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
@@ -65,8 +68,16 @@ class ShelfViewModel(
     private val effectChannel = Channel<ShelfEffect>(Channel.BUFFERED)
     val effects: Flow<ShelfEffect> = effectChannel.receiveAsFlow()
 
+    /** The Add-link field's text. Compose state, set synchronously, so the field never waits on a flow while the user types. */
+    var addLinkUrl by mutableStateOf("")
+        private set
+
     // What this screen owns. Its `filter` is the user's selection; [state] reports the filter actually applied.
     private val local = MutableStateFlow(ShelfState(clock.now(), zones.zone()))
+
+    /** [ShelfState.sheetOpen] right now: [state] follows a moment later. */
+    val sheetOpen: Boolean get() = local.value.sheetOpen
+
     private val timers = mutableMapOf<String, Job>()
 
     /** The torn item whose Remove has not gone out yet: the card's `onTorn` and the fallback timer send it once. */
@@ -135,6 +146,7 @@ class ShelfViewModel(
     }
 
     fun onIntent(intent: ShelfIntent) {
+        if (intent is ShelfIntent.AddLinkUrlChanged) addLinkUrl = intent.url
         viewModelScope.launch { handle(intent) }
     }
 
@@ -174,12 +186,14 @@ class ShelfViewModel(
             }
             is ShelfIntent.DismissUndo -> local.update { if (it.undo?.opId == intent.opId) it.copy(undo = null) else it }
             ShelfIntent.OpenAddLink -> {
-                local.update { it.copy(addLink = AddLinkState()) }
+                // A link into the app can ask for the sheet while it is open (what the user typed stays) or over another one.
+                if (local.value.addLink == null) addLinkUrl = ""
+                local.update { it.copy(addLink = it.addLink ?: AddLinkState(), menuItem = null, moreSourcesOpen = false) }
                 send(ShelfEffect.PeekClipboard)
             }
             ShelfIntent.CloseAddLink -> local.update { it.copy(addLink = null) }
             is ShelfIntent.ClipboardPeeked -> local.update { it.copy(addLink = it.addLink?.copy(clipboard = intent.suggestion)) }
-            is ShelfIntent.AddLinkUrlChanged -> local.update { it.copy(addLink = it.addLink?.copy(url = intent.url, error = null)) }
+            is ShelfIntent.AddLinkUrlChanged -> local.update { it.copy(addLink = it.addLink?.copy(error = null)) }
             ShelfIntent.UseClipboard -> when (val clip = local.value.addLink?.clipboard) {
                 is ClipboardSuggestion.Visible -> saveLink(clip.url)
                 ClipboardSuggestion.Hidden -> send(ShelfEffect.ReadClipboard)
@@ -190,7 +204,7 @@ class ShelfViewModel(
                 val url = intent.url
                 if (url == null) local.update { it.copy(addLink = it.addLink?.copy(clipboard = null)) } else saveLink(url)
             }
-            ShelfIntent.SaveLink -> saveLink(local.value.addLink?.url ?: return)
+            ShelfIntent.SaveLink -> if (local.value.addLink != null) saveLink(addLinkUrl)
         }
     }
 
@@ -289,7 +303,8 @@ class ShelfViewModel(
                 }
             }
         }
-        local.update { it.copy(addLink = it.addLink?.copy(url = input, error = error)) }
+        addLinkUrl = input
+        local.update { it.copy(addLink = it.addLink?.copy(error = error)) }
         send(ShelfEffect.Haptic(HapticKind.Reject))
     }
 

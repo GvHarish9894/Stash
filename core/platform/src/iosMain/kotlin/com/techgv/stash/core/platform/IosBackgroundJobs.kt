@@ -16,8 +16,9 @@ import platform.Foundation.NSError
 import platform.Foundation.dateWithTimeIntervalSinceNow
 
 /**
- * [BackgroundJob.FetchMetadata] runs at once in the app process through [fetchMetadata] (`shared` launches
- * `StashSync.fetchMetadata` in the application scope); iOS has no per-item background job, so a fetch that fails is
+ * [BackgroundJob.FetchMetadata] and [BackgroundJob.DownloadArticles] run at once in the app process through
+ * [fetchMetadata] and [downloadArticles] (`shared` launches the `StashSync` function of the same name in the application
+ * scope, so neither waits for the other or holds the caller); iOS has no background job for them, so what fails is
  * retried by the foreground catch-up and the app refresh task, and the data layer enforces the attempt limit.
  *
  * [BackgroundJob.DailyMaintenance] submits one `BGAppRefreshTask` ([REFRESH_TASK_ID], listed in the app's
@@ -25,10 +26,11 @@ import platform.Foundation.dateWithTimeIntervalSinceNow
  * `shared`, runs `StashSync.onForeground()`. A refused request (no permission, simulator) is logged in debug builds
  * with its error code and otherwise dropped.
  */
-class IosBackgroundJobs(private val fetchMetadata: (ItemId) -> Unit) : BackgroundJobs {
+class IosBackgroundJobs(private val fetchMetadata: (ItemId) -> Unit, private val downloadArticles: () -> Unit) : BackgroundJobs {
     override fun schedule(job: BackgroundJob) {
         when (job) {
             is BackgroundJob.FetchMetadata -> fetchMetadata(job.itemId)
+            BackgroundJob.DownloadArticles -> downloadArticles()
             BackgroundJob.DailyMaintenance -> submitRefreshTask()
         }
     }

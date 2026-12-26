@@ -1,0 +1,4 @@
+Things to read:
+- https://articles.invalid/first
+- (https://kitchen.invalid/second?utm_source=mail)
+Again: https://articles.invalid/first/

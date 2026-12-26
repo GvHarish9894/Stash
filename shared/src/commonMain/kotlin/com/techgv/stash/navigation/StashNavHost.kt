@@ -27,10 +27,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,7 +45,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -76,6 +79,7 @@ import com.techgv.stash.core.platform.AppLocale
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.ClipboardLink
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.LanguageSwitching
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.ShareSheet
@@ -86,13 +90,18 @@ import com.techgv.stash.feature.reader.ReaderRoute
 import com.techgv.stash.feature.search.SearchRoute
 import com.techgv.stash.feature.settings.SettingsRoute
 import com.techgv.stash.feature.settings.SettingsSection
+import com.techgv.stash.feature.shelf.ShelfIntent
 import com.techgv.stash.feature.shelf.ShelfRoute
+import com.techgv.stash.feature.shelf.ShelfViewModel
 import com.techgv.stash.feature.streak.CelebrationHost
+import com.techgv.stash.feature.streak.StreakSheetIntent
 import com.techgv.stash.feature.streak.StreakSheetRoute
+import com.techgv.stash.feature.streak.StreakSheetViewModel
 import com.techgv.stash.feature.widgetpreview.WidgetPreviewRoute
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 
 /** Where a full-screen reader keeps its current mode, for a resize that moves its item to the reader pane. */
 private const val READER_MODE_KEY = "readerMode"
@@ -157,10 +166,14 @@ internal fun StashNavHost() {
     val iconSwitcher = koinInject<AppIconSwitcher>()
     val notificationPermission = koinInject<NotificationPermission>()
     val widgetPinner = koinInject<WidgetPinner>()
+    val filePicker = koinInject<FilePicker>()
     val appInfo = koinInject<AppInfo>()
     val settings = koinInject<SettingsRepository>()
     val items = koinInject<ItemRepository>()
     val reminders = koinInject<ReminderRepository>()
+    // The view models of [ShelfRoute] and [StreakSheetRoute]: a link into the app does what their buttons do.
+    val shelf = koinViewModel<ShelfViewModel>()
+    val streak = koinViewModel<StreakSheetViewModel>()
 
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailMarkedRead by rememberSaveable { mutableStateOf(false) }
@@ -189,7 +202,8 @@ internal fun StashNavHost() {
         if (from == ReaderOrigin.Link) navController.popBackStack<Shelf>(inclusive = false)
         // A second tap that lands before the first reader covers the list (a double tap) opens no second reader.
         if (navController.currentBackStackEntry?.layer() == Layer.Reader) return
-        if (expanded && navController.currentBackStackEntry?.layer() == Layer.Home) {
+        // An open sheet covers the reader pane: a link then opens the reader over the sheet, as on a phone.
+        if (expanded && navController.currentBackStackEntry?.layer() == Layer.Home && !shelf.sheetOpen) {
             detailId = id.value
             detailMarkedRead = markedRead
             detailReaderMode = null
@@ -206,27 +220,44 @@ internal fun StashNavHost() {
     fun openInBrowser(url: String): Boolean = browser.open(url, colors.primary.toArgb(), colors.dark)
     val undoTimeout = remember(a11y) { { a11y.recommendedTimeout(DefaultUndoTimeout) } }
 
-    // Notification taps and widget rows: opening is a read like any other (D21); an unknown id shows the missing state.
+    // A link to Search wants the keyboard focus in its field, which refuses it while a celebration covers the screen.
+    val searchField = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current
     LaunchedEffect(Unit) {
-        DeepLinks.pending.filterNotNull().collect { id ->
-            val done = bus.dispatch(Command.OpenItem(ItemId(id))) as? DispatchResult.Done
+        DeepLinks.pending.filterNotNull().collect { link ->
+            if (link !is DeepLink.Reader) {
+                // The clipboard (Android) and the browser (iOS) answer only to the window in front, which a starting app is
+                // not yet. An Android activity that a shortcut replaces never is again: it leaves the link to the new one.
+                snapshotFlow { window.isWindowFocused }.first { it }
+                // Of two windows side by side on an iPad, one opens the link.
+                if (!DeepLinks.consumed(link)) return@collect
+            }
             streakOpen = false
-            openReader(ItemId(id), ReaderOrigin.Link, markedRead = done?.affected == 1)
-            done?.celebration?.let(::celebrate)
-            DeepLinks.consumed(id)
+            when (link) {
+                // Opening is a read like any other (D21); an unknown id shows the missing state.
+                is DeepLink.Reader -> {
+                    val id = ItemId(link.itemId)
+                    val done = bus.dispatch(Command.OpenItem(id)) as? DispatchResult.Done
+                    openReader(id, ReaderOrigin.Link, markedRead = done?.affected == 1)
+                    done?.celebration?.let(::celebrate)
+                    DeepLinks.consumed(link)
+                }
+                is DeepLink.Add -> {
+                    navController.popBackStack<Shelf>(inclusive = false)
+                    shelf.onIntent(ShelfIntent.OpenAddLink)
+                }
+                is DeepLink.Search -> {
+                    // Already open: it stays, with its query.
+                    if (navController.currentBackStackEntry?.layer() != Layer.Search) navController.navigate(Search) { popUpTo<Shelf>() }
+                    focusSearch = true
+                }
+                is DeepLink.ReadShort -> {
+                    navController.popBackStack<Shelf>(inclusive = false)
+                    streak.onIntent(StreakSheetIntent.ReadShort)
+                }
+            }
         }
-    }
-
-    // Decision D27: reminders are on by default, so ask for notification permission once, the first time the shelf holds
-    // an unread item while the app is in the foreground. Recorded before the prompt, so a denial is never asked again.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(Unit) {
-        if (settings.preferences.first().notificationPermissionAsked) return@LaunchedEffect
-        items.observeChipCounts().first { it.unread > 0 }
-        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-        if (bus.dispatch(Command.ChangeSetting { it.copy(notificationPermissionAsked = true) }) !is DispatchResult.Done) return@LaunchedEffect
-        // Reminders planned before the grant may not have reached the OS (iOS drops them): plan again.
-        if (notificationPermission.request()) reminders.replan()
     }
 
     // A resize moves an item opened from Home between the reader pane and the full-screen reader.
@@ -278,6 +309,13 @@ internal fun StashNavHost() {
 
     val shown = held?.takeIf { it.readerKey == null }?.celebration
     val overlayOpen = streakOpen || shown != null
+    LaunchedEffect(focusSearch, overlayOpen) {
+        if (!focusSearch || overlayOpen) return@LaunchedEffect
+        // A frame later the screen is there, and a celebration that closed has let go of the focus.
+        withFrameNanos { }
+        searchField.requestFocus()
+        focusSearch = false
+    }
     // The reader's bar is the primary colour, light in the dark theme: its icons follow onPrimary there.
     SystemBars(darkIcons = if (top?.layer() == Layer.Reader) colors.dark else !colors.dark, background = colors.bg)
 
@@ -354,13 +392,26 @@ internal fun StashNavHost() {
                     popExitTransition = { screenClose(reduceMotion, density) },
                 ) {
                     // Home is drawn underneath the host; this destination only marks the bottom of the stack.
-                    composable<Shelf> {}
+                    composable<Shelf> { entry ->
+                        // Decision D27: reminders are on by default, so ask for notification permission once, the first
+                        // time the user is on the shelf and it holds an unread item. This entry resumes only while no
+                        // screen covers the shelf, so the prompt never hides what another one says, such as the result
+                        // of an import in Settings. Recorded before the prompt, so a denial is never asked again.
+                        LaunchedEffect(Unit) {
+                            if (settings.preferences.first().notificationPermissionAsked) return@LaunchedEffect
+                            items.observeChipCounts().first { it.unread > 0 }
+                            entry.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                            if (bus.dispatch(Command.ChangeSetting { it.copy(notificationPermissionAsked = true) }) !is DispatchResult.Done) return@LaunchedEffect
+                            // Reminders planned before the grant may not have reached the OS (iOS drops them): plan again.
+                            if (notificationPermission.request()) reminders.replan()
+                        }
+                    }
                     composable<Search> { entry ->
                         val searchBar = if (reduceMotion) Modifier else Modifier.sharedElement(
                             rememberSharedContentState(SEARCH_BAR_KEY), this,
                             boundsTransform = { _, _ -> StashMotion.enter(StashMotion.SEARCH_OPEN) },
                         )
-                        ScreenSurface(searchBar) {
+                        ScreenSurface(searchBar.focusRequester(searchField)) {
                             SearchRoute(
                                 widthClass = widthClass,
                                 undoTimeout = undoTimeout,
@@ -427,6 +478,8 @@ internal fun StashNavHost() {
                                 setAppIcon = iconSwitcher::set,
                                 onSetLanguage = appLocale::set,
                                 onOpenLanguageSettings = { appLocale.set(null) },
+                                saveFile = filePicker::save,
+                                openFile = filePicker::open,
                                 // The reader pops back to Settings; Home is the nearest origin the reader knows.
                                 onOpenReader = { id, markedRead -> openReader(id, ReaderOrigin.Home, markedRead) },
                                 onCelebrate = ::celebrate,

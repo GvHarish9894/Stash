@@ -72,5 +72,8 @@ fun ShelfRoute(
             }
         }
     }
-    ShelfScreen(state, rows, widthClass, undoTimeout, refreshFailedMetadata, viewModel::onIntent, modifier, detailPane, selectedItemId, settleItemId)
+    ShelfScreen(
+        state, viewModel.addLinkUrl, rows, widthClass, undoTimeout, refreshFailedMetadata, viewModel::onIntent, modifier, detailPane,
+        selectedItemId, settleItemId,
+    )
 }

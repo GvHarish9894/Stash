@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press on the app icon. DeepLinks (shared) reads the links; each names MainActivity, never a launcher alias, which
+     the next app-icon change can disable. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@mipmap/ic_shortcut_add"
+        android:shortcutId="add"
+        android:shortcutShortLabel="@string/shortcut_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="stash://add"
+            android:targetClass="com.techgv.stash.MainActivity"
+            android:targetPackage="com.techgv.stash" />
+    </shortcut>
+    <shortcut
+        android:icon="@mipmap/ic_shortcut_search"
+        android:shortcutId="search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="stash://search"
+            android:targetClass="com.techgv.stash.MainActivity"
+            android:targetPackage="com.techgv.stash" />
+    </shortcut>
+    <shortcut
+        android:icon="@mipmap/ic_shortcut_read_short"
+        android:shortcutId="read_short"
+        android:shortcutShortLabel="@string/shortcut_read_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="stash-shortcut://read-short"
+            android:targetClass="com.techgv.stash.MainActivity"
+            android:targetPackage="com.techgv.stash" />
+    </shortcut>
+</shortcuts>

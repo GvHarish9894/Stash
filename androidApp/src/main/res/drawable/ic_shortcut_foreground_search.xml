@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A 24 x 24 icon in the style of the app's own (StashIcons), at half of the 72 dp that a launcher shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group
+        android:translateX="24"
+        android:translateY="24">
+        <path
+            android:pathData="M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0z"
+            android:strokeWidth="1.8"
+            android:strokeColor="@color/launcher_leather_background"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M20 20l-3.5 -3.5"
+            android:strokeWidth="1.8"
+            android:strokeColor="@color/launcher_leather_background"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -155,7 +155,7 @@ class StreakSheetViewModelTest {
     }
 
     @Test
-    fun nothingUnreadOpensNothing() = runTest(scheduler) {
+    fun nothingUnreadOpensNothingAndSaysSo() = runTest(scheduler) {
         val sheet = Sheet(this, listOf(savedItem("a", lifecycle = ItemLifecycle.Read)))
         sheet.vm.effects.test {
             sheet.vm.onIntent(StreakSheetIntent.ReadShort)
@@ -163,6 +163,9 @@ class StreakSheetViewModelTest {
             expectNoEvents()
         }
         assertEquals(emptyList<Command>(), sheet.bus.dispatched)
+        assertEquals(StreakToast.NothingUnread, sheet.vm.state.value.toast)
+        advanceTimeBy(StreakSheetViewModel.TOAST_MILLIS + 1)
+        assertNull(sheet.vm.state.value.toast)
     }
 
     @Test
