@@ -54,7 +54,8 @@ interface ItemRepository {
 /**
  * Validates, writes and logs a command in one transaction, then re-plans reminders and the widget.
  * Item commands run through [CommandDecider] and report [DispatchResult.of]; [Command.ChangeSetting] applies its
- * transform atomically to the stored preferences and reports `Done(affected = 0)`.
+ * transform atomically to the stored preferences and reports `Done(affected = 0)`. [Command.SaveReadProgress] writes its
+ * one value and nothing of the rest happens.
  * The same transaction keeps `unreadZeroSince` up to date (see [StreakRepository]), and for [Command.MarkRead] and
  * [Command.OpenItem] records the streak day with [StreakEngine.onRead] and reports its celebration (decision D21).
  */
@@ -100,6 +101,9 @@ sealed interface ReaderResult {
 interface ReaderRepository {
     /** Cached reader text, or fetches, extracts and caches it. */
     suspend fun article(id: ItemId): ReaderResult
+
+    /** The reader text saved on this device, from an earlier open or a download; never uses the network. */
+    suspend fun savedArticle(id: ItemId): ReaderArticle?
 }
 
 interface RecentSearchRepository {

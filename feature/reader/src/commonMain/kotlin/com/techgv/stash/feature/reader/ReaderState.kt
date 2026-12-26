@@ -20,7 +20,7 @@ sealed interface ArticleState {
 }
 
 /** Short messages at the bottom of the reader. */
-enum class ReaderToast { MarkedRead, BackOnUnread, ReaderUnavailable, ActionFailed }
+enum class ReaderToast { MarkedRead, BackOnUnread, ReaderUnavailable, SavedCopy, ActionFailed }
 
 @Immutable
 data class ReaderState(
@@ -35,8 +35,15 @@ data class ReaderState(
     val textStep: Int = 1,
     /** Web page load progress, 0..1. */
     val webProgress: Float = 0f,
-    /** The web page failed to load (offline, or the https page does not answer). */
+    /** The web page failed to load (offline, or the https page does not answer) and there is no saved copy to show. */
     val webFailed: Boolean = false,
+    /** The web page failed and its saved copy is being read: neither the failed page nor the offline message shows. */
+    val findingSavedCopy: Boolean = false,
+    /**
+     * Where a page that is created now opens, 0..1 of its length: where the article was left, in either mode. A page that
+     * already shows does not follow it.
+     */
+    val startAt: Float = 0f,
     val toast: ReaderToast? = null,
 ) {
     /** "Mark unread" only makes sense for an item that is read (also when archived). */

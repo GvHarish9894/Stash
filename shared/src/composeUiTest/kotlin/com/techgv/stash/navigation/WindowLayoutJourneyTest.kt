@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.model.ItemId
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Window sizes through the whole app: phone landscape (decision D29) and the expanded list-detail layout. */
 @OptIn(ExperimentalTestApi::class)
@@ -90,6 +92,36 @@ class WindowLayoutJourneyTest {
     }
 
     @Test
+    fun aRotationKeepsThePlaceInTheText() {
+        var id = ItemId("")
+        journeyTest(width = portrait.first, height = portrait.second, seed = {
+            settings { it.copy(readerModeDefault = true) }
+            id = saveFetched("https://example.org/Turned")
+            bus.dispatch(Command.OpenItem(id))
+        }) {
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of Turned", substring = true)
+            scrollText()
+            test.waitForIdle()
+            val left = textShare()
+            assertTrue(left in 0.05f..0.95f, "in the middle, $left")
+
+            for (size in listOf(landscape, portrait)) {
+                rotateTo(size)
+                waitForText("Paragraph 1 of Turned", substring = true)
+                test.waitForIdle()
+                assertEquals(left, textShare(), 0.01f)
+            }
+            // Turned without a new activity, as on iOS.
+            width = landscape.first
+            height = landscape.second
+            test.waitForIdle()
+            assertEquals(left, textShare(), 0.01f)
+        }
+    }
+
+    @Test
     fun aLargeWindowIsTwoPaneAndTheShelfsSheetsCoverBothPanes() {
         var id = ItemId("")
         val paragraph = "Paragraph 1 of Under-the-sheet"
@@ -100,6 +132,8 @@ class WindowLayoutJourneyTest {
             bus.dispatch(Command.OpenItem(id))
         }) {
             waitFor(emptyPane)
+            // The empty pane shows at once; the shelf's rows come later, from the database.
+            waitFor(cardMatcher(id))
             card(id).performClick()
             waitForText(paragraph, substring = true)
             test.onNode(searchPill).assertIsDisplayed()

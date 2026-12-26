@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
@@ -40,6 +43,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.designsystem.component.AddLinkSheet
 import com.techgv.stash.core.designsystem.component.ClipboardSuggestion
@@ -71,6 +75,7 @@ import com.techgv.stash.core.model.RichText
 import com.techgv.stash.core.model.TextSize
 import com.techgv.stash.core.model.ThemeMode
 import kotlinx.datetime.TimeZone
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -153,11 +158,53 @@ class ComponentUiTest {
         val archivedFailed = savedItem(age = 20.days, readAt = NOW - 15.days, archivedAt = NOW - 10.days, fetchStatus = FetchStatus.Failed)
             .toCardUi(NOW, TimeZone.UTC)
         cardTest(item = archivedFailed, start = SwipeOutcome.Delete, end = SwipeOutcome.Restore) { events ->
-            onNodeWithTag("item-a").assert(contentDescriptionStartsWith("Archived. Couldn’t load details. https://medium.com/slow-reading."))
+            onNodeWithTag("item-a").assert(contentDescriptionStartsWith("Archived. Couldn’t load details. Designing"))
             assertEquals(listOf("Restore to shelf", "Share", "Delete forever", "Retry", "More options"), actionLabels())
             onNodeWithText("Retry", useUnmergedTree = true).assertExists()
             runAction(3)
             assertEquals(listOf("retry"), events)
+        }
+    }
+
+    /** Whether the progress bar is drawn at [x] dp of a 300 dp wide card with [item]; anything but the bar or the surface fails. */
+    private fun barAt(item: SavedItemCardUi, layout: CardLayout, direction: LayoutDirection, vararg x: Int): List<Boolean> {
+        val found = mutableListOf<Boolean>()
+        runComposeUiTest {
+            var bar = Color.Unspecified
+            var surface = Color.Unspecified
+            setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Themed {
+                        bar = Stash.colors.primary
+                        surface = Stash.colors.surface
+                        Box(Modifier.width(300.dp)) { SavedItemCard(item, layout, SwipeOutcome.Remove, SwipeOutcome.MarkRead, {}, {}, {}) }
+                    }
+                }
+            }
+            waitForIdle()
+            val pixels = onNodeWithTag("item-a").captureToImage().toPixelMap()
+            for (at in x) {
+                val pixel = pixels[(at * density.density).toInt(), pixels.height - (5.5f * density.density).toInt()]
+                found += when {
+                    pixel.near(bar) -> true
+                    pixel.near(surface) -> false
+                    else -> throw AssertionError("$layout $direction: $pixel at $at dp is neither the bar $bar nor the card $surface")
+                }
+            }
+        }
+        return found
+    }
+
+    private fun Color.near(other: Color) = abs(red - other.red) < 0.02f && abs(green - other.green) < 0.02f && abs(blue - other.blue) < 0.02f
+
+    @Test
+    fun aHalfReadArticleShowsABarFromTheStartEdgeInEveryLayout() {
+        // 40 % of the 272 dp between the round corners: 14 to 123 dp. Read: the thumbnail fades, the bar does not.
+        val halfRead = unread.copy(lifecycle = CardLifecycle.Read, unread = false, readProgress = 0.4f)
+        for (layout in CardLayout.entries) {
+            assertEquals(listOf(true, true, false, false), barAt(halfRead, layout, LayoutDirection.Ltr, 16, 120, 128, 284), "$layout")
+            assertEquals(listOf(false, false, true, true), barAt(halfRead, layout, LayoutDirection.Rtl, 16, 172, 180, 284), "$layout, right to left")
+            assertEquals(listOf(false, false), barAt(unread, layout, LayoutDirection.Ltr, 16, 120), "$layout, nothing to show")
         }
     }
 

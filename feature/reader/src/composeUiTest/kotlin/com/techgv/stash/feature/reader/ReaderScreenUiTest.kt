@@ -4,8 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,18 +25,26 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.designsystem.theme.StashTheme
@@ -58,6 +72,7 @@ import coil3.pathSegments
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,16 +92,20 @@ private fun readerState(article: ArticleState) = ReaderState(item = readItem, re
 class ReaderScreenUiTest {
     private val intents = mutableListOf<ReaderIntent>()
     private val webUrls = mutableListOf<String>()
+    private var webStartAt: Float? = null
 
-    /** Stands in for the platform web view: records the URL it was given. */
-    private val fakeWebView: WebViewSlot = { url, _, _ -> webUrls += url }
+    /** Stands in for the platform web view: records the URL it was given and where the page should open. */
+    private val fakeWebView: WebViewSlot = { url, startAt, _, _ ->
+        webUrls += url
+        webStartAt = startAt
+    }
 
     @Composable
-    private fun Screen(state: ReaderState, fontScale: Float = 1f) {
+    private fun Screen(state: ReaderState, fontScale: Float = 1f, width: Dp = 390.dp, height: Dp = 844.dp) {
         StashTheme(ThemeMode.Parchment, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false) {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                Box(Modifier.size(390.dp, 844.dp)) {
+                Box(Modifier.size(width, height)) {
                     ReaderScreen(state, WidthClass.Compact, { intents += it }, webView = fakeWebView)
                 }
             }
@@ -168,9 +187,26 @@ class ReaderScreenUiTest {
     }
 
     @Test
+    fun theFailedPageIsGoneWhileItsSavedCopyIsRead() = runComposeUiTest {
+        show(webState().copy(findingSavedCopy = true))
+        waitForIdle()
+        assertTrue(webUrls.isEmpty())
+        onNodeWithText("You’re offline.").assertDoesNotExist()
+    }
+
+    @Test
     fun unavailableMessageIsAnnounced() = runComposeUiTest {
         show(webState().copy(toast = ReaderToast.ReaderUnavailable))
         onNodeWithText("Reader mode isn’t available for this page.").assertIsDisplayed().onParent()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test
+    fun savedCopyToastIsAnnouncedOverTheArticle() = runComposeUiTest {
+        val article = ReaderArticle("Title", "example.com", null, 3, listOf(ReaderBlock.Paragraph(RichText("The saved text"))))
+        show(readerState(ArticleState.Ready(article)).copy(toast = ReaderToast.SavedCopy))
+        onNodeWithText("The saved text").assertIsDisplayed()
+        onNodeWithText("You’re offline. Showing the saved copy.").assertIsDisplayed().onParent()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
@@ -271,6 +307,34 @@ class ReaderScreenUiTest {
         }
     }
 
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun anImageThatFailsToLoadTakesNoSpace() = runComposeUiTest {
+        val article = ReaderArticle(
+            "Title", "example.com", null, 3,
+            listOf(ReaderBlock.Image("https://example.com/offline.png", "A chart"), ReaderBlock.Paragraph(RichText("After the image"))),
+        )
+        var failed = false
+        try {
+            setContent {
+                val context = LocalPlatformContext.current
+                remember {
+                    val loader = ImageLoader.Builder(context).components {
+                        add(Fetcher.Factory<Uri> { _, _, _ -> Fetcher { failed = true; error("offline") } })
+                    }
+                    SingletonImageLoader.setUnsafe(loader.build())
+                }
+                Screen(readerState(ArticleState.Ready(article)))
+            }
+            waitUntil { failed }
+            waitForIdle()
+            onNodeWithContentDescription("A chart").assertHeightIsEqualTo(0.dp)
+            onNodeWithText("After the image").assertIsDisplayed()
+        } finally {
+            SingletonImageLoader.reset()
+        }
+    }
+
     @Test
     fun articleLinksAndTextSizeSendIntents() = runComposeUiTest {
         val article = ReaderArticle(
@@ -285,6 +349,175 @@ class ReaderScreenUiTest {
             listOf(ReaderIntent.OpenLink("https://example.com/more"), ReaderIntent.ChangeTextStep(2), ReaderIntent.ChangeTextStep(0)),
             intents,
         )
+    }
+
+    // ---- the place where the article was left ---------------------------------------------------------------------
+
+    private val paragraphs = List(60) { ReaderBlock.Paragraph(RichText("Paragraph $it. " + "A slow reader returns to a page one evening at a time. ".repeat(4))) }
+
+    private fun halfRead(blocks: List<ReaderBlock> = paragraphs) =
+        readerState(ArticleState.Ready(ReaderArticle("The headline", "example.com", null, 9, blocks))).copy(startAt = 0.5f)
+
+    /** How far the reader-mode text is scrolled and how far it can, in pixels. */
+    private fun ComposeUiTest.scrolled(): Pair<Float, Float> =
+        onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].let { it.value() to it.maxValue() }
+
+    private fun ComposeUiTest.assertScrolledTo(share: Float) {
+        waitForIdle()
+        val (offset, range) = scrolled()
+        assertTrue(range > 1_000f, "the text is long enough to tell, $range")
+        assertEquals(range * share, offset, 1f, "offset of $range")
+    }
+
+    /** Swipes the text up by 300 dp and returns the share it ends at. */
+    private fun ComposeUiTest.userScrolls(): Float {
+        val (before, _) = scrolled()
+        onRoot().performTouchInput { swipe(Offset(195.dp.toPx(), 600.dp.toPx()), Offset(195.dp.toPx(), 300.dp.toPx()), durationMillis = 300) }
+        waitForIdle()
+        val (offset, range) = scrolled()
+        assertTrue(offset > before, "$before to $offset")
+        return offset / range
+    }
+
+    @Test
+    fun aHalfReadArticleOpensInTheMiddleAndReportsNothingByItself() = runComposeUiTest {
+        show(halfRead())
+        assertScrolledTo(0.5f)
+        onNodeWithText("Paragraph 30.", substring = true).assertIsDisplayed()
+        onNodeWithText("The headline").assertIsNotDisplayed()
+        assertEquals(emptyList(), intents)
+    }
+
+    // The v2 runner queues effects as the app does, so this is the frame a user sees first.
+    @Test
+    fun theFirstFrameOfAHalfReadArticleAlreadyShowsItsMiddle() = androidx.compose.ui.test.v2.runComposeUiTest {
+        mainClock.autoAdvance = false
+        show(halfRead())
+        val (offset, range) = scrolled()
+        assertEquals(range * 0.5f, offset, 1f, "offset of $range")
+        val pixels = onRoot().captureToImage().toPixelMap()
+        val line = onNodeWithText("Paragraph 30.", substring = true).fetchSemanticsNode().boundsInRoot
+        val inked = (line.left.toInt() until line.right.toInt()).any { x -> pixels[x, line.top.toInt() + line.height.toInt() / 4] != pixels[2, line.top.toInt()] }
+        assertTrue(inked, "nothing is hidden meanwhile")
+    }
+
+    @Test
+    fun scrollingReportsTheShareOfTheText() = runComposeUiTest {
+        show(halfRead())
+        waitForIdle()
+        val share = userScrolls()
+        val reported = intents.map { (it as ReaderIntent.Scrolled).share }
+        assertTrue(reported.size > 1 && reported == reported.sorted(), "$reported")
+        assertEquals(share, reported.last())
+    }
+
+    @Test
+    fun anArticleThatFitsOnTheScreenReportsNothing() = runComposeUiTest {
+        show(halfRead(paragraphs.take(1)))
+        onNodeWithText("Paragraph 0.", substring = true).assertIsDisplayed().performTouchInput { swipeUp() }
+        waitForIdle()
+        assertEquals(emptyList(), intents)
+    }
+
+    @Test
+    fun textThatBreaksItsLinesAnewKeepsItsShareAndIsNotTakenForAScroll() = runComposeUiTest {
+        var width by mutableStateOf(390.dp)
+        var state by mutableStateOf(halfRead())
+        setContent { Screen(state, width = width) }
+        waitForIdle()
+        // Larger and smaller text, longer and shorter lines, each after the user has scrolled.
+        val changes = listOf({ state = state.copy(textStep = 3) }, { width = 700.dp }, { state = state.copy(textStep = 0) }, { width = 390.dp })
+        for ((n, change) in changes.withIndex()) {
+            val share = userScrolls()
+            val length = scrolled().second
+            intents.clear()
+            change()
+            assertScrolledTo(share)
+            assertTrue(scrolled().second != length, "change $n makes another length")
+            assertEquals(emptyList(), intents, "change $n")
+        }
+    }
+
+    @Test
+    fun aTallerWindowThatPushesTheTextToItsEndIsNoScroll() = runComposeUiTest {
+        var height by mutableStateOf(500.dp)
+        setContent { Screen(halfRead(paragraphs.take(12)).copy(startAt = 0.9f), height = height) }
+        assertScrolledTo(0.9f)
+        height = 844.dp
+        assertScrolledTo(0.9f)
+        assertEquals(emptyList(), intents, "the article is not finished")
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun picturesThatLoadAboveDoNotMoveTheTextUntilTheUserScrolls() = runComposeUiTest {
+        val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred())
+        val pictures = List(2) { ReaderBlock.Image("https://example.com/300x900/$it.png", "Picture $it") }
+        try {
+            setContent {
+                val context = LocalPlatformContext.current
+                remember { SingletonImageLoader.setUnsafe(sizedImageLoader(context) { gates[it.substringBefore('.').toInt()].await() }) }
+                Screen(halfRead(pictures + paragraphs))
+            }
+            assertScrolledTo(0.5f)
+            val (_, without) = scrolled()
+
+            gates[0].complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { scrolled().second > without }
+            assertScrolledTo(0.5f)
+            assertEquals(emptyList(), intents)
+
+            userScrolls()
+            val (offset, one) = scrolled()
+            gates[1].complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { scrolled().second > one }
+            waitForIdle()
+            assertEquals(offset, scrolled().first, "the text the user reads is left alone")
+            assertEquals(offset / scrolled().second, (intents.last() as ReaderIntent.Scrolled).share)
+        } finally {
+            SingletonImageLoader.reset()
+        }
+    }
+
+    @Test
+    fun theWebPageOpensWhereTheArticleWasLeft() = runComposeUiTest {
+        show(webState().copy(startAt = 0.4f))
+        waitForIdle()
+        assertEquals(0.4f, webStartAt)
+    }
+
+    @Test
+    fun aTouchOnTheWebViewIsNoticedAndStopsThePageFromBeingMoved() = runComposeUiTest {
+        val events = mutableListOf<WebEvent>()
+        val page = object : WebScroll {
+            override var offset = 0f
+            override var range = 1_000f
+            override val height = 600f
+            override val onArticle = true
+            override fun moveTo(offset: Float) {
+                this.offset = offset
+            }
+        }
+        lateinit var place: WebPlace
+        setContent {
+            place = rememberWebPlace(0.4f) { events += it }
+            Box(Modifier.size(390.dp, 600.dp).testTag("web").follow(place))
+        }
+        runOnIdle {
+            place.page = page
+            place.started()
+            place.loaded()
+        }
+        mainClock.advanceTimeBy(10)
+        assertEquals(400f, page.offset)
+
+        onNodeWithTag("web").performTouchInput { down(center) }
+        page.range = 10_000f
+        mainClock.advanceTimeBy(1_000)
+        assertEquals(400f, page.offset)
+        runOnIdle { place.scrolled() }
+        assertEquals(listOf<WebEvent>(WebEvent.Scrolled(0.04f)), events)
     }
 
     // ---- missing item and empty pane ------------------------------------------------------------------------------
@@ -326,14 +559,17 @@ class ReaderScreenUiTest {
     }
 }
 
-/** Serves every `https://example.com/{w}x{h}/…` image as a blank image of that size, without a network. */
+/** Serves every `https://example.com/{w}x{h}/{name}` image as a blank image of that size, without a network, after [load]. */
 @OptIn(DelicateCoilApi::class)
-private fun sizedImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
+private fun sizedImageLoader(context: PlatformContext, load: suspend (name: String) -> Unit = {}) = ImageLoader.Builder(context)
     .components {
         add(
             Fetcher.Factory<Uri> { data, _, _ ->
                 val (width, height) = data.pathSegments.first().split('x').map(String::toInt)
-                Fetcher { ImageFetchResult(BlankImage(width, height), isSampled = false, dataSource = DataSource.MEMORY) }
+                Fetcher {
+                    load(data.pathSegments.last())
+                    ImageFetchResult(BlankImage(width, height), isSampled = false, dataSource = DataSource.MEMORY)
+                }
             },
         )
     }

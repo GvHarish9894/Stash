@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
+import androidx.room.useWriterConnection
 import com.techgv.stash.core.database.MetadataAttemptEntity
 import com.techgv.stash.core.database.StashDatabase
 import com.techgv.stash.core.database.buildStashDatabase
@@ -69,7 +70,7 @@ class StashCommandBusTest {
             listOf(Operation("id-2", ItemId("id-1"), OperationType.Save, OperationPayload.Lifecycle(null, item.lifecycleStamps), FIXTURE_NOW)),
             data.operations(),
         )
-        assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("id-1"))), data.jobs.scheduled)
+        assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("id-1")), BackgroundJob.DownloadArticles), data.jobs.scheduled)
     }
 
     @Test
@@ -87,7 +88,7 @@ class StashCommandBusTest {
             "a" to { i: SavedItem -> i.copy(readAt = now, updatedAt = now) },
             "b" to { i -> i.copy(readAt = null, updatedAt = now) },
             "c" to { i -> i.copy(archivedAt = now, updatedAt = now) },
-            "d" to { i -> i.copy(archivedAt = null, updatedAt = now) },
+            "d" to { i -> i.copy(readAt = now, archivedAt = null, updatedAt = now) },
             "e" to { i -> i.copy(deletedAt = now, updatedAt = now) },
             "f" to { i -> i.copy(deletedAt = now, updatedAt = now) },
         )
@@ -320,7 +321,7 @@ class StashCommandBusTest {
         data.settle()
 
         assertEquals(listOf("id-1"), data.itemIds(), "the save committed")
-        assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("id-1"))), data.jobs.scheduled, "and was followed up")
+        assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("id-1")), BackgroundJob.DownloadArticles), data.jobs.scheduled, "and was followed up")
         assertEquals(1, data.scheduler.applyCount)
     }
 
@@ -362,7 +363,7 @@ class StashCommandBusTest {
         assertEquals(FetchStatus.Pending, data.item("old")!!.fetchStatus)
         assertEquals(0, data.database.metadataAttemptDao().failedAttempts("old"))
         assertEquals(listOf(OperationType.Reshare, OperationType.RetryMetadata), data.operations().map { it.type })
-        assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("old"))), data.jobs.scheduled)
+        assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("old")), BackgroundJob.DownloadArticles), data.jobs.scheduled)
     }
 
     @Test
@@ -388,5 +389,109 @@ class StashCommandBusTest {
         assertTrue(caller.isCancelled)
         assertEquals(ReminderTime.Evening, data.settings.preferences.first().reminderTime)
         assertEquals(plans + 1, data.scheduler.applyCount, "the committed change is re-planned")
+    }
+
+    // ---- reading progress ----------------------------------------------------------------------------------------
+
+    private suspend fun TestData.saveProgress(id: String, share: Float) = bus.dispatch(Command.SaveReadProgress(ItemId(id), share))
+
+    @Test
+    fun savingTheProgressTouchesNothingElse() = runTest {
+        val data = TestData(this)
+        data.insert(savedItem("a", ItemLifecycle.Read, addedAt = earlier), savedItem("b", addedAt = earlier))
+        data.save("https://example.com/post") // plans reminders, publishes the widget, schedules jobs
+        data.settle()
+        val before = data.item("a")!!
+        val operations = data.operations()
+        val (plans, widgets, jobs) = Triple(data.scheduler.applyCount, data.widget.published.size, data.jobs.scheduled.size)
+        data.clock.advanceBy(5.minutes)
+
+        assertEquals(DispatchResult.Done(affected = 1), data.saveProgress("a", 0.4f), "nothing to undo or to celebrate")
+        data.settle()
+
+        assertEquals(before.copy(readProgress = 0.4f), data.item("a"))
+        assertEquals(savedItem("b", addedAt = earlier), data.item("b"))
+        assertEquals(operations, data.operations())
+        assertEquals(Triple(plans, widgets, jobs), Triple(data.scheduler.applyCount, data.widget.published.size, data.jobs.scheduled.size))
+        assertEquals(DispatchResult.Done(affected = 0), data.saveProgress("a", 0.4f), "the same place again")
+    }
+
+    @Test
+    fun theTopAndTheEndOfThePageClearTheProgress() = runTest {
+        for (share in listOf(0f, 0.02f, 0.98f, 1f)) {
+            val data = TestData(this)
+            data.insert(savedItem("a", addedAt = earlier, readProgress = 0.4f))
+            data.saveProgress("a", share)
+            assertNull(data.item("a")!!.readProgress, "$share")
+            data.close()
+        }
+    }
+
+    @Test
+    fun theProgressOfAnItemThatIsGoneIsIgnored() = runTest {
+        val data = TestData(this)
+        val deleted = savedItem("a", ItemLifecycle.Deleted, addedAt = earlier)
+        data.insert(deleted)
+
+        assertEquals(DispatchResult.Done(affected = 0), data.saveProgress("a", 0.4f))
+        assertEquals(DispatchResult.Done(affected = 0), data.saveProgress("missing", 0.4f))
+
+        assertEquals(deleted, data.item("a"))
+    }
+
+    @Test
+    fun everyOtherCommandKeepsTheProgress() = runTest {
+        val url = "https://example.com/half-read"
+        fun item(lifecycle: ItemLifecycle, fetchStatus: FetchStatus = FetchStatus.Fetched) =
+            savedItem("a", lifecycle, addedAt = earlier, url = url, fetchStatus = fetchStatus, readProgress = 0.4f)
+        val id = ItemId("a")
+        val cases = listOf(
+            item(ItemLifecycle.Unread) to Command.MarkRead(id),
+            item(ItemLifecycle.Unread) to Command.OpenItem(id),
+            item(ItemLifecycle.Read) to Command.MarkUnread(id),
+            item(ItemLifecycle.Read) to Command.Archive(id),
+            item(ItemLifecycle.Archived) to Command.Restore(id),
+            item(ItemLifecycle.Read) to Command.Remove(id),
+            item(ItemLifecycle.Read) to Command.ClearRead,
+            item(ItemLifecycle.Read, FetchStatus.Failed) to Command.RetryMetadata(id),
+        )
+        for ((item, command) in cases) {
+            val data = TestData(this)
+            data.insert(item)
+            assertEquals(1, (data.bus.dispatch(command) as DispatchResult.Done).affected, "$command")
+            assertEquals(0.4f, data.item("a")!!.readProgress, "$command")
+            data.close()
+        }
+        for (lifecycle in ItemLifecycle.entries) {
+            val data = TestData(this)
+            data.insert(item(lifecycle))
+            assertTrue((data.save(url) as DispatchResult.Done).reshared)
+            assertEquals(0.4f, data.item("a")!!.readProgress, "shared again when $lifecycle")
+            data.close()
+        }
+    }
+
+    @Test
+    fun anUndoOfferedBeforeTheProgressStillWorksAfterIt() = runTest {
+        val data = TestData(this)
+        val item = savedItem("a", ItemLifecycle.Read, addedAt = earlier)
+        data.insert(item)
+        val opId = (data.bus.dispatch(Command.Archive(ItemId("a"))) as DispatchResult.Done).undoOpId!!
+        data.saveProgress("a", 0.4f)
+
+        assertEquals(DispatchResult.Done(1, itemId = ItemId("a")), data.bus.dispatch(Command.Undo(opId)))
+
+        assertEquals(item.copy(updatedAt = FIXTURE_NOW, readProgress = 0.4f), data.item("a"))
+    }
+
+    @Test
+    fun aProgressTheDatabaseCannotStoreIsAStorageFailure() = runTest {
+        val data = TestData(this)
+        data.insert(savedItem("a", addedAt = earlier))
+        data.database.useWriterConnection { connection ->
+            connection.usePrepared("CREATE TEMP TRIGGER full BEFORE UPDATE ON saved_item BEGIN SELECT RAISE(ABORT, 'disk full'); END") { it.step() }
+        }
+
+        assertEquals(DispatchResult.Rejected(Rejection.StorageFailure), data.saveProgress("a", 0.4f))
     }
 }

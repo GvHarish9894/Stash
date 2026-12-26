@@ -14,6 +14,7 @@ import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.Decision
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.StreakEngine
 import com.techgv.stash.core.domain.ZoneProvider
@@ -52,11 +53,12 @@ internal class StashCommandBus(
     override suspend fun dispatch(command: Command): DispatchResult = dispatch(command, fetchLater = true)
 
     /**
-     * [fetchLater] false when the caller fetches the new item's metadata itself (catch-up), so one item is never both
-     * scheduled and fetched inline.
+     * [fetchLater] false when the caller fetches the new item's metadata and article itself (catch-up), so one item is
+     * never both scheduled and fetched inline.
      */
     suspend fun dispatch(command: Command, fetchLater: Boolean): DispatchResult {
         if (command is Command.ChangeSetting) return changeSetting(command)
+        if (command is Command.SaveReadProgress) return saveReadProgress(command)
         // Settings live outside the database, so they are read before the transaction.
         val markReadOnOpen = if (command is Command.OpenItem) {
             try {
@@ -79,7 +81,10 @@ internal class StashCommandBus(
                 Outcome(storageFailure, emptyList())
             }
             if (outcome.result is DispatchResult.Done) {
-                if (fetchLater) outcome.needsMetadata.forEach(effects::fetchMetadataLater)
+                if (fetchLater) {
+                    outcome.needsMetadata.forEach(effects::fetchMetadataLater)
+                    if (command is Command.SaveLink) effects.downloadArticlesLater()
+                }
                 effects.requestRefresh()
             }
             outcome.result
@@ -139,6 +144,7 @@ internal class StashCommandBus(
             decider.undo(operation, operation?.let { items.get(it.itemId.value) }?.toModel(), now)
         }
         is Command.ClearRead, is Command.ApplyAutoArchive, is Command.ChangeSetting -> error("not a single-item command")
+        is Command.SaveReadProgress -> error("nothing to decide")
     }
 
     /**
@@ -206,6 +212,15 @@ internal class StashCommandBus(
         }
         if (before?.let { it.reminderSettings() != after.reminderSettings() } == true) effects.requestRefresh()
         DispatchResult.Done(affected = 0)
+    }
+
+    // Runs to the end even if the caller is cancelled: the last position is written while the reader closes.
+    private suspend fun saveReadProgress(command: Command.SaveReadProgress): DispatchResult = withContext(NonCancellable) {
+        try {
+            DispatchResult.Done(affected = items.setReadProgress(command.id.value, ReadProgress.kept(command.share)))
+        } catch (e: SQLiteException) {
+            storageFailure
+        }
     }
 
     // The settings that change the reminder plan or its rendered text.

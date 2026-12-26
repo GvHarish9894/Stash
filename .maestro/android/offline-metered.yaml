@@ -1,0 +1,47 @@
+# Links saved on mobile data get no article: one opened in airplane mode shows the offline message. Once Wi-Fi is back,
+# the article of the other is downloaded while Stash is in the background, and opens in airplane mode.
+appId: com.techgv.stash
+name: android-offline-metered
+tags:
+  - android
+  - offline-reading
+onFlowComplete: # also when a step fails
+  - setAirplaneMode: disabled
+  - runFlow: ../helpers/wifi-on.yaml
+  - launchApp:
+      stopApp: false
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/wifi-off.yaml
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Slow_reading"
+      TITLE: "Slow reading - Wikipedia"
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+      TITLE: "Bookbinding - Wikipedia"
+- setAirplaneMode: enabled
+- tapOn: "Unread. Slow reading - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "This page will open when you’re back online."
+    timeout: 15000
+- takeScreenshot: offline-metered-not-saved
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- setAirplaneMode: disabled
+- runFlow: ../helpers/wifi-on.yaml
+- runFlow: ../helpers/wait-for-download.yaml
+- setAirplaneMode: enabled
+- launchApp:
+    stopApp: false
+- tapOn: "Unread. Bookbinding - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "You’re offline. Showing the saved copy."
+    timeout: 15000
+- assertVisible: "Bookbinding is the process of assembling a book.*"
+- takeScreenshot: offline-metered-saved-on-wifi

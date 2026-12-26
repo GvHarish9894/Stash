@@ -51,6 +51,8 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -101,8 +103,10 @@ internal class TestData(
             (FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-data-${Random.nextLong().toULong()}.preferences_pb").toString().toPath()
         },
     )
-    val requests = mutableListOf<String>()
-    private val client = createStashHttpClient(MockEngine { request -> requests += request.url.toString(); network(request) })
+    // Concurrent fetches answer on different threads, so the log must not be a plain mutable list.
+    private val requestLog = MutableStateFlow(emptyList<String>())
+    val requests: List<String> get() = requestLog.value
+    private val client = createStashHttpClient(MockEngine { request -> requestLog.update { it + request.url.toString() }; network(request) })
     val scheduler = FakeNotificationScheduler()
     val widget = FakeWidgetPublisher()
     val jobs = FakeBackgroundJobs()
@@ -130,8 +134,9 @@ internal class TestData(
     val streak = StashStreakRepository(database, clock, zones, ticks)
     val metadata = MetadataUpdater(database, MetadataFetcher(client), clock, effects, connectivity)
     val reader = StashReaderRepository(database, ReaderFetcher(client), clock, maxCacheBytes = 10_000)
+    val downloader = ArticleDownloader(database, ReaderFetcher(client), clock, settings, connectivity, maxCacheBytes = 10_000)
     val recentSearches = StashRecentSearchRepository(database, clock)
-    val sync = StashSync(inboxOrFailure, bus, metadata, database, settings, clock, effects, jobsOrFailure, ticks, maxCacheBytes = 10_000)
+    val sync = StashSync(inboxOrFailure, bus, metadata, downloader, database, settings, clock, effects, jobsOrFailure, ticks, maxCacheBytes = 10_000)
 
     /** Runs the work a command started on the test scheduler, including the fan-out after its coalescing window. */
     fun settle() {
@@ -176,6 +181,14 @@ internal class TestData(
             Room.inMemoryDatabaseBuilder<StashDatabase>().buildStashDatabase(StandardTestDispatcher(scope.testScheduler))
 
         fun html(body: String, head: String = "") = respondHtml("<html><head>$head</head><body>$body</body></html>")
+
+        /** A page the reader extracts; each paragraph starts with [words], [repeat] times. */
+        fun articlePage(words: String, paragraphs: Int = 6, repeat: Int = 1) = html(
+            "<article><h1>Headline</h1>" + List(paragraphs) {
+                "<p>${"$words ".repeat(repeat)}paragraph $it. It is long enough to read like an article, with sentences, commas and enough " +
+                    "words to pass the extractor's threshold, and not like a navigation bar, a footer or other page chrome.</p>"
+            }.joinToString("") + "</article>",
+        )
 
         fun respondHtml(html: String): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData =
             { respond(html, HttpStatusCode.OK, headersOf("Content-Type", "text/html; charset=utf-8")) }

@@ -7,11 +7,15 @@ import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.ItemRepository
+import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.domain.ReaderRepository
 import com.techgv.stash.core.domain.ReaderResult
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,6 +36,7 @@ import kotlinx.coroutines.launch
  * the item read (`DispatchResult.Done.affected == 1`), which shows "Marked as read" once. [readerMode] is the mode to
  * start in when the item moves to another reader (a resize), null for the setting's default.
  */
+@OptIn(FlowPreview::class)
 class ReaderViewModel(
     private val id: ItemId,
     markedRead: Boolean,
@@ -48,11 +54,27 @@ class ReaderViewModel(
 
     private var toastJob: Job? = null
 
+    /** How far the article is scrolled, 0..1, whichever mode shows it. */
+    private var place = 0f
+
+    /** Whether [place] has moved since it was last written. */
+    private var unsaved = false
+    private val scrolls = Channel<Unit>(Channel.CONFLATED)
+
     init {
         viewModelScope.launch {
             items.observe(id).collect { item ->
                 val gone = item == null || item.lifecycle == ItemLifecycle.Deleted
-                mutableState.update { it.copy(item = item.takeUnless { gone }, missing = gone) }
+                // Only the first time: from then on the reader knows the place better than the database.
+                if (!gone && state.value.item == null) place = item.readProgress ?: 0f
+                mutableState.update { it.copy(item = item.takeUnless { gone }, missing = gone, startAt = place) }
+            }
+        }
+        viewModelScope.launch {
+            // Once the scrolling has stopped, then not for a while: each write reloads the shelf underneath.
+            scrolls.receiveAsFlow().debounce(SCROLLING_STOPPED_MILLIS).collect {
+                keepPlace()
+                delay(BETWEEN_WRITES_MILLIS)
             }
         }
         viewModelScope.launch {
@@ -70,12 +92,14 @@ class ReaderViewModel(
     fun onIntent(intent: ReaderIntent) {
         when (intent) {
             ReaderIntent.Close -> send(ReaderEffect.Close)
-            ReaderIntent.ToggleReaderMode ->
+            ReaderIntent.ToggleReaderMode -> {
+                keepPlace()
                 if (state.value.readerMode == true) {
                     mutableState.update { it.copy(readerMode = false, webProgress = 0f, webFailed = false) }
                 } else {
                     enterReaderMode()
                 }
+            }
             ReaderIntent.MarkUnread -> dispatch(Command.MarkUnread(id), ReaderToast.BackOnUnread)
             is ReaderIntent.ChangeTextStep -> {
                 val step = intent.step.coerceIn(0, READER_TEXT_STEPS - 1)
@@ -85,10 +109,63 @@ class ReaderViewModel(
             ReaderIntent.RetryWeb -> mutableState.update { it.copy(webFailed = false, webProgress = 0f) }
             ReaderIntent.OpenInBrowser -> state.value.item?.let { send(ReaderEffect.OpenInBrowser(it.url)) }
             is ReaderIntent.OpenLink -> browserLink(intent.url)?.let { send(ReaderEffect.OpenInBrowser(it)) }
+            is ReaderIntent.Scrolled -> if (state.value.readerMode == true) onScrolled(intent.share)
+            ReaderIntent.Pause -> keepPlace()
             is ReaderIntent.Web -> when (val event = intent.event) {
                 is WebEvent.Progress -> mutableState.update { if (it.webFailed) it else it.copy(webProgress = event.fraction) }
-                WebEvent.Failed -> mutableState.update { it.copy(webFailed = true) }
+                WebEvent.Failed -> onWebFailed()
+                is WebEvent.Scrolled -> onWebScrolled(event.share)
             }
+        }
+    }
+
+    private fun onWebScrolled(share: Float) {
+        val now = state.value
+        if (now.readerMode != false || now.webFailed || now.findingSavedCopy) return
+        // A page that still loads is short: its top and its end say nothing about the article.
+        if (now.webProgress < 1f && ReadProgress.kept(share) == null) return
+        onScrolled(share)
+    }
+
+    private fun onScrolled(share: Float) {
+        place = share
+        unsaved = true
+        scrolls.trySend(Unit)
+    }
+
+    /** Keeps the place for a page that is created anew (the other mode, a rotation) and writes it if it has moved. */
+    private fun keepPlace() {
+        mutableState.update { it.copy(startAt = place) }
+        if (!unsaved) return
+        unsaved = false
+        viewModelScope.launch {
+            // Not stored: the next write or closing the reader tries again.
+            if (bus.dispatch(Command.SaveReadProgress(id, place)) is DispatchResult.Rejected) unsaved = true
+        }
+    }
+
+    /** The reader closed, or the tablet's pane shows another item. */
+    override fun onCleared() {
+        // viewModelScope is cancelled by now, and the last position must still be written.
+        if (unsaved) CoroutineScope(Dispatchers.Main.immediate).launch { bus.dispatch(Command.SaveReadProgress(id, place)) }
+    }
+
+    /** The saved copy in reader mode when there is one, otherwise the offline message. */
+    private fun onWebFailed() {
+        keepPlace()
+        mutableState.update { it.copy(findingSavedCopy = true) }
+        viewModelScope.launch {
+            val saved = reader.savedArticle(id)
+            val show = saved != null && state.value.readerMode == false
+            mutableState.update {
+                it.copy(
+                    findingSavedCopy = false,
+                    webFailed = saved == null,
+                    readerMode = if (show) true else it.readerMode,
+                    article = if (show) ArticleState.Ready(saved) else it.article,
+                )
+            }
+            if (show) showToast(ReaderToast.SavedCopy)
         }
     }
 
@@ -142,6 +219,11 @@ class ReaderViewModel(
     private fun send(effect: ReaderEffect) {
         viewModelScope.launch { effectChannel.send(effect) }
     }
+
+    internal companion object {
+        const val SCROLLING_STOPPED_MILLIS = 500L
+        const val BETWEEN_WRITES_MILLIS = 3_000L
+    }
 }
 
 /** How long each toast stays (prototype: 2.2 s after opening, 1.8 s after Mark unread). */
@@ -149,6 +231,6 @@ internal val ReaderToast.millis: Long
     get() = when (this) {
         ReaderToast.MarkedRead -> 2_200L
         ReaderToast.BackOnUnread -> 1_800L
-        ReaderToast.ReaderUnavailable -> 3_000L
+        ReaderToast.ReaderUnavailable, ReaderToast.SavedCopy -> 3_000L
         ReaderToast.ActionFailed -> 2_200L
     }
