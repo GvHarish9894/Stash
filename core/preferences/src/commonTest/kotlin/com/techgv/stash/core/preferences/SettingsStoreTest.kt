@@ -11,6 +11,9 @@ import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
+import com.techgv.stash.core.model.ReaderBackground
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.ReminderTime
 import com.techgv.stash.core.model.ShelfGrouping
 import com.techgv.stash.core.model.ShelfSort
@@ -49,6 +52,7 @@ class SettingsStoreTest {
         markReadOnOpen = false,
         readerModeDefault = true,
         openLinksIn = OpenLinksIn.Browser,
+        saveArticlesOffline = false,
         dailyReminder = false,
         reminderTime = ReminderTime.Evening,
         streakSaver = false,
@@ -63,6 +67,9 @@ class SettingsStoreTest {
         gestureTipDismissed = true,
         readerTextStep = 3,
         notificationPermissionAsked = true,
+        readerFont = ReaderFont.Sans,
+        readerLineSpacing = ReaderLineSpacing.Loose,
+        readerBackground = ReaderBackground.Sepia,
     )
 
     @Test
@@ -78,6 +85,43 @@ class SettingsStoreTest {
         scope.coroutineContext[Job]!!.cancelAndJoin() // releases the file, so a new instance may own it
 
         assertEquals(changed, SettingsStore(createStashDataStore(path)).preferences.first())
+    }
+
+    @Test
+    fun anExportCarriesEverySettingExceptTheOnesOfThisDevice() {
+        val device = UserPreferences(appIcon = AppIcon.Night, notificationPermissionAsked = true)
+
+        // [changed] has every field away from its default, so a setting missing from the export shows here.
+        val restored = device.withExport(changed.toExport())
+
+        val deviceOnly = changed.copy(
+            appIcon = AppIcon.Night, language = AppLanguage.System, widgetSize = WidgetSize.Medium, notificationPermissionAsked = true,
+        )
+        assertEquals(deviceOnly, restored)
+        val left = setOf("app_icon", "language", "widget_size", "notification_permission_asked")
+        assertEquals(emptySet(), changed.toExport().keys intersect left)
+        // Defaults are written too: they replace what the device had.
+        assertEquals(UserPreferences(), UserPreferences(theme = ThemeMode.Night).withExport(UserPreferences().toExport()))
+    }
+
+    @Test
+    fun theReaderTextOptionsAreExportedByNameAndImported() {
+        val options = mapOf("reader_font" to "Sans", "reader_line_spacing" to "Loose", "reader_background" to "Sepia")
+        assertEquals(options, changed.toExport().filterKeys { it in options })
+        val chosen = UserPreferences(
+            readerFont = ReaderFont.Sans, readerLineSpacing = ReaderLineSpacing.Loose, readerBackground = ReaderBackground.Sepia,
+        )
+        assertEquals(chosen, UserPreferences().withExport(options))
+        // An export from before these settings existed leaves the device's choices alone.
+        assertEquals(chosen, chosen.withExport(mapOf("theme" to "Auto")))
+    }
+
+    @Test
+    fun anExportFromAnotherVersionKeepsWhatItDoesNotKnow() {
+        val device = UserPreferences(theme = ThemeMode.Night, accent = Accent.Forest, readerTextStep = 2)
+        val restored = device.withExport(mapOf("theme" to "Sepia", "reader_text_step" to true, "app_icon" to "Ink", "future_setting" to 7))
+        // Unknown or wrongly typed values read as the default; a setting the file does not have stays.
+        assertEquals(UserPreferences(accent = Accent.Forest), restored)
     }
 
     @Test
@@ -127,6 +171,9 @@ class SettingsStoreTest {
             it[stringPreferencesKey("auto_archive")] = "Days14"
             it[stringPreferencesKey("swipe_start_action")] = "Snooze"
             it[intPreferencesKey("reader_text_step")] = 4
+            it[stringPreferencesKey("reader_font")] = "Monospace"
+            it[stringPreferencesKey("reader_line_spacing")] = "Double"
+            it[stringPreferencesKey("reader_background")] = "Grey"
         }
 
         assertEquals(UserPreferences(), SettingsStore(dataStore).preferences.first())

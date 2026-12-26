@@ -209,6 +209,10 @@ class ScaleTest {
             }
             put("get by normalized url (save, re-share)") { dao.getByNormalizedUrl(onShelf.normalizedUrl) }
             put("upsert one item (every command)") { dao.upsert(listOf(onShelf)) }
+            put("page of items (export)") { dao.exportPage("", cutoff, 500) }
+            put("by normalized urls (import chunk)") { dao.getByNormalizedUrls(listOf(onShelf.normalizedUrl, "x")) }
+            put("taken ids (import chunk)") { dao.existingIds(listOf(onShelf.id, "x")) }
+            put("anything on the shelf (import)") { dao.hasItems() }
             put("shortest unread (nudge, reminders)") { dao.shortestUnread() }
             put("newest unread (widget)") { dao.newestUnread(3) }
             put("unread count (every command, streak)") { dao.unreadCount() }
@@ -227,6 +231,10 @@ class ScaleTest {
             put("operation by id (undo)") { database.operationDao().get("op-1") }
             put("prune operations (catch-up)") { database.operationDao().prune(FIXTURE_NOW - 1.days) }
             put("article by item (reader)") { database.articleContentDao().get(onShelf.id) }
+            put("saved articles of the newest unread (downloads)") {
+                database.articleContentDao().settledIds(List(50) { "item-$it" }, 1, FIXTURE_NOW - 7.days)
+            }
+            put("take back a download attempt") { database.articleContentDao().delete("x") }
             put("touch article (reader)") { database.articleContentDao().touch(onShelf.id, FIXTURE_NOW) }
             put("evict articles (catch-up)") { database.articleContentDao().evictBeyond(Long.MAX_VALUE) }
             put("planned notifications") { database.plannedNotificationDao().all() }
@@ -304,16 +312,18 @@ class ScaleTest {
             for (name in listOf("shelf All BySource", "shelf Unread BySource", "shelf All BySource + search")) {
                 put(name, listOf("USING INDEX $SOURCE_INDEX", "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"))
             }
+            put("page of items (export)", listOf("SEARCH saved_item USING INDEX sqlite_autoindex_saved_item_1 (id>?)"))
             put("shelf counts", listOf("USING COVERING INDEX $READ_INDEX"))
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
             put("shortest unread (nudge, reminders)", listOf("USING INDEX $READ_INDEX"))
+            put("saved articles of the newest unread (downloads)", listOf("SEARCH article_content USING INDEX"))
         }
 
         /** Lists the index serves in order: the page and Room's COUNT(*) around it never sort. */
         val unsorted = setOf(
             "shelf All Newest", "shelf All Oldest", "shelf Unread Newest", "shelf Unread Oldest", "shelf Source Newest",
-            "shelf Source Oldest", "newest unread (widget)",
+            "shelf Source Oldest", "newest unread (widget)", "page of items (export)",
         )
 
         val SMALL_TABLES = setOf("planned_notification", "recent_search", "article_content", "operation")

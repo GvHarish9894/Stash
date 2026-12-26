@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.model.UserPreferences
@@ -41,6 +42,7 @@ private object Keys {
     val markReadOnOpen = booleanPreferencesKey("mark_read_on_open")
     val readerModeDefault = booleanPreferencesKey("reader_mode_default")
     val openLinksIn = stringPreferencesKey("open_links_in")
+    val saveArticlesOffline = booleanPreferencesKey("save_articles_offline")
     val dailyReminder = booleanPreferencesKey("daily_reminder")
     val reminderTime = stringPreferencesKey("reminder_time")
     val streakSaver = booleanPreferencesKey("streak_saver")
@@ -55,6 +57,41 @@ private object Keys {
     val gestureTipDismissed = booleanPreferencesKey("gesture_tip_dismissed")
     val readerTextStep = intPreferencesKey("reader_text_step")
     val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
+    val readerFont = stringPreferencesKey("reader_font")
+    val readerLineSpacing = stringPreferencesKey("reader_line_spacing")
+    val readerBackground = stringPreferencesKey("reader_background")
+}
+
+/**
+ * What an export leaves out, because it describes the phone and not the reader:
+ * - [Keys.notificationPermissionAsked]: whether THIS install asked for the permission (decision D27);
+ * - [Keys.appIcon]: mirrors the icon the OS shows, which only the icon switcher changes;
+ * - [Keys.language]: the OS owns the app language (decision D25);
+ * - [Keys.widgetSize]: the size last picked for this phone's home screen.
+ */
+private val deviceOnly = setOf<Preferences.Key<*>>(Keys.notificationPermissionAsked, Keys.appIcon, Keys.language, Keys.widgetSize)
+
+private fun UserPreferences.allValues(): MutablePreferences =
+    mutablePreferencesOf().also { it.writeChanges(old = this, new = this, all = true) }
+
+/**
+ * Every setting except the [deviceOnly] ones, by its stored name: a Boolean, an Int or an enum constant's name. Built
+ * from what the store writes, so a setting added later is exported without a change here.
+ */
+fun UserPreferences.toExport(): Map<String, Any> =
+    allValues().asMap().filterKeys { it !in deviceOnly }.mapKeys { (key, _) -> key.name }
+
+/**
+ * These preferences with the [values] of an export ([toExport]) over them. Names this version does not know and
+ * [deviceOnly] ones are ignored; a value it does not know reads as that setting's default.
+ */
+fun UserPreferences.withExport(values: Map<String, Any>): UserPreferences {
+    val merged = allValues()
+    for (key in merged.asMap().keys - deviceOnly) {
+        @Suppress("UNCHECKED_CAST") // Reading back checks each value's type.
+        values[key.name]?.let { merged[key as Preferences.Key<Any>] = it }
+    }
+    return merged.toUserPreferences()
 }
 
 private val READER_TEXT_STEPS = 0..3
@@ -76,6 +113,7 @@ internal fun Preferences.toUserPreferences(): UserPreferences {
         markReadOnOpen = valueOr(Keys.markReadOnOpen, default.markReadOnOpen),
         readerModeDefault = valueOr(Keys.readerModeDefault, default.readerModeDefault),
         openLinksIn = enumOr(Keys.openLinksIn, default.openLinksIn),
+        saveArticlesOffline = valueOr(Keys.saveArticlesOffline, default.saveArticlesOffline),
         dailyReminder = valueOr(Keys.dailyReminder, default.dailyReminder),
         reminderTime = enumOr(Keys.reminderTime, default.reminderTime),
         streakSaver = valueOr(Keys.streakSaver, default.streakSaver),
@@ -90,12 +128,15 @@ internal fun Preferences.toUserPreferences(): UserPreferences {
         gestureTipDismissed = valueOr(Keys.gestureTipDismissed, default.gestureTipDismissed),
         readerTextStep = valueOr(Keys.readerTextStep, default.readerTextStep).takeIf { it in READER_TEXT_STEPS } ?: default.readerTextStep,
         notificationPermissionAsked = valueOr(Keys.notificationPermissionAsked, default.notificationPermissionAsked),
+        readerFont = enumOr(Keys.readerFont, default.readerFont),
+        readerLineSpacing = enumOr(Keys.readerLineSpacing, default.readerLineSpacing),
+        readerBackground = enumOr(Keys.readerBackground, default.readerBackground),
     )
 }
 
-private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPreferences) {
+private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPreferences, all: Boolean = false) {
     fun <T> put(key: Preferences.Key<T>, value: T, previous: T) {
-        if (value != previous) this[key] = value
+        if (all || value != previous) this[key] = value
     }
     put(Keys.theme, new.theme.name, old.theme.name)
     put(Keys.accent, new.accent.name, old.accent.name)
@@ -105,6 +146,7 @@ private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPrefe
     put(Keys.markReadOnOpen, new.markReadOnOpen, old.markReadOnOpen)
     put(Keys.readerModeDefault, new.readerModeDefault, old.readerModeDefault)
     put(Keys.openLinksIn, new.openLinksIn.name, old.openLinksIn.name)
+    put(Keys.saveArticlesOffline, new.saveArticlesOffline, old.saveArticlesOffline)
     put(Keys.dailyReminder, new.dailyReminder, old.dailyReminder)
     put(Keys.reminderTime, new.reminderTime.name, old.reminderTime.name)
     put(Keys.streakSaver, new.streakSaver, old.streakSaver)
@@ -119,4 +161,7 @@ private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPrefe
     put(Keys.gestureTipDismissed, new.gestureTipDismissed, old.gestureTipDismissed)
     put(Keys.readerTextStep, new.readerTextStep, old.readerTextStep)
     put(Keys.notificationPermissionAsked, new.notificationPermissionAsked, old.notificationPermissionAsked)
+    put(Keys.readerFont, new.readerFont.name, old.readerFont.name)
+    put(Keys.readerLineSpacing, new.readerLineSpacing.name, old.readerLineSpacing.name)
+    put(Keys.readerBackground, new.readerBackground.name, old.readerBackground.name)
 }

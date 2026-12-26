@@ -1,0 +1,25 @@
+# A link added in the app shows its article in reader mode, without the app ever leaving the foreground. The simulator
+# cannot go offline, so this shows that the article is there, not that it opens without a connection.
+appId: com.techgv.stash
+name: ios-offline-in-app-save
+tags:
+  - ios
+  - offline-reading
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/save-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+      TITLE: "Bookbinding - Wikipedia"
+- tapOn: "Unread. Bookbinding - Wikipedia.*"
+- assertVisible: "Mark unread"
+- tapOn: "Reader mode.*"
+- extendedWaitUntil:
+    visible: "Larger text.*"
+    timeout: 5000
+- assertVisible: "WIKIPEDIA.ORG · .* MIN READ"
+- takeScreenshot: offline-in-app-save-reader-mode
+- scrollUntilVisible: # below the article's first picture
+    element: "Bookbinding is the process of assembling a book.*"
+    direction: DOWN

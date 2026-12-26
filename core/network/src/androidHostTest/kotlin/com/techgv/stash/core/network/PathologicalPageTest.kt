@@ -1,10 +1,20 @@
 package com.techgv.stash.core.network
 
+import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Document
+import com.fleeksoft.ksoup.nodes.Element
 import com.techgv.stash.core.model.ReaderBlock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.FutureTask
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
@@ -42,6 +52,69 @@ class PathologicalPageTest {
 
         assertEquals(emptyList(), blocks)
         assertTrue(elapsed < bound, "took $elapsed")
+    }
+
+    @Test
+    fun aVeryDeepPageStillGivesItsArticle() = runTest {
+        // Ksoup nests at most 512 elements, so 20,000 open tags do not run a normal thread out of stack.
+        val page = "<html><head><title>T</title></head><body><article>" + "<div>".repeat(20_000) +
+            SyntheticPages.bodyParagraphs.joinToString("") { "<p>$it</p>" }.repeat(2) + "</article></body></html>"
+
+        assertIs<ReaderFetchResult.Extracted>(ReaderFetcher(mockClient { html(page) }).fetch("https://example.com/"))
+    }
+
+    /** An article inside [depth] nested divs, built by hand: the parser would stop nesting at 512. */
+    private fun nested(depth: Int): Document {
+        val document = Ksoup.parse("<title>T</title>", "https://example.com/")
+        var inner = Ksoup.parseBodyFragment(SyntheticPages.bodyParagraphs.joinToString("") { "<p>$it</p>" }.repeat(2)).body().tagName("div")
+        repeat(depth) { inner = Element("div").appendChild(inner) }
+        document.body().appendChild(inner)
+        return document
+    }
+
+    /** On a thread with a 1 MB stack, whatever the runner's default is. */
+    private fun extractOnOneMegabyte(document: Document): ExtractedArticle? {
+        val task = FutureTask { ReaderExtractor.extract(document) }
+        Thread(null, task, "extractor", 1L shl 20).start()
+        return task.get() // throws what the extractor threw
+    }
+
+    @Test
+    fun anExtractorThatRunsOutOfStackFindsNoArticle() {
+        // Measured: 1 MB holds 8,000 levels and not 16,000. 90,000 stays under the 100,000-element guard.
+        assertNotNull(extractOnOneMegabyte(nested(1_000)))
+        assertNull(extractOnOneMegabyte(nested(90_000)))
+        assertNotNull(extractOnOneMegabyte(nested(1_000)), "and the next page still works")
+    }
+
+    // No page makes the parser overflow (see aVeryDeepPageStillGivesItsArticle), so here a fake throws the errors.
+    private val recoverable = listOf(StackOverflowError(), OutOfMemoryError())
+
+    @Test
+    fun runningOutOfStackOrMemoryInAFetchIsAPermanentFailure() = runTest {
+        for (error in recoverable) {
+            val result = ReaderFetcher(mockClient { throw error }).fetch("https://example.com/")
+            assertEquals(FetchFailure(FetchFailureKind.Unexpected, retryable = false), result, "$error")
+        }
+        assertFailsWith<NotImplementedError> { ReaderFetcher(mockClient { throw NotImplementedError() }).fetch("https://example.com/") }
+    }
+
+    @Test
+    fun aFetchCancelledByAnotherPagesErrorIsCancelledNotFailed() = runTest {
+        for (error in recoverable) {
+            var returned: FetchFailure? = null
+            val job = launch {
+                returned = failuresAsValues({ it }) {
+                    // What Ktor does when its caller is cancelled with a cause: it rethrows the cause.
+                    currentCoroutineContext().job.cancel()
+                    throw error
+                }
+            }
+            job.join()
+
+            assertTrue(job.isCancelled, "$error")
+            assertNull(returned, "$error")
+        }
     }
 
     // Wall-clock bounds, so each sits well away from both sides: far above what the fixed code takes on a slow shared

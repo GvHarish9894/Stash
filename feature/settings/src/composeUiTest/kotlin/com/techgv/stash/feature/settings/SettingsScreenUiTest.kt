@@ -11,10 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,6 +21,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.designsystem.presentation.text
 import com.techgv.stash.core.designsystem.theme.StashTheme
+import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
@@ -57,6 +58,7 @@ import com.techgv.stash.core.model.ThemeMode
 import com.techgv.stash.core.model.UserPreferences
 import com.techgv.stash.core.resources.Res
 import com.techgv.stash.core.resources.time_9_00_am
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -169,35 +171,102 @@ class SettingsScreenUiTest {
         assertEquals(3, tops(3f).distinct().size, "stacked at the largest size, 300 %")
     }
 
-    // ---- decision D1: the backup group is unchanged ----------------------------------------------------------
+    // ---- account and backup: decision D1's inert rows, then export and import ---------------------------------
 
     @Test
-    fun accountAndBackupGroupIsExactlyTheOldOneAndDoesNothing() = runComposeUiTest {
+    fun thePhaseTwoRowsAreUnchangedAndDoNothing() = runComposeUiTest {
         val intents = show()
         scrollTo(SettingsSection.Account)
-        val nodes = onAllNodes(inSection(SettingsSection.Account) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
-            .fetchSemanticsNodes()
-        // The old screen's group, in order: the title, then each row's title, description and badge.
+        val texts = onAllNodes(inSection(SettingsSection.Account) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+            .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString() }
+        // The group in order; the inert rows' title, description and badge are separate texts, an action row is one node.
         assertEquals(
             listOf(
                 "ACCOUNT AND BACKUP",
                 "Sign in with Google", "Keep your shelf when you change phones", "Phase 2",
                 "Back up to Google Drive", "Private app folder in your own Drive", "Phase 2",
-                "Export and import", "Your shelf as a JSON file", "Soon",
+                "Export your shelf, Save a file with every link, your streak and your settings",
+                "Import from a file, Add links from a Stash, Pocket, Instapaper or browser bookmarks file",
             ),
-            nodes.map { it.config[SemanticsProperties.Text].joinToString() },
+            texts,
         )
         onNodeWithText("ACCOUNT AND BACKUP").assert(isHeading())
-        // Like the old rows: no action, no switch, not marked disabled (they were plain rows with a badge).
-        val group = onAllNodes(inSection(SettingsSection.Account)).fetchSemanticsNodes()
-        assertTrue(group.isNotEmpty())
-        for (n in group) {
-            assertEquals(null, n.config.getOrNull(SemanticsActions.OnClick), "no click action")
-            assertEquals(null, n.config.getOrNull(SemanticsProperties.ToggleableState), "no switch")
-            assertEquals(null, n.config.getOrNull(SemanticsProperties.Disabled), "same enabled look as before")
-        }
+        val actions = onAllNodes(inSection(SettingsSection.Account) and hasClickAction()).fetchSemanticsNodes()
+        assertEquals(2, actions.size, "only export and import react to taps")
         onNodeWithText("Sign in with Google").performClick()
+        onNodeWithText("Back up to Google Drive").performClick()
         assertTrue(intents.isEmpty())
+    }
+
+    @Test
+    fun exportAndImportAreButtons() = runComposeUiTest {
+        val intents = show(initialSection = SettingsSection.Account)
+        for (row in listOf("Export your shelf", "Import from a file")) {
+            reveal(row).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
+        }
+        assertEquals(listOf<SettingsIntent>(SettingsIntent.ExportShelf, SettingsIntent.ImportFile), intents)
+    }
+
+    @Test
+    fun aRunningExportOrImportIsAnnouncedAndBothRowsAreDisabled() {
+        val running = mapOf(
+            ShelfFileWork.Exporting to "Exporting…", ShelfFileWork.ReadingImport to "Reading the file…", ShelfFileWork.Importing to "Importing…",
+        )
+        for ((work, label) in running) {
+            runComposeUiTest {
+                val intents = show(loaded.copy(fileWork = work), initialSection = SettingsSection.Account)
+                reveal(label).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+                for (row in listOf("Export your shelf", "Import from a file")) reveal(row).assertIsNotEnabled().performClick()
+                assertTrue(intents.isEmpty(), "$work")
+            }
+        }
+    }
+
+    @Test
+    fun aCheckedFileAsksInPlaceOfTheImportRow() = runComposeUiTest {
+        val confirm = ImportConfirm(ImportSource.Stash, 1_240, LocalDate(2026, 11, 10))
+        val intents = show(loaded.copy(importConfirm = confirm), initialSection = SettingsSection.Account)
+        reveal("Import 1,240 links exported on Nov 10, 2026?").assertIsDisplayed().assertIsFocused()
+        assertTrue(onAllNodesWithText("Import from a file").fetchSemanticsNodes().isEmpty())
+        reveal("Cancel").performClick()
+        reveal("Import").performClick()
+        assertEquals(listOf<SettingsIntent>(SettingsIntent.CancelImport, SettingsIntent.ConfirmImport), intents)
+    }
+
+    @Test
+    fun theQuestionNamesWhatWroteTheFile() {
+        val questions = mapOf(
+            ImportConfirm(ImportSource.Pocket, 1_240, null) to "Import 1,240 links from this Pocket file?",
+            ImportConfirm(ImportSource.Instapaper, 1, null) to "Import 1 link from this Instapaper file?",
+            ImportConfirm(ImportSource.Omnivore, 20, null) to "Import 20 links from this Omnivore file?",
+            ImportConfirm(ImportSource.Bookmarks, 2, null) to "Import 2 links from this bookmarks file?",
+            ImportConfirm(ImportSource.Bookmarks, 1, null) to "Import 1 link from this bookmarks file?",
+            ImportConfirm(ImportSource.Text, 37, null) to "Import the 37 links found in this file?",
+            ImportConfirm(ImportSource.Text, 1, null) to "Import the link found in this file?",
+        )
+        for ((confirm, question) in questions) {
+            runComposeUiTest {
+                show(loaded.copy(importConfirm = confirm), initialSection = SettingsSection.Account)
+                reveal(question).assertIsDisplayed()
+                reveal("Links you already have are not added twice. This can't be undone.").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun theQuestionSaysWhatStaysBehind() {
+        val details = mapOf(
+            ImportConfirm(ImportSource.Pocket, 5, null, skipped = 1_003, droppedLabels = 18) to
+                "1,003 entries have no usable link and are left out.\nStash has no tags or folders, so the 18 in this file are not kept.\n",
+            ImportConfirm(ImportSource.Pocket, 5, null, skipped = 1) to "1 entry has no usable link and is left out.\n",
+            ImportConfirm(ImportSource.Pocket, 5, null, droppedLabels = 1) to "Stash has no tags or folders, so the one in this file is not kept.\n",
+        )
+        for ((confirm, detail) in details) {
+            runComposeUiTest {
+                show(loaded.copy(importConfirm = confirm), initialSection = SettingsSection.Account)
+                reveal(detail + "Links you already have are not added twice. This can't be undone.").assertIsDisplayed()
+            }
+        }
     }
 
     // ---- appearance and reading ------------------------------------------------------------------------------
@@ -227,6 +296,16 @@ class SettingsScreenUiTest {
         val row = onNode(hasText("Reduce motion") and isToggleable())
         row.assertIsOff().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).performClick()
         assertEquals(listOf<SettingsIntent>(SettingsIntent.SetReduceMotion(true)), intents)
+    }
+
+    @Test
+    fun saveArticlesForOfflineIsASwitchThatStartsOn() = runComposeUiTest {
+        val intents = show()
+        val row = reveal(hasText("Save articles for offline") and isToggleable() and inSection(SettingsSection.Reading))
+        row.assertIsOn().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(hasText("Downloads the text of your newest unread links on Wi-Fi"))
+            .performClick()
+        assertEquals(listOf<SettingsIntent>(SettingsIntent.SetSaveArticlesOffline(false)), intents)
     }
 
     // ---- streak and reminders --------------------------------------------------------------------------------

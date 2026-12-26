@@ -10,6 +10,8 @@ data class UserPreferences(
     val markReadOnOpen: Boolean = true,
     val readerModeDefault: Boolean = false,
     val openLinksIn: OpenLinksIn = OpenLinksIn.InApp,
+    /** Download the text of the newest unread links on an unmetered network, so they open without a connection. */
+    val saveArticlesOffline: Boolean = true,
     val dailyReminder: Boolean = true,
     val reminderTime: ReminderTime = ReminderTime.Morning,
     val streakSaver: Boolean = true,
@@ -28,6 +30,10 @@ data class UserPreferences(
     val readerTextStep: Int = 1,
     /** The app asked for notification permission on its own, once (decision D27); a denial is never asked again. */
     val notificationPermissionAsked: Boolean = false,
+    /** Reader mode's typeface, line spacing and page colour. */
+    val readerFont: ReaderFont = ReaderFont.Serif,
+    val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
+    val readerBackground: ReaderBackground = ReaderBackground.Theme,
 )
 
 enum class ThemeMode { Auto, Parchment, Night }
@@ -53,3 +59,9 @@ enum class AppIcon { Leather, Night, Parchment, Ink }
 enum class AppLanguage(val tag: String?) { System(null), English("en"), Spanish("es"), Hindi("hi"), Tamil("ta") }
 
 enum class WidgetSize { Small, Medium }
+
+enum class ReaderFont { Serif, Sans }
+enum class ReaderLineSpacing { Tight, Normal, Loose }
+
+/** [Theme] is the app theme's page; [Sepia] is a paper page in both themes. */
+enum class ReaderBackground { Theme, Sepia }

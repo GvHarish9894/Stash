@@ -51,4 +51,22 @@ class ContrastTest {
             }
         }
     }
+
+    /** Everything reader mode draws on its sepia page, the floating buttons and the keyboard focus ring included. */
+    @Test
+    fun theSepiaPagePassesAaWithEveryAccent() {
+        for (accent in Accent.entries) {
+            val c = sepiaColors(accent)
+            val text = listOf(
+                "title and text" to (c.ink to c.bg), "code" to (c.ink to c.variant), "floating buttons" to (c.ink to c.surface),
+                "standfirst and quotes" to (c.inkFaded to c.bg), "kicker and links" to (c.primary to c.bg),
+            )
+            val boundaries = listOf(
+                "rule and buttons' edge" to (c.outline to c.bg), "quote bar" to (c.brass to c.bg),
+                "focus ring on the page" to (c.primary to c.bg), "focus ring on the buttons" to (c.primary to c.surface),
+            )
+            for ((name, pair) in text) assertContrast("sepia $accent $name", pair.first, pair.second, 4.5f)
+            for ((name, pair) in boundaries) assertContrast("sepia $accent $name", pair.first, pair.second, 3f)
+        }
+    }
 }

@@ -1,0 +1,67 @@
+# A Pocket export on a shelf that already has one of its links: the question, the result, the shelf and the archive with
+# Pocket's own dates, and the same file again. scripts/e2e.sh puts fixtures/pocket-export.csv where the dialog finds it.
+appId: com.techgv.stash
+name: import-pocket
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+# In the file this link is archived since 2014.
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "articles.invalid/on-my-shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 1"
+    timeout: 10000
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "pocket-export"
+- extendedWaitUntil:
+    visible: "Import 5 links from this Pocket file\\?"
+    timeout: 10000
+- assertVisible: "1 entry has no usable link and is left out\\..*so the 3 in this file are not kept\\..*not added twice.*"
+- takeScreenshot: pocket-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 4 links · 1 was already on your shelf"
+    timeout: 10000
+- takeScreenshot: pocket-imported
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "Unread · 3"
+    timeout: 10000
+- assertVisible: "Unread\\..*on-my-shelf\\. .*"
+- assertVisible: "Unread\\..*Bread, salt and \"patience\"\\. kitchen\\.invalid, Jun 15, 2021.*"
+- assertVisible: "Unread\\..*How to read slowly\\. articles\\.invalid, Mar 4, 2019.*"
+- takeScreenshot: pocket-shelf
+- tapOn: "Archive"
+- extendedWaitUntil:
+    visible: "2 items"
+    timeout: 10000
+- assertVisible: "Archived\\. The long walk\\. .*Archived Jan 9, 2016.*"
+- assertVisible: "Archived\\. Winter letters\\. .*Archived May 20, 2014.*"
+- takeScreenshot: pocket-archive
+- tapOn: "Back to shelf"
+# The same file a second time adds nothing.
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "pocket-export"
+- extendedWaitUntil:
+    visible: "Import 5 links from this Pocket file\\?"
+    timeout: 10000
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 0 links · 5 were already on your shelf"
+    timeout: 10000
+- takeScreenshot: pocket-again
+# Opening the app archives what was read long ago. The link that only Pocket archived stays.
+- launchApp
+- extendedWaitUntil:
+    visible: "Unread · 3"
+    timeout: 20000
