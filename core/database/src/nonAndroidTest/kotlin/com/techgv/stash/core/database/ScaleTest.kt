@@ -41,8 +41,8 @@ import kotlinx.datetime.minus
 /**
  * The scale target: 50,000 items ([scaleItems]) plus a realistic operation log, streak, article cache and metadata
  * attempts. Counts and first pages equal the domain's answer over the same items, a page materialises only its rows,
- * every query the app runs is explained (no full scan of `saved_item`, and other tables are scanned only where the
- * table is small by construction) and timed. Timings are printed for information; only a very generous bound is asserted.
+ * every query the app runs is explained (no full scan of `saved_item` but the one [READS_THE_SHELF] names, and other
+ * tables are scanned only where the table is small by construction) and timed. Timings are printed for information; only a very generous bound is asserted.
  */
 class ScaleTest {
     private val driver = RecordingDriver()
@@ -181,8 +181,8 @@ class ScaleTest {
 
     /**
      * Runs every query the app issues once while recording the SQL Room prepares, explains exactly that SQL and times
-     * the call (median of three warm runs). No plan may scan `saved_item` without an index; a full scan of another
-     * table is allowed only for the tables in [SMALL_TABLES].
+     * the call (median of three warm runs). No plan may scan `saved_item` without an index, except [READS_THE_SHELF]; a
+     * full scan of another table is allowed only for the tables in [SMALL_TABLES].
      */
     private suspend fun explainEveryQuery(topSource: String, cutoff: Instant, onShelf: SavedItemEntity) {
         val match = checkNotNull(ftsMatch(listOf("sw")))
@@ -209,6 +209,11 @@ class ScaleTest {
             }
             put("get by normalized url (save, re-share)") { dao.getByNormalizedUrl(onShelf.normalizedUrl) }
             put("upsert one item (every command)") { dao.upsert(listOf(onShelf)) }
+            put("page of items (export)") { dao.exportPage("", cutoff, 500) }
+            put("by normalized urls (import chunk)") { dao.getByNormalizedUrls(listOf(onShelf.normalizedUrl, "x")) }
+            put("taken ids (import chunk)") { dao.existingIds(listOf(onShelf.id, "x")) }
+            put("anything on the shelf (import)") { dao.hasItems() }
+            put(READS_THE_SHELF) { dao.changeStamp() }
             put("shortest unread (nudge, reminders)") { dao.shortestUnread() }
             put("newest unread (widget)") { dao.newestUnread(3) }
             put("unread count (every command, streak)") { dao.unreadCount() }
@@ -227,6 +232,10 @@ class ScaleTest {
             put("operation by id (undo)") { database.operationDao().get("op-1") }
             put("prune operations (catch-up)") { database.operationDao().prune(FIXTURE_NOW - 1.days) }
             put("article by item (reader)") { database.articleContentDao().get(onShelf.id) }
+            put("saved articles of the newest unread (downloads)") {
+                database.articleContentDao().settledIds(List(50) { "item-$it" }, 1, FIXTURE_NOW - 7.days)
+            }
+            put("take back a download attempt") { database.articleContentDao().delete("x") }
             put("touch article (reader)") { database.articleContentDao().touch(onShelf.id, FIXTURE_NOW) }
             put("evict articles (catch-up)") { database.articleContentDao().evictBeyond(Long.MAX_VALUE) }
             put("planned notifications") { database.plannedNotificationDao().all() }
@@ -248,7 +257,7 @@ class ScaleTest {
                 val scans = plan.map { it.trim() }.filter { it.startsWith("SCAN ") && !it.startsWith("SCAN (") && it != "SCAN CONSTANT ROW" }
                 for (scan in scans) {
                     val table = scan.removePrefix("SCAN ").substringBefore(' ')
-                    assertTrue(table == "saved_item_fts" || table in SMALL_TABLES, "$name scans $table: $plan")
+                    assertTrue(table == "saved_item_fts" || table in SMALL_TABLES || name == READS_THE_SHELF, "$name scans $table: $plan")
                 }
                 expectedPlans[name]?.let { expected ->
                     for (step in expected) assertTrue(plan.any { step in it }, "$name: expected \"$step\" in $plan")
@@ -304,18 +313,23 @@ class ScaleTest {
             for (name in listOf("shelf All BySource", "shelf Unread BySource", "shelf All BySource + search")) {
                 put(name, listOf("USING INDEX $SOURCE_INDEX", "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"))
             }
+            put("page of items (export)", listOf("SEARCH saved_item USING INDEX sqlite_autoindex_saved_item_1 (id>?)"))
             put("shelf counts", listOf("USING COVERING INDEX $READ_INDEX"))
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
             put("shortest unread (nudge, reminders)", listOf("USING INDEX $READ_INDEX"))
+            put("saved articles of the newest unread (downloads)", listOf("SEARCH article_content USING INDEX"))
         }
 
         /** Lists the index serves in order: the page and Room's COUNT(*) around it never sort. */
         val unsorted = setOf(
             "shelf All Newest", "shelf All Oldest", "shelf Unread Newest", "shelf Unread Oldest", "shelf Source Newest",
-            "shelf Source Oldest", "newest unread (widget)",
+            "shelf Source Oldest", "newest unread (widget)", "page of items (export)",
         )
 
         val SMALL_TABLES = setOf("planned_notification", "recent_search", "article_content", "operation")
+
+        /** Asked only once a backup is due, which then exports every row. */
+        const val READS_THE_SHELF = "anything new since the last backup"
     }
 }

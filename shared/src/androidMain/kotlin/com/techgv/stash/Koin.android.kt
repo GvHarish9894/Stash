@@ -43,12 +43,12 @@ fun startStash(application: Application) {
     // Off the main thread, and the catch-up's graph only when it runs: a cold share's save waits for neither.
     scope.launch { koin.get<BackgroundJobs>().schedule(BackgroundJob.DailyMaintenance) }
     val icons = koin.get<AliasAppIconSwitcher>()
-    fun catchUp() {
+    fun catchUp(opened: Boolean) {
         ProcessCatchUp.ran = true
         Log.d("Stash", "Foreground catch-up")
         scope.launch {
             try {
-                koin.get<StashSync>().onForeground()
+                koin.get<StashSync>().onForeground(opened)
             } catch (e: Exception) {
                 // Every step is idempotent; whatever failed runs again on the next foreground.
             }
@@ -59,7 +59,7 @@ fun startStash(application: Application) {
         object : DefaultLifecycleObserver {
             // A share is not the app coming to the foreground: its save must not compete with a full catch-up.
             override fun onStart(owner: LifecycleOwner) {
-                if (ShareReceiverActivity.open == 0) catchUp()
+                if (ShareReceiverActivity.open == 0) catchUp(opened = true)
             }
 
             // Stopped behind a screen the app opened itself (a Custom Tab, the share sheet) is not leaving: the swap
@@ -80,7 +80,7 @@ fun startStash(application: Application) {
         {
             if (!process.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 icons.applyPending()
-                if (!ProcessCatchUp.ran) catchUp()
+                if (!ProcessCatchUp.ran) catchUp(opened = false)
             }
         },
         BACKGROUND_START_WAIT_MS,

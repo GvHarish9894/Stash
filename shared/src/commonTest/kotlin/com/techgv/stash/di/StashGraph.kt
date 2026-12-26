@@ -4,6 +4,7 @@ import com.techgv.stash.AppInfo
 import com.techgv.stash.core.data.APPLICATION_SCOPE
 import com.techgv.stash.core.data.StashSync
 import com.techgv.stash.core.database.StashDatabase
+import com.techgv.stash.core.domain.BackupRepository
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.ReaderRepository
@@ -11,6 +12,7 @@ import com.techgv.stash.core.domain.RecentSearchRepository
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.ReminderTextRenderer
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.StreakRepository
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.platform.A11yPrefs
@@ -21,6 +23,9 @@ import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DeviceInfo
+import com.techgv.stash.core.platform.DriveAccess
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ShareInbox
@@ -34,6 +39,8 @@ import com.techgv.stash.core.testing.FakeBackgroundJobs
 import com.techgv.stash.core.testing.FakeBrowserLauncher
 import com.techgv.stash.core.testing.FakeClipboard
 import com.techgv.stash.core.testing.FakeConnectivity
+import com.techgv.stash.core.testing.FakeDriveAccess
+import com.techgv.stash.core.testing.FakeFilePicker
 import com.techgv.stash.core.testing.FakeWidgetPinner
 import com.techgv.stash.core.testing.FakeNotificationScheduler
 import com.techgv.stash.core.testing.FakeShareInbox
@@ -48,7 +55,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.time.Clock
 
-/** The thirteen capabilities, as `core:testing` fakes. */
+/** The fifteen capabilities, as `core:testing` fakes. */
 val fakeCapabilitiesModule = module {
     single<ShareInbox> { FakeShareInbox() }
     single<NotificationScheduler> { FakeNotificationScheduler() }
@@ -63,6 +70,9 @@ val fakeCapabilitiesModule = module {
     single<AppLocale> { FakeAppLocale() }
     single<A11yPrefs> { FakeA11yPrefs() }
     single<NotificationPermission> { FakeNotificationPermission() }
+    single<FilePicker> { FakeFilePicker() }
+    single<DriveAccess> { FakeDriveAccess() }
+    single { DeviceInfo("test-device", "Test phone", "test") }
     single { AppInfo("test") }
 }
 
@@ -82,10 +92,11 @@ suspend fun assertStashGraphResolves(setUp: KoinApplication.() -> Unit = {}, var
         listOf(
             CommandBus::class, ItemRepository::class, SettingsRepository::class, StreakRepository::class,
             ReminderRepository::class, ReaderRepository::class, RecentSearchRepository::class, StashSync::class,
-            ZoneProvider::class, Clock::class, ReminderTextRenderer::class,
+            ShelfTransfer::class, BackupRepository::class, ZoneProvider::class, Clock::class, ReminderTextRenderer::class,
             ShareInbox::class, NotificationScheduler::class, WidgetPublisher::class, BackgroundJobs::class,
             Connectivity::class, BrowserLauncher::class, ShareSheet::class, Clipboard::class, WidgetPinner::class,
-            AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, AppInfo::class,
+            AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, FilePicker::class, DriveAccess::class,
+            DeviceInfo::class, AppInfo::class,
         ).forEach { koin.get<Any>(it) }
         koin.get<CoroutineScope>(APPLICATION_SCOPE)
     } finally {

@@ -41,7 +41,7 @@ data class ShelfState(
     /** The item whose options sheet is open. */
     val menuItem: SavedItem? = null,
     val moreSourcesOpen: Boolean = false,
-    /** The add-link sheet, null while closed. */
+    /** The add-link sheet, null while closed. Its text is [ShelfViewModel.addLinkUrl]. */
     val addLink: AddLinkState? = null,
     val undo: UndoOffer? = null,
     val toast: ShelfToast? = null,
@@ -55,7 +55,6 @@ data class ShelfNudge(val level: ReminderLevel, val streak: Int, val itemId: Ite
 
 @Immutable
 data class AddLinkState(
-    val url: String = "",
     /** What shared found on the clipboard when the sheet opened; null for nothing (or not answered yet). */
     val clipboard: ClipboardSuggestion? = null,
     val error: AddLinkError? = null,

@@ -10,6 +10,8 @@ data class UserPreferences(
     val markReadOnOpen: Boolean = true,
     val readerModeDefault: Boolean = false,
     val openLinksIn: OpenLinksIn = OpenLinksIn.InApp,
+    /** Download the text of the newest unread links on an unmetered network, so they open without a connection. */
+    val saveArticlesOffline: Boolean = true,
     val dailyReminder: Boolean = true,
     val reminderTime: ReminderTime = ReminderTime.Morning,
     val streakSaver: Boolean = true,
@@ -28,6 +30,7 @@ data class UserPreferences(
     val readerTextStep: Int = 1,
     /** The app asked for notification permission on its own, once (decision D27); a denial is never asked again. */
     val notificationPermissionAsked: Boolean = false,
+    val backup: BackupPreferences = BackupPreferences(),
 )
 
 enum class ThemeMode { Auto, Parchment, Night }

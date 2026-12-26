@@ -93,14 +93,19 @@ import com.techgv.stash.core.designsystem.component.streakLook
 import com.techgv.stash.core.designsystem.component.streakSheetStatus
 import com.techgv.stash.core.designsystem.component.streakStatusText
 import com.techgv.stash.core.designsystem.component.swipeActionIcon
+import com.techgv.stash.core.designsystem.presentation.RelativeTime
+import com.techgv.stash.core.designsystem.presentation.grouped
 import com.techgv.stash.core.designsystem.presentation.label
 import com.techgv.stash.core.designsystem.presentation.resolve
+import com.techgv.stash.core.designsystem.presentation.short
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashMotion
+import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
+import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.ReminderLevel
@@ -125,7 +130,6 @@ import com.techgv.stash.core.resources.settings_auto_archive
 import com.techgv.stash.core.resources.settings_auto_archive_body
 import com.techgv.stash.core.resources.settings_auto_archive_confirm
 import com.techgv.stash.core.resources.settings_badge_phase_2
-import com.techgv.stash.core.resources.settings_badge_soon
 import com.techgv.stash.core.resources.settings_card_layout
 import com.techgv.stash.core.resources.settings_card_layout_body
 import com.techgv.stash.core.resources.settings_clear_read
@@ -139,9 +143,25 @@ import com.techgv.stash.core.resources.settings_drive_backup
 import com.techgv.stash.core.resources.settings_drive_backup_body
 import com.techgv.stash.core.resources.settings_export
 import com.techgv.stash.core.resources.settings_export_body
+import com.techgv.stash.core.resources.settings_exporting
 import com.techgv.stash.core.resources.settings_group_by
 import com.techgv.stash.core.resources.settings_group_by_body
 import com.techgv.stash.core.resources.settings_group_by_source_body
+import com.techgv.stash.core.resources.settings_import
+import com.techgv.stash.core.resources.settings_import_action
+import com.techgv.stash.core.resources.settings_import_app_instapaper
+import com.techgv.stash.core.resources.settings_import_app_omnivore
+import com.techgv.stash.core.resources.settings_import_app_pocket
+import com.techgv.stash.core.resources.settings_import_body
+import com.techgv.stash.core.resources.settings_import_confirm
+import com.techgv.stash.core.resources.settings_import_confirm_app
+import com.techgv.stash.core.resources.settings_import_confirm_bookmarks
+import com.techgv.stash.core.resources.settings_import_confirm_dated
+import com.techgv.stash.core.resources.settings_import_detail
+import com.techgv.stash.core.resources.settings_import_labels
+import com.techgv.stash.core.resources.settings_import_reading
+import com.techgv.stash.core.resources.settings_import_skipped
+import com.techgv.stash.core.resources.settings_importing
 import com.techgv.stash.core.resources.settings_language
 import com.techgv.stash.core.resources.settings_language_body
 import com.techgv.stash.core.resources.settings_language_system_body
@@ -159,12 +179,15 @@ import com.techgv.stash.core.resources.settings_preview_note
 import com.techgv.stash.core.resources.settings_preview_reminder
 import com.techgv.stash.core.resources.settings_preview_reminder_body
 import com.techgv.stash.core.resources.settings_privacy
+import com.techgv.stash.core.resources.settings_privacy_backup_body
 import com.techgv.stash.core.resources.settings_privacy_body
 import com.techgv.stash.core.resources.settings_reader_default
 import com.techgv.stash.core.resources.settings_reader_default_body
 import com.techgv.stash.core.resources.settings_reduce_motion
 import com.techgv.stash.core.resources.settings_reduce_motion_body
 import com.techgv.stash.core.resources.settings_remind_me
+import com.techgv.stash.core.resources.settings_save_offline
+import com.techgv.stash.core.resources.settings_save_offline_body
 import com.techgv.stash.core.resources.settings_section_about
 import com.techgv.stash.core.resources.settings_section_account
 import com.techgv.stash.core.resources.settings_section_appearance
@@ -198,6 +221,7 @@ import com.techgv.stash.core.resources.settings_widget
 import com.techgv.stash.core.resources.settings_widget_body
 import com.techgv.stash.core.resources.streak_title
 import com.techgv.stash.core.resources.time_9_30_pm
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -208,7 +232,8 @@ import kotlin.time.Duration
  * list on the start side and the selected group beside it. [initialSection] scrolls to (or selects) a group, e.g. the
  * streak sheet's "Reminders". Values the OS owns arrive as parameters: [canChangeIcon] hides the app-icon block,
  * [languageInApp] picks between the language picker and a row that opens the system settings, [currentLanguageTag]
- * marks the selected language, [previewTimeout] gives how long a reminder preview stays (asked for each preview).
+ * marks the selected language, [previewTimeout] gives how long a reminder preview stays (asked for each preview). The
+ * backup rows have a state and intents of their own.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -221,13 +246,16 @@ fun SettingsScreen(
     currentLanguageTag: String?,
     appVersion: String,
     previewTimeout: () -> Duration,
+    backup: BackupState,
+    onBackup: (BackupIntent) -> Unit,
     modifier: Modifier = Modifier,
     initialSection: SettingsSection? = null,
 ) {
     val c = Stash.colors
+    BackHandler(enabled = backup.hasTopLayer) { onBackup(BackupIntent.CloseTopLayer) }
     BackHandler(enabled = state.hasTopLayer) { onIntent(SettingsIntent.DismissTopLayer) }
     val group: @Composable (SettingsSection) -> Unit = { section ->
-        SettingsGroupFor(section, state, onIntent, canChangeIcon, languageInApp, currentLanguageTag, appVersion, previewTimeout)
+        SettingsGroupFor(section, state, onIntent, canChangeIcon, languageInApp, currentLanguageTag, appVersion, previewTimeout, backup, onBackup)
     }
     // Opening the screen moves focus to its back button (the first focusable child of the header).
     val headerFocus = remember { FocusRequester() }
@@ -258,7 +286,7 @@ fun SettingsScreen(
                 )
             }
         }
-        ToastHost(state.toast?.resolve().orEmpty(), 32.dp)
+        ToastHost((state.toast ?: backup.toast)?.resolve().orEmpty(), 32.dp)
     }
 }
 
@@ -339,6 +367,8 @@ private fun SettingsGroupFor(
     currentLanguageTag: String?,
     appVersion: String,
     previewTimeout: () -> Duration,
+    backup: BackupState,
+    onBackup: (BackupIntent) -> Unit,
 ) {
     val c = Stash.colors
     val p = state.prefs
@@ -406,6 +436,11 @@ private fun SettingsGroupFor(
                 SettingsRow(str(Res.string.settings_open_links_in)) {
                     SegmentedControl(OpenLinksIn.entries, p.openLinksIn, { str(it.label) }, { onIntent(SettingsIntent.SetOpenLinksIn(it)) })
                 }
+                SettingsDivider()
+                SettingsSwitchRow(
+                    str(Res.string.settings_save_offline), str(Res.string.settings_save_offline_body), p.saveArticlesOffline,
+                    { onIntent(SettingsIntent.SetSaveArticlesOffline(it)) },
+                )
             }
             SettingsSection.Streak -> StreakGroupContent(state, onIntent, previewTimeout)
             SettingsSection.Swipe -> {
@@ -497,13 +532,18 @@ private fun SettingsGroupFor(
                     )
                 }
             }
-            // Decision D1: this group stays exactly as it was (same rows, badges and look) and does nothing.
             SettingsSection.Account -> {
-                SettingsRow(str(Res.string.settings_sign_in), str(Res.string.settings_sign_in_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
-                SettingsDivider()
-                SettingsRow(str(Res.string.settings_drive_backup), str(Res.string.settings_drive_backup_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
-                SettingsDivider()
-                SettingsRow(str(Res.string.settings_export), str(Res.string.settings_export_body)) { Badge(str(Res.string.settings_badge_soon), null, c.variant, c.inkFaded) }
+                if (backup.availability == BackupAvailability.Unsupported) {
+                    // Decision D1: on iOS the two "Phase 2" rows stay as they were and do nothing.
+                    SettingsRow(str(Res.string.settings_sign_in), str(Res.string.settings_sign_in_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
+                    SettingsDivider()
+                    SettingsRow(str(Res.string.settings_drive_backup), str(Res.string.settings_drive_backup_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
+                    SettingsDivider()
+                } else if (backup.availability != null) {
+                    BackupRows(backup, onBackup)
+                    SettingsDivider()
+                }
+                ShelfFileRows(state, onIntent)
             }
             SettingsSection.Data -> {
                 val confirm = state.clearReadConfirm
@@ -536,13 +576,80 @@ private fun SettingsGroupFor(
                     trailingIcon = StashIcons.external(),
                 )
                 SettingsDivider()
-                SettingsRow(str(Res.string.settings_privacy), str(Res.string.settings_privacy_body))
+                // Not only while the switch is on: a connected account has backups in its Drive.
+                val connected = backup.prefs.account != null
+                SettingsRow(str(Res.string.settings_privacy), str(if (connected) Res.string.settings_privacy_backup_body else Res.string.settings_privacy_body))
                 SettingsDivider()
                 SettingsRow(str(Res.string.settings_version)) { Txt(appVersion, Stash.type.callout, c.inkFaded) }
             }
         }
     }
 }
+
+/** Export and import. While one runs, its row says so and both ignore taps; a checked file asks in place of the import row. */
+@Composable
+private fun ShelfFileRows(state: SettingsState, onIntent: (SettingsIntent) -> Unit) {
+    val work = state.fileWork
+    // Announces "Exporting…" and "Importing…", which replace the description.
+    val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    SettingsNavRow(
+        str(Res.string.settings_export),
+        str(if (work == ShelfFileWork.Exporting) Res.string.settings_exporting else Res.string.settings_export_body),
+        { onIntent(SettingsIntent.ExportShelf) }, if (work == ShelfFileWork.Exporting) announced else Modifier,
+        enabled = work == null, chevron = false,
+    )
+    SettingsDivider()
+    val confirm = state.importConfirm
+    if (confirm == null) {
+        val importing = work == ShelfFileWork.ReadingImport || work == ShelfFileWork.Importing
+        SettingsNavRow(
+            str(Res.string.settings_import),
+            str(
+                when (work) {
+                    ShelfFileWork.ReadingImport -> Res.string.settings_import_reading
+                    ShelfFileWork.Importing -> Res.string.settings_importing
+                    ShelfFileWork.Exporting, null -> Res.string.settings_import_body
+                },
+            ),
+            { onIntent(SettingsIntent.ImportFile) }, if (importing) announced else Modifier,
+            enabled = work == null, chevron = false,
+        )
+    } else {
+        ImportQuestion(confirm, { onIntent(SettingsIntent.CancelImport) }, { onIntent(SettingsIntent.ConfirmImport) })
+    }
+}
+
+@Composable
+internal fun ImportQuestion(confirm: ImportConfirm, onCancel: () -> Unit, onImport: () -> Unit) = Question(
+    importQuestion(confirm), importDetail(confirm),
+    str(Res.string.common_cancel), onCancel, str(Res.string.settings_import_action), onImport, Stash.colors.primary,
+)
+
+/** "Import 1,240 links from this Pocket file?", in the words that fit what wrote the file. */
+@Composable
+private fun importQuestion(confirm: ImportConfirm): String {
+    @Composable
+    fun ask(question: PluralStringResource, vararg about: String) = pluralStringResource(question, confirm.links, grouped(confirm.links), *about)
+    return when (confirm.source) {
+        ImportSource.Stash -> {
+            val date = confirm.exportedOn?.let { RelativeTime.OnDate(it, showYear = true).short().resolve() }
+            if (date == null) ask(Res.plurals.settings_import_confirm) else ask(Res.plurals.settings_import_confirm_dated, date)
+        }
+        ImportSource.Pocket -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_pocket))
+        ImportSource.Instapaper -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_instapaper))
+        ImportSource.Omnivore -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_omnivore))
+        ImportSource.Bookmarks -> ask(Res.plurals.settings_import_confirm_bookmarks)
+        ImportSource.Text -> ask(Res.plurals.settings_import_confirm)
+    }
+}
+
+/** One line each for what the import leaves out, then the rules that hold for every file. */
+@Composable
+private fun importDetail(confirm: ImportConfirm): String = listOfNotNull(
+    confirm.skipped.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.settings_import_skipped, it, grouped(it)) },
+    confirm.droppedLabels.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.settings_import_labels, it, grouped(it)) },
+    str(Res.string.settings_import_detail),
+).joinToString("\n")
 
 @Composable
 private fun StreakGroupContent(state: SettingsState, onIntent: (SettingsIntent) -> Unit, previewTimeout: () -> Duration) {

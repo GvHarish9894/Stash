@@ -52,8 +52,8 @@ internal class StashCommandBus(
     override suspend fun dispatch(command: Command): DispatchResult = dispatch(command, fetchLater = true)
 
     /**
-     * [fetchLater] false when the caller fetches the new item's metadata itself (catch-up), so one item is never both
-     * scheduled and fetched inline.
+     * [fetchLater] false when the caller fetches the new item's metadata and article itself (catch-up), so one item is
+     * never both scheduled and fetched inline.
      */
     suspend fun dispatch(command: Command, fetchLater: Boolean): DispatchResult {
         if (command is Command.ChangeSetting) return changeSetting(command)
@@ -79,7 +79,10 @@ internal class StashCommandBus(
                 Outcome(storageFailure, emptyList())
             }
             if (outcome.result is DispatchResult.Done) {
-                if (fetchLater) outcome.needsMetadata.forEach(effects::fetchMetadataLater)
+                if (fetchLater) {
+                    outcome.needsMetadata.forEach(effects::fetchMetadataLater)
+                    if (command is Command.SaveLink) effects.downloadArticlesLater()
+                }
                 effects.requestRefresh()
             }
             outcome.result
@@ -205,11 +208,14 @@ internal class StashCommandBus(
             return@withContext storageFailure
         }
         if (before?.let { it.reminderSettings() != after.reminderSettings() } == true) effects.requestRefresh()
+        if (before?.let { it.backupSchedule() != after.backupSchedule() } == true) effects.scheduleBackup(after.backup)
         DispatchResult.Done(affected = 0)
     }
 
     // The settings that change the reminder plan or its rendered text.
     private fun UserPreferences.reminderSettings() = listOf(dailyReminder, reminderTime, streakSaver, language)
+
+    private fun UserPreferences.backupSchedule() = listOf(backup.on, backup.frequency, backup.wifiOnly)
 
     private companion object {
         const val CHUNK = 500

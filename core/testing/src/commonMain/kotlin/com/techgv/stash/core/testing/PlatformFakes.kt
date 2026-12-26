@@ -1,10 +1,12 @@
 package com.techgv.stash.core.testing
 
+import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.SharedPayload
 import com.techgv.stash.core.model.WidgetSnapshot
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DriveAccess
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.platform.ShareInbox
@@ -81,12 +83,61 @@ class FakeBackgroundJobs : BackgroundJobs {
     /** Every call, in order, including repeats; use `.toSet()` for what the OS would hold. */
     val scheduled = mutableListOf<BackgroundJob>()
 
+    /** The backup job the OS would hold now. */
+    var backup: BackgroundJob.Backup? = null
+        private set
+
     override fun schedule(job: BackgroundJob) {
         scheduled += job
+        if (job is BackgroundJob.Backup) backup = job
+    }
+
+    override fun cancelBackup() {
+        backup = null
     }
 }
 
-/** Set [online] to switch the device's connection. */
-class FakeConnectivity(var online: Boolean = true) : Connectivity {
+/** Set [online] to switch the device's connection, and [unmetered] to put it on Wi-Fi (default: a metered network). */
+class FakeConnectivity(var online: Boolean = true, var unmetered: Boolean = false) : Connectivity {
     override fun isOnline(): Boolean = online
+
+    override fun isUnmetered(): Boolean = online && unmetered
+}
+
+/**
+ * Hands out tokens that name their account: `reader@example.com#1`, `reader@example.com#2`, … [picks] is the account the
+ * user picks and agrees with in Google's dialog, null when they leave it.
+ */
+class FakeDriveAccess(
+    var availability: BackupAvailability = BackupAvailability.Available,
+    var picks: String? = "reader@example.com",
+) : DriveAccess {
+    /** Accounts that gave the permission. Take one out to have it lost behind the app's back. */
+    val granted = mutableSetOf<String>()
+
+    /** Every time Google's dialog showed, with the account it was for; null for a free choice. */
+    val dialogs = mutableListOf<String?>()
+
+    /** Every account [token] was asked for, and every token it was told was refused. */
+    val accounts = mutableListOf<String>()
+    val rejected = mutableListOf<String>()
+    private var tokens = 0
+
+    override suspend fun availability(): BackupAvailability = availability
+
+    override suspend fun request(account: String?): String? {
+        if (account != null && account in granted) return next(account)
+        dialogs += account
+        val picked = picks ?: return null
+        granted += picked
+        return next(picked)
+    }
+
+    override suspend fun token(account: String, rejected: String?): String? {
+        accounts += account
+        rejected?.let { this.rejected += it }
+        return if (account in granted) next(account) else null
+    }
+
+    private fun next(account: String) = "$account#${++tokens}"
 }

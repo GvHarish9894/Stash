@@ -1,0 +1,17 @@
+# Asserts that "Save articles for offline" is on. Android calls the row's state "checked", iOS "selected".
+appId: com.techgv.stash
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          checked: true
+          containsChild: "Save articles for offline"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: "Save articles for offline, .*"
+          selected: true

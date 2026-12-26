@@ -13,10 +13,12 @@ import com.techgv.stash.core.database.writeTransaction
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportContent
 import com.techgv.stash.core.domain.LinkCapture
 import com.techgv.stash.core.domain.LinkCapturePolicy
 import com.techgv.stash.core.domain.ReminderText
 import com.techgv.stash.core.domain.ReminderTextRenderer
+import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.Operation
@@ -25,6 +27,7 @@ import com.techgv.stash.core.model.SharedPayload
 import com.techgv.stash.core.model.WidgetSnapshot
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
+import com.techgv.stash.core.platform.DeviceInfo
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.platform.ShareInbox
@@ -50,12 +53,16 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.io.IOException
 import okio.FileSystem
@@ -82,6 +89,10 @@ internal class TestData(
     val clock: TestClock = TestClock(),
     var network: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { throw IOException("offline") },
     settingsFile: DataStore<Preferences>? = null,
+    /** Where backups go; hand one to two phones of the same user. */
+    val cloud: FakeBackupBackend = FakeBackupBackend(),
+    backend: (SettingsStore) -> BackupBackend = { cloud },
+    device: String = "device-${Random.nextLong().toULong()}",
 ) {
     val zones = ZoneProvider { zone }
     val ids = SequenceIdGenerator()
@@ -91,6 +102,9 @@ internal class TestData(
 
     /** Runs before each apply reaches the scheduler, for example to hold one apply back. */
     var beforeApply: (suspend () -> Unit)? = null
+
+    /** Runs before a restored backup is imported, while the engine is already at it. */
+    var beforeRestore: suspend () -> Unit = {}
     val connectivity = FakeConnectivity()
     val appScope = CoroutineScope(scope.backgroundScope.coroutineContext + Job(scope.backgroundScope.coroutineContext.job))
 
@@ -101,8 +115,10 @@ internal class TestData(
             (FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-data-${Random.nextLong().toULong()}.preferences_pb").toString().toPath()
         },
     )
-    val requests = mutableListOf<String>()
-    private val client = createStashHttpClient(MockEngine { request -> requests += request.url.toString(); network(request) })
+    // Concurrent fetches answer on different threads, so the log must not be a plain mutable list.
+    private val requestLog = MutableStateFlow(emptyList<String>())
+    val requests: List<String> get() = requestLog.value
+    private val client = createStashHttpClient(MockEngine { request -> requestLog.update { it + request.url.toString() }; network(request) })
     val scheduler = FakeNotificationScheduler()
     val widget = FakeWidgetPublisher()
     val jobs = FakeBackgroundJobs()
@@ -120,6 +136,7 @@ internal class TestData(
     }
     private val jobsOrFailure = object : BackgroundJobs {
         override fun schedule(job: BackgroundJob) = if ("jobs" in failing) error("jobs down") else jobs.schedule(job)
+        override fun cancelBackup() = jobs.cancelBackup()
     }
     val inbox = FakeShareInbox()
     val ticks = LocalTicks(clock, zones)
@@ -130,8 +147,28 @@ internal class TestData(
     val streak = StashStreakRepository(database, clock, zones, ticks)
     val metadata = MetadataUpdater(database, MetadataFetcher(client), clock, effects, connectivity)
     val reader = StashReaderRepository(database, ReaderFetcher(client), clock, maxCacheBytes = 10_000)
+    val downloader = ArticleDownloader(database, ReaderFetcher(client), clock, settings, connectivity, maxCacheBytes = 10_000)
     val recentSearches = StashRecentSearchRepository(database, clock)
-    val sync = StashSync(inboxOrFailure, bus, metadata, database, settings, clock, effects, jobsOrFailure, ticks, maxCacheBytes = 10_000)
+
+    /** Exists only once a test creates it: [BackupEngineTest] and its like do. */
+    val backupDirectory = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-backups-${Random.nextLong().toULong()}"
+    val shelfTransfer: StashShelfTransfer by lazy {
+        StashShelfTransfer(database, settings, LinkImporter(database, SequenceIdGenerator("imported"), clock, zones), clock, zones, effects, sync, appScope)
+    }
+    private val heldUpTransfer by lazy {
+        object : ShelfTransfer by shelfTransfer {
+            // Like the import itself, not to be cancelled once it started.
+            override suspend fun import(content: ImportContent) = withContext(NonCancellable) {
+                beforeRestore()
+                shelfTransfer.import(content)
+            }
+        }
+    }
+    val backups = BackupEngine(
+        backend(settings), lazy { heldUpTransfer }, database, settings, effects, connectivity, DeviceInfo(device, "Test phone", "1.1.0"),
+        { "installation-${Random.nextLong().toULong()}" }, clock, zones, backupDirectory,
+    )
+    val sync: StashSync = StashSync(inboxOrFailure, bus, metadata, downloader, database, settings, clock, effects, jobsOrFailure, ticks, backups, maxCacheBytes = 10_000)
 
     /** Runs the work a command started on the test scheduler, including the fan-out after its coalescing window. */
     fun settle() {
@@ -176,6 +213,14 @@ internal class TestData(
             Room.inMemoryDatabaseBuilder<StashDatabase>().buildStashDatabase(StandardTestDispatcher(scope.testScheduler))
 
         fun html(body: String, head: String = "") = respondHtml("<html><head>$head</head><body>$body</body></html>")
+
+        /** A page the reader extracts; each paragraph starts with [words], [repeat] times. */
+        fun articlePage(words: String, paragraphs: Int = 6, repeat: Int = 1) = html(
+            "<article><h1>Headline</h1>" + List(paragraphs) {
+                "<p>${"$words ".repeat(repeat)}paragraph $it. It is long enough to read like an article, with sentences, commas and enough " +
+                    "words to pass the extractor's threshold, and not like a navigation bar, a footer or other page chrome.</p>"
+            }.joinToString("") + "</article>",
+        )
 
         fun respondHtml(html: String): suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData =
             { respond(html, HttpStatusCode.OK, headersOf("Content-Type", "text/html; charset=utf-8")) }

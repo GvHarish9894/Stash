@@ -12,6 +12,9 @@ import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.DeviceInfo
+import com.techgv.stash.core.platform.DriveAccess
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.IosA11yPrefs
 import com.techgv.stash.core.platform.IosAppIconSwitcher
 import com.techgv.stash.core.platform.IosAppLocale
@@ -19,6 +22,8 @@ import com.techgv.stash.core.platform.IosBackgroundJobs
 import com.techgv.stash.core.platform.IosBrowserLauncher
 import com.techgv.stash.core.platform.IosClipboard
 import com.techgv.stash.core.platform.IosConnectivity
+import com.techgv.stash.core.platform.IosDriveAccess
+import com.techgv.stash.core.platform.IosFilePicker
 import com.techgv.stash.core.platform.IosNotificationPermission
 import com.techgv.stash.core.platform.IosNotificationScheduler
 import com.techgv.stash.core.platform.IosShareSheet
@@ -37,6 +42,7 @@ import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import platform.Foundation.NSBundle
+import platform.UIKit.UIDevice
 
 /**
  * The App Group container's path, or the app's Application Support directory when the app was signed without the
@@ -58,17 +64,21 @@ actual val platformModule: Module = module {
     single<NotificationPermission> { IosNotificationPermission() }
     single<BackgroundJobs> {
         val koin = getKoin()
-        IosBackgroundJobs { id ->
+        fun runInApp(name: String, job: suspend StashSync.() -> Unit) {
             // Resolved per call, not injected: StashSync itself needs BackgroundJobs.
             koin.get<CoroutineScope>(APPLICATION_SCOPE).launch {
-                // An uncaught exception would end the process (Kotlin/Native); the catch-up retries the item.
+                // An uncaught exception would end the process (Kotlin/Native); the catch-up does the work again.
                 try {
-                    koin.get<StashSync>().fetchMetadata(id)
+                    koin.get<StashSync>().job()
                 } catch (e: Exception) {
-                    debugLog("metadata fetch failed: ${e::class.simpleName}")
+                    debugLog("$name failed: ${e::class.simpleName}")
                 }
             }
         }
+        IosBackgroundJobs(
+            fetchMetadata = { id -> runInApp("metadata fetch") { fetchMetadata(id) } },
+            downloadArticles = { runInApp("article download") { downloadArticles() } },
+        )
     }
     single<Connectivity> { IosConnectivity() }
     single<BrowserLauncher> { IosBrowserLauncher() }
@@ -78,5 +88,11 @@ actual val platformModule: Module = module {
     single<AppIconSwitcher> { IosAppIconSwitcher() }
     single<AppLocale> { IosAppLocale() }
     single<A11yPrefs> { IosA11yPrefs() }
+    single<FilePicker> { IosFilePicker() }
+    single<DriveAccess> { IosDriveAccess }
+    single {
+        val device = UIDevice.currentDevice
+        DeviceInfo(device.identifierForVendor?.UUIDString.orEmpty(), device.name, get<AppInfo>().version)
+    }
     single { AppInfo(NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "") }
 }

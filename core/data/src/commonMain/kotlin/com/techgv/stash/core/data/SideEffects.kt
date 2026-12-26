@@ -5,6 +5,7 @@ import com.techgv.stash.core.database.toModel
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.WidgetSnapshotPolicy
 import com.techgv.stash.core.domain.ZoneProvider
+import com.techgv.stash.core.model.BackupPreferences
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
@@ -24,9 +25,10 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * What happens after a write commits: re-plan reminders, republish the widget, schedule metadata fetches. Runs outside
- * every transaction, so nothing here can roll a write back, and each step is isolated from the others. The worker and
- * the midnight republish live in [scope], the application's scope; cancel it before closing the database.
+ * What happens after a write commits: re-plan reminders, republish the widget, schedule metadata fetches and article
+ * downloads. Runs outside every transaction, so nothing here can roll a write back, and each step is isolated from the
+ * others. The worker and the midnight republish live in [scope], the application's scope; cancel it before closing the
+ * database.
  */
 internal class SideEffects(
     scope: CoroutineScope,
@@ -75,11 +77,26 @@ internal class SideEffects(
         isolated { publishWidget() }
     }
 
-    fun fetchMetadataLater(id: ItemId) {
+    fun fetchMetadataLater(id: ItemId) = schedule(BackgroundJob.FetchMetadata(id))
+
+    fun downloadArticlesLater() = schedule(BackgroundJob.DownloadArticles)
+
+    /** Makes the backup job fit the user's choices: there is none while it is off or only by hand. */
+    fun scheduleBackup(backup: BackupPreferences) {
+        if (backup.on && backup.frequency.days != null) schedule(BackgroundJob.Backup(backup.wifiOnly)) else jobs.cancelBackup()
+    }
+
+    /** [scheduleBackup] for a storage just connected: a new job makes its first run now, not at the old one's time. */
+    fun startBackups(backup: BackupPreferences) {
+        jobs.cancelBackup()
+        scheduleBackup(backup)
+    }
+
+    private fun schedule(job: BackgroundJob) {
         try {
-            jobs.schedule(BackgroundJob.FetchMetadata(id))
+            jobs.schedule(job)
         } catch (e: Exception) {
-            // The contract says schedule never throws; if it does, catch-up fetches the pending item anyway.
+            // The contract says schedule never throws; if it does, catch-up does the job's work anyway.
         }
     }
 

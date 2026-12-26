@@ -1,0 +1,22 @@
+# A text file without a link: the message says so and names the files Stash takes, and nothing is imported.
+# scripts/e2e.sh puts fixtures/notes.txt where the dialog finds it.
+appId: com.techgv.stash
+name: import-no-links
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "notes"
+- extendedWaitUntil:
+    visible: "No links in that file\\. Choose a Stash, Pocket, Instapaper or browser bookmarks file\\."
+    timeout: 10000
+- takeScreenshot: no-links-message
+- assertNotVisible: "Import (the|\\d+) .*"
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "Your shelf is empty"
+    timeout: 10000

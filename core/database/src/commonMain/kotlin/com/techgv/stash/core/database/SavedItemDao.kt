@@ -57,6 +57,14 @@ abstract class SavedItemDao {
     @Query("SELECT id FROM saved_item WHERE normalized_url = :normalizedUrl")
     internal abstract suspend fun idWithNormalizedUrl(normalizedUrl: String): String?
 
+    // Import: the caller reads what is stored in the same transaction, so the checks of upsert would only repeat it. A
+    // taken id or normalized URL fails the transaction.
+    @Insert
+    abstract suspend fun insertAll(items: List<SavedItemEntity>)
+
+    @Update
+    abstract suspend fun updateAll(items: List<SavedItemEntity>)
+
     // Lookups
 
     @Query("SELECT * FROM saved_item WHERE id = :id")
@@ -68,6 +76,36 @@ abstract class SavedItemDao {
     /** Includes deleted items, so a re-share finds them. */
     @Query("SELECT * FROM saved_item WHERE normalized_url = :normalizedUrl")
     abstract suspend fun getByNormalizedUrl(normalizedUrl: String): SavedItemEntity?
+
+    /** [getByNormalizedUrl] for an import chunk, deleted items included. */
+    @Query("SELECT * FROM saved_item WHERE normalized_url IN (:normalizedUrls)")
+    abstract suspend fun getByNormalizedUrls(normalizedUrls: List<String>): List<SavedItemEntity>
+
+    /** Which of [ids] are taken. */
+    @Query("SELECT id FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun existingIds(ids: List<String>): List<String>
+
+    /**
+     * What an export holds: every item except those deleted before [deletedSince], after [afterId] in id order; pass ""
+     * first, then the last id of the previous page. The unary `+` keeps the walk on the id, like the candidates below.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE id > :afterId AND (+deleted_at IS NULL OR +deleted_at >= :deletedSince) " +
+            "ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun exportPage(afterId: String, deletedSince: Instant, limit: Int): List<SavedItemEntity>
+
+    /** Whether the shelf or the archive holds anything. */
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_item WHERE deleted_at IS NULL)")
+    abstract suspend fun hasItems(): Boolean
+
+    /**
+     * Differs whenever an item was added or changed, for a backup to see whether there is anything new. Read items are
+     * counted because an import can mark one read without touching `updated_at`. Reads the whole table, so ask it only
+     * when a backup is due: that backup reads every row as well.
+     */
+    @Query("SELECT COUNT(*) || ' ' || COUNT(read_at) || ' ' || COALESCE(SUM(updated_at), 0) FROM saved_item")
+    abstract suspend fun changeStamp(): String
 
     /** Like `ReminderPlanner.shortestUnread`: fewest minutes, unknown minutes last, then newest. */
     @Query(

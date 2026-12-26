@@ -1,0 +1,20 @@
+# Asserts that "Save articles for offline" is off. Android calls the row's state "checked", iOS "selected". On Android
+# Maestro 2.11 matches nothing for "checked: false", so off is the row without the match that offline-switch-on.yaml makes.
+appId: com.techgv.stash
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          containsChild: "Save articles for offline"
+      - assertNotVisible:
+          checked: true
+          containsChild: "Save articles for offline"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: "Save articles for offline, .*"
+          selected: false

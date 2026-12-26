@@ -375,6 +375,8 @@
     <string name="settings_reader_default">Open in reader mode</string>
     <string name="settings_reader_default_body">Clean serif text instead of the full web page</string>
     <string name="settings_open_links_in">Open links in</string>
+    <string name="settings_save_offline">Save articles for offline</string>
+    <string name="settings_save_offline_body">Downloads the text of your newest unread links on Wi-Fi</string>
     <string name="settings_daily_reminder">Daily reminder</string>
     <string name="settings_daily_reminder_body">A nudge with one short read from your shelf</string>
     <string name="settings_remind_me">Remind me</string>
@@ -412,10 +414,46 @@
     <string name="settings_sign_in_body">Keep your shelf when you change phones</string>
     <string name="settings_drive_backup">Back up to Google Drive</string>
     <string name="settings_drive_backup_body">Private app folder in your own Drive</string>
-    <string name="settings_export">Export and import</string>
-    <string name="settings_export_body">Your shelf as a JSON file</string>
     <string name="settings_badge_phase_2">Phase 2</string>
-    <string name="settings_badge_soon">Soon</string>
+    <string name="settings_export">Export your shelf</string>
+    <string name="settings_export_body">Save a file with every link, your streak and your settings</string>
+    <string name="settings_exporting">Exporting…</string>
+    <string name="settings_import">Import from a file</string>
+    <string name="settings_import_body">Add links from a Stash, Pocket, Instapaper or browser bookmarks file</string>
+    <string name="settings_import_reading">Reading the file…</string>
+    <string name="settings_importing">Importing…</string>
+    <!-- A file of no known app. -->
+    <plurals name="settings_import_confirm">
+        <item quantity="one">Import the link found in this file?</item>
+        <item quantity="other">Import the %1$s links found in this file?</item>
+    </plurals>
+    <!-- 2: the date of the export, such as "Nov 10, 2026". -->
+    <plurals name="settings_import_confirm_dated">
+        <item quantity="one">Import %1$s link exported on %2$s?</item>
+        <item quantity="other">Import %1$s links exported on %2$s?</item>
+    </plurals>
+    <!-- 2: the app that wrote the file, such as "Pocket". -->
+    <plurals name="settings_import_confirm_app">
+        <item quantity="one">Import %1$s link from this %2$s file?</item>
+        <item quantity="other">Import %1$s links from this %2$s file?</item>
+    </plurals>
+    <plurals name="settings_import_confirm_bookmarks">
+        <item quantity="one">Import %1$s link from this bookmarks file?</item>
+        <item quantity="other">Import %1$s links from this bookmarks file?</item>
+    </plurals>
+    <string name="settings_import_app_pocket">Pocket</string>
+    <string name="settings_import_app_instapaper">Instapaper</string>
+    <string name="settings_import_app_omnivore">Omnivore</string>
+    <plurals name="settings_import_skipped">
+        <item quantity="one">%1$s entry has no usable link and is left out.</item>
+        <item quantity="other">%1$s entries have no usable link and are left out.</item>
+    </plurals>
+    <plurals name="settings_import_labels">
+        <item quantity="one">Stash has no tags or folders, so the one in this file is not kept.</item>
+        <item quantity="other">Stash has no tags or folders, so the %1$s in this file are not kept.</item>
+    </plurals>
+    <string name="settings_import_detail">Links you already have are not added twice. This can't be undone.</string>
+    <string name="settings_import_action">Import</string>
     <string name="settings_clear_read">Clear read items</string>
     <plurals name="settings_clear_read_body">
         <item quantity="one">%1$d read item on your shelf</item>
@@ -438,6 +476,72 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_body">Everything stays on this device. No account, no tracking.</string>
     <string name="settings_version">Version</string>
+
+    <!-- Settings: backup to Google Drive (Android). Title and description of its switch are settings_drive_backup(_body). -->
+    <string name="settings_backup_no_play_services">Needs Google Play services, which are missing or out of date on this device.</string>
+    <string name="settings_backup_connecting">Connecting to Google Drive…</string>
+    <!-- 1: the e-mail of the Google account. -->
+    <string name="settings_backup_account">Connected as %1$s</string>
+    <!-- 2: a date, such as "Nov 10, 2026". -->
+    <plurals name="settings_backup_offer">
+        <item quantity="one">Restore %1$s link from %2$s?</item>
+        <item quantity="other">Restore %1$s links from %2$s?</item>
+    </plurals>
+    <string name="settings_backup_offer_detail">Your shelf is empty, and this is the newest backup in your Google Drive.</string>
+    <string name="settings_backup_restore_action">Restore</string>
+    <string name="settings_backup_paused">Backup is paused</string>
+    <string name="settings_backup_paused_access">Stash may no longer use its folder in your Google Drive. Tap to connect again.</string>
+    <string name="settings_backup_paused_full">Your Google Drive is full. Free up some space there, then tap to try again.</string>
+    <string name="settings_backup_paused_wifi">There was no Wi-Fi for three days or more. Connect to Wi-Fi, or tap to back up over mobile data now.</string>
+    <string name="settings_backup_paused_offline">Google Drive could not be reached for three days or more. Check your internet connection, then tap to try again.</string>
+    <string name="settings_backup_paused_other">It has not worked for three days or more. Tap to try again.</string>
+    <string name="settings_backup_last">Last backup</string>
+    <string name="settings_backup_last_none">None yet</string>
+    <plurals name="settings_backup_links">
+        <item quantity="one">%1$s link</item>
+        <item quantity="other">%1$s links</item>
+    </plurals>
+    <string name="settings_backup_size_kb">%1$d KB</string>
+    <!-- 1: whole megabytes, 2: tenths. -->
+    <string name="settings_backup_size_mb">%1$d.%2$d MB</string>
+    <string name="settings_backup_now">Back up now</string>
+    <string name="settings_backup_now_body">Right away, also over mobile data</string>
+    <string name="settings_backup_running">Backing up…</string>
+    <string name="settings_backup_frequency">How often</string>
+    <string name="backup_frequency_daily">Daily</string>
+    <string name="backup_frequency_weekly">Weekly</string>
+    <string name="backup_frequency_by_hand">Manual</string>
+    <string name="settings_backup_wifi_only">Wi-Fi only</string>
+    <string name="settings_backup_wifi_only_body">Scheduled backups wait for Wi-Fi</string>
+    <string name="settings_backup_restore">Restore from a backup</string>
+    <string name="settings_backup_restore_body">Choose one of the backups in your Google Drive</string>
+    <string name="settings_backup_listing">Looking for your backups…</string>
+    <string name="settings_backup_opening">Getting the backup…</string>
+    <string name="settings_backup_restoring">Restoring…</string>
+    <string name="settings_backup_list_empty">There are no backups in your Google Drive yet</string>
+    <string name="settings_backup_disconnect">Disconnect Google Drive</string>
+    <string name="settings_backup_disconnect_body">Stops backing up and forgets the account</string>
+    <!-- 1: the e-mail of the Google account. -->
+    <string name="settings_backup_disconnect_confirm">Disconnect %1$s?</string>
+    <string name="settings_backup_disconnect_detail">Stash stops backing up. Your backups stay in your Google Drive. You can remove Stash's access in your Google account's settings, but that may delete them.</string>
+    <string name="settings_backup_disconnect_action">Disconnect</string>
+    <!-- Instead of settings_privacy_body while a Google account is connected. -->
+    <string name="settings_privacy_backup_body">Your shelf stays on this device and, as a backup, in your own Google Drive. No tracking.</string>
+    <string name="toast_backup_declined">Stash was not allowed to use your Google Drive, so nothing is backed up.</string>
+    <string name="toast_backup_connect_failed">Couldn't connect to Google Drive, so nothing is backed up.</string>
+    <string name="toast_backup_disconnected">Google Drive is disconnected</string>
+    <plurals name="toast_backup_done">
+        <item quantity="one">Backed up %1$s link</item>
+        <item quantity="other">Backed up %1$s links</item>
+    </plurals>
+    <string name="toast_backup_up_to_date">Nothing new since the last backup</string>
+    <string name="toast_backup_empty">Your shelf is empty, so there is nothing to back up</string>
+    <string name="toast_backup_access">Stash may no longer use its folder in your Google Drive. Connect again.</string>
+    <string name="toast_backup_full">Your Google Drive is full. Free up some space there and try again.</string>
+    <string name="toast_backup_offline">Couldn't reach Google Drive. Check your internet connection and try again.</string>
+    <string name="toast_backup_missing">That backup is no longer in your Google Drive</string>
+    <string name="toast_backup_failed">Google Drive couldn't do that. Try again later.</string>
+    <string name="toast_backup_damaged">This backup is damaged. Choose an older one.</string>
 
     <!-- Setting option labels -->
     <string name="theme_auto">Auto</string>
@@ -520,6 +624,26 @@
         <item quantity="one">Cleared %1$d read item</item>
         <item quantity="other">Cleared %1$d read items</item>
     </plurals>
+    <plurals name="toast_exported">
+        <item quantity="one">Exported %1$s link</item>
+        <item quantity="other">Exported %1$s links</item>
+    </plurals>
+    <string name="toast_export_failed">Couldn't save the file</string>
+    <plurals name="toast_imported">
+        <item quantity="one">Imported %1$s link</item>
+        <item quantity="other">Imported %1$s links</item>
+    </plurals>
+    <plurals name="toast_import_already">
+        <item quantity="one">%1$s was already on your shelf</item>
+        <item quantity="other">%1$s were already on your shelf</item>
+    </plurals>
+    <!-- 1: toast_imported, 2: toast_import_already. -->
+    <string name="toast_import_summary">%1$s · %2$s</string>
+    <string name="toast_import_no_links">No links in that file. Choose a Stash, Pocket, Instapaper or browser bookmarks file.</string>
+    <string name="toast_import_zip">That's a zip file. Unzip it first, then choose the file inside.</string>
+    <string name="toast_import_too_large">That file is too large to import</string>
+    <string name="toast_import_newer">This file is from a newer version of Stash. Update the app to import it.</string>
+    <string name="toast_import_failed">Couldn't import the file</string>
     <string name="toast_app_icon_changed">App icon changed to %1$s</string>
     <string name="toast_pin_requested">Pin request sent to your launcher</string>
 </resources>

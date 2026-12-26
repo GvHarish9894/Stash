@@ -14,6 +14,9 @@ kotlin {
             api(project(":core:model"))
             api(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         iosMain.dependencies {
             // The App Group files: the share inbox and widget.json.
             implementation(libs.kotlinx.serialization.json)
@@ -24,6 +27,8 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.appcompat)
             implementation(libs.androidx.browser)
+            // The Drive permission for backups (GoogleDriveAccess).
+            implementation(libs.play.services.auth)
         }
     }
 }

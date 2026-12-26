@@ -9,6 +9,7 @@ import com.techgv.stash.core.designsystem.theme.StashMotion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,15 +18,19 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -39,23 +44,31 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.SwipeAction
 import com.techgv.stash.core.platform.A11yPrefs
 import com.techgv.stash.core.platform.BrowserLauncher
+import com.techgv.stash.core.platform.DriveAccess
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ScheduledNotification
 import com.techgv.stash.core.testing.FakeA11yPrefs
 import com.techgv.stash.core.testing.FakeBrowserLauncher
+import com.techgv.stash.core.testing.FakeDriveAccess
+import com.techgv.stash.core.testing.FakeFilePicker
 import com.techgv.stash.core.testing.FakeNotificationPermission
+import com.techgv.stash.core.testing.FakePickedFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -302,6 +315,86 @@ class StashJourneyTest {
         }
     }
 
+    /** Scrolls the open Settings screen to [text]'s row. */
+    private fun Journey.settingsRow(text: String): SemanticsNodeInteraction {
+        waitFor(hasScrollToNodeAction())
+        test.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text))
+        return test.onNodeWithText(text)
+    }
+
+    @Test
+    fun aShelfExportedOnOnePhoneIsImportedOnAnother() {
+        var file: Map.Entry<String, ByteArray>? = null
+        journeyTest(seed = {
+            saveFetched("https://example.org/Kept")
+            bus.dispatch(Command.Archive(saveFetched("https://example.org/Put-away")))
+            settings { it.copy(cardLayout = CardLayout.Compact) }
+        }) {
+            test.onNodeWithContentDescription("Settings").performClick()
+            settingsRow("Export your shelf").performClick()
+            waitForText("Exported 2 links")
+            file = (koin.get<FilePicker>() as FakeFilePicker).saved.entries.single()
+        }
+        val (name, bytes) = checkNotNull(file)
+
+        journeyTest {
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile(bytes, name) }
+            test.onNodeWithContentDescription("Settings").performClick()
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 2 links exported on", substring = true)
+            assertEquals(0, koin.get<ItemRepository>().observeChipCounts().first().all, "nothing is written before the answer")
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 2 links")
+            assertEquals(CardLayout.Compact, koin.get<SettingsRepository>().preferences.first().cardLayout)
+
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 2 links exported on", substring = true)
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 0 links · 2 were already on your shelf")
+
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile("url,title".encodeToByteArray(), "pocket.csv") }
+            settingsRow("Import from a file").performClick()
+            waitForText("No links in that file. Choose a Stash, Pocket, Instapaper or browser bookmarks file.")
+
+            val pocket = "title,url,time_added,tags,status\nSaved in Pocket,https://example.org/Title-of-the-page,1600000000,kotlin,unread\n"
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile(pocket.encodeToByteArray(), "part_000000.csv") }
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 1 link from this Pocket file?")
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 1 link")
+
+            pressBack()
+            waitForText("Kept", substring = true)
+            // The import fetched the link's details, and a page's own title replaces the one from the file.
+            waitFor(labelled("Title-of-the-page"))
+        }
+    }
+
+    @Test
+    fun aBackupThatCannotBeConnectedSaysSoAndStaysOffAlsoAfterLeavingSettings() = journeyTest {
+        val drive = koin.get<DriveAccess>() as FakeDriveAccess
+        val switch = hasText("Back up to Google Drive") and isToggleable()
+        drive.picks = null
+        test.onNodeWithContentDescription("Settings").performClick()
+        settingsRow("Back up to Google Drive")
+        test.onNode(switch).assertIsOff().performClick()
+        waitForText("Stash was not allowed to use your Google Drive, so nothing is backed up.")
+        test.onNode(switch).assertIsOff()
+
+        // The user agrees, but no Drive answers: the mock network serves pages.
+        drive.picks = "reader@example.com"
+        test.onNode(switch).performClick()
+        waitForText("Couldn't connect to Google Drive, so nothing is backed up.")
+        test.onNode(switch).assertIsOff()
+        assertFalse(koin.get<SettingsRepository>().preferences.first().backup.on)
+
+        pressBack()
+        waitFor(searchPill)
+        test.onNodeWithContentDescription("Settings").performClick()
+        settingsRow("Back up to Google Drive")
+        test.onNode(switch).assertIsOff()
+    }
+
     @Test
     fun theStreakSheetsRemindersOpensSettingsWhereAGrantedPermissionTurnsTheReminderOn() =
         journeyTest(seed = { settings { it.copy(dailyReminder = false) } }) {
@@ -382,6 +475,55 @@ class StashJourneyTest {
             waitForText("Open notification settings")
             assertTrue(koin.get<SettingsRepository>().preferences.first().dailyReminder, "the reminder setting stays on")
         }
+
+    @Test
+    fun anImportOnAnEmptyShelfAsksForNotificationsOnlyBackOnTheShelf() =
+        journeyTest {
+            val permission = koin.get<NotificationPermission>() as FakeNotificationPermission
+            (koin.get<FilePicker>() as FakeFilePicker).picked = { FakePickedFile(ONE_UNREAD_LINK.encodeToByteArray()) }
+            waitFor(searchPill)
+            test.onNodeWithContentDescription("Settings").performClick()
+            settingsRow("Import from a file").performClick()
+            waitForText("Import 1 link exported on", substring = true)
+            test.onNodeWithText("Import").performClick()
+            waitForText("Imported 1 link")
+
+            // The shelf holds an unread link now. A prompt would cover the message: give a wrong one a second to come.
+            koin.get<ItemRepository>().observeChipCounts().first { it.unread == 1 }
+            assertFailsWith<ComposeTimeoutException> { test.waitUntil(timeoutMillis = 1_000) { permission.requestCount > 0 } }
+            assertFalse(koin.get<SettingsRepository>().preferences.first().notificationPermissionAsked)
+
+            pressBack()
+            test.waitUntil(timeoutMillis = 5_000) { permission.requestCount == 1 }
+
+            test.onNodeWithContentDescription("Settings").performClick()
+            waitGone(searchPill)
+            pressBack()
+            waitFor(searchPill)
+            test.waitForIdle()
+            assertEquals(1, permission.requestCount, "once")
+        }
+
+    @Test
+    fun theShelfBesideAnOpenReaderPaneAsksForNotifications() {
+        var id = ItemId("")
+        journeyTest(width = TabletWidth, seed = {
+            settings { it.copy(readerModeDefault = true) }
+            id = saveFetched("https://example.org/In-the-pane")
+            // Read, so nothing is unread until the save below, and no celebration covers the panes.
+            bus.dispatch(Command.OpenItem(id))
+        }) {
+            val permission = koin.get<NotificationPermission>() as FakeNotificationPermission
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of In-the-pane", substring = true)
+            test.waitForIdle()
+            assertEquals(0, permission.requestCount, "nothing is unread")
+
+            save("https://example.org/Shared-meanwhile")
+            test.waitUntil(timeoutMillis = 5_000) { permission.requestCount == 1 }
+        }
+    }
 
     /** Notification permission whose prompt waits for [answer]. */
     private class PromptedPermission : NotificationPermission {
@@ -569,6 +711,8 @@ class StashJourneyTest {
             id = saveFetched("https://example.org/Side-by-side")
         }) {
             waitForText("Nothing open yet")
+            // The empty pane shows at once; the shelf's rows come later, from the database.
+            waitFor(cardMatcher(id))
             card(id).performClick()
             waitForText("Paragraph 1 of Side-by-side", substring = true)
             // Selected, not navigated: Home is still there beside it.
@@ -700,6 +844,12 @@ class StashJourneyTest {
         companion object {
             fun putIn(store: ViewModelStore) = ViewModelProvider.create(store, viewModelFactory { initializer { ClearedProbe() } })[ClearedProbe::class]
         }
+    }
+
+    private companion object {
+        /** A Stash export with one unread link. */
+        const val ONE_UNREAD_LINK =
+            """{"format":"stash-export","version":1,"exportedAt":"2026-11-10T08:30:00Z","items":[{"id":"kept","url":"https://example.org/Kept","title":"Kept","siteName":"example.org","domain":"example.org","sourceKey":"example.org","addedAt":"2026-11-09T08:30:00Z","fetchStatus":"Fetched","updatedAt":"2026-11-09T08:30:00Z"}]}"""
     }
 
     private fun Journey.waitUntilOn(matcher: SemanticsMatcher) =
