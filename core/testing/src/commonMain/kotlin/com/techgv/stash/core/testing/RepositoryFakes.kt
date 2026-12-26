@@ -3,13 +3,18 @@ package com.techgv.stash.core.testing
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportContent
+import com.techgv.stash.core.domain.ImportResult
 import com.techgv.stash.core.domain.ReaderRepository
 import com.techgv.stash.core.domain.ReaderResult
 import com.techgv.stash.core.domain.RecentSearchRepository
 import com.techgv.stash.core.domain.RecentSearches
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.model.ItemId
+import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.PlannedNotification
 import com.techgv.stash.core.model.RecentSearch
 import com.techgv.stash.core.model.UserPreferences
@@ -63,5 +68,29 @@ class FakeReminderRepository(var plan: List<PlannedNotification> = emptyList()) 
     override suspend fun replan(): List<PlannedNotification> {
         replanCount++
         return plan
+    }
+}
+
+/** Scripts what each function returns; [exportedBy] and [imported] record the calls. */
+class FakeShelfTransfer(
+    var exported: String = "{}",
+    var exportedLinks: Int = 0,
+    var checked: ImportCheck = ImportCheck.NotAnExport,
+    var result: suspend (ImportContent) -> ImportResult = { ImportResult.Done(imported = it.linkCount, alreadyThere = 0) },
+) : ShelfTransfer {
+    val exportedBy = mutableListOf<String>()
+    val imported = mutableListOf<ImportContent>()
+
+    override suspend fun export(appVersion: String, write: suspend (ByteArray) -> Unit): Int {
+        exportedBy += appVersion
+        write(exported.encodeToByteArray())
+        return exportedLinks
+    }
+
+    override suspend fun check(file: PickedFile): ImportCheck = checked
+
+    override suspend fun import(content: ImportContent): ImportResult {
+        imported += content
+        return result(content)
     }
 }

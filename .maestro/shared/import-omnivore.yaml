@@ -1,0 +1,33 @@
+# An Omnivore metadata file: archived items go to the archive with their date, the others to the shelf. scripts/e2e.sh puts
+# fixtures/omnivore-metadata.json where the dialog finds it.
+appId: com.techgv.stash
+name: import-omnivore
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "omnivore-metadata"
+- extendedWaitUntil:
+    visible: "Import 2 links from this Omnivore file\\?"
+    timeout: 10000
+- assertVisible: "Stash has no tags or folders, so the one in this file is not kept\\..*"
+- takeScreenshot: omnivore-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 2 links"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 1"
+    timeout: 10000
+- assertVisible: "Unread\\..*Slow trains\\. articles\\.invalid, Jun 11, 2024.*"
+- takeScreenshot: omnivore-shelf
+- tapOn: "Archive"
+- extendedWaitUntil:
+    visible: "Archived\\. Paper maps\\. .*Archived Mar 17, 2022.*"
+    timeout: 10000

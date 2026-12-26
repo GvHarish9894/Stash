@@ -6,6 +6,7 @@ import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
+import com.techgv.stash.core.model.PickedFile
 import com.techgv.stash.core.model.ReminderLevel
 import com.techgv.stash.core.model.ReminderTime
 import com.techgv.stash.core.model.ShelfGrouping
@@ -68,6 +69,24 @@ sealed interface SettingsIntent {
     data class AppIconResult(val icon: AppIcon, val applied: Boolean) : SettingsIntent
     data class ChooseLanguage(val language: AppLanguage) : SettingsIntent
     data object OpenLanguageSettings : SettingsIntent
+
+    // Export and import
+    data object ExportShelf : SettingsIntent
+
+    /**
+     * Shared's answer to [SettingsEffect.ExportShelf]: `FilePicker.save` and the app's version. The ViewModel calls it
+     * itself, so leaving the composition (a rotation behind the system dialog) does not lose the answer.
+     */
+    class ExportTo(
+        val appVersion: String,
+        val saveFile: suspend (name: String, mimeType: String, write: suspend (sink: suspend (ByteArray) -> Unit) -> Unit) -> Boolean,
+    ) : SettingsIntent
+    data object ImportFile : SettingsIntent
+
+    /** Shared's answer to [SettingsEffect.PickImportFile]: `FilePicker.open`, called like [ExportTo.saveFile]. */
+    class ImportFrom(val openFile: suspend (mimeTypes: List<String>) -> PickedFile?) : SettingsIntent
+    data object ConfirmImport : SettingsIntent
+    data object CancelImport : SettingsIntent
 
     // Your data
     data object ClearRead : SettingsIntent

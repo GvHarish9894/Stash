@@ -412,10 +412,46 @@
     <string name="settings_sign_in_body">Keep your shelf when you change phones</string>
     <string name="settings_drive_backup">Back up to Google Drive</string>
     <string name="settings_drive_backup_body">Private app folder in your own Drive</string>
-    <string name="settings_export">Export and import</string>
-    <string name="settings_export_body">Your shelf as a JSON file</string>
     <string name="settings_badge_phase_2">Phase 2</string>
-    <string name="settings_badge_soon">Soon</string>
+    <string name="settings_export">Export your shelf</string>
+    <string name="settings_export_body">Save a file with every link, your streak and your settings</string>
+    <string name="settings_exporting">Exporting…</string>
+    <string name="settings_import">Import from a file</string>
+    <string name="settings_import_body">Add links from a Stash, Pocket, Instapaper or browser bookmarks file</string>
+    <string name="settings_import_reading">Reading the file…</string>
+    <string name="settings_importing">Importing…</string>
+    <!-- A file of no known app. -->
+    <plurals name="settings_import_confirm">
+        <item quantity="one">Import the link found in this file?</item>
+        <item quantity="other">Import the %1$s links found in this file?</item>
+    </plurals>
+    <!-- 2: the date of the export, such as "Nov 10, 2026". -->
+    <plurals name="settings_import_confirm_dated">
+        <item quantity="one">Import %1$s link exported on %2$s?</item>
+        <item quantity="other">Import %1$s links exported on %2$s?</item>
+    </plurals>
+    <!-- 2: the app that wrote the file, such as "Pocket". -->
+    <plurals name="settings_import_confirm_app">
+        <item quantity="one">Import %1$s link from this %2$s file?</item>
+        <item quantity="other">Import %1$s links from this %2$s file?</item>
+    </plurals>
+    <plurals name="settings_import_confirm_bookmarks">
+        <item quantity="one">Import %1$s link from this bookmarks file?</item>
+        <item quantity="other">Import %1$s links from this bookmarks file?</item>
+    </plurals>
+    <string name="settings_import_app_pocket">Pocket</string>
+    <string name="settings_import_app_instapaper">Instapaper</string>
+    <string name="settings_import_app_omnivore">Omnivore</string>
+    <plurals name="settings_import_skipped">
+        <item quantity="one">%1$s entry has no usable link and is left out.</item>
+        <item quantity="other">%1$s entries have no usable link and are left out.</item>
+    </plurals>
+    <plurals name="settings_import_labels">
+        <item quantity="one">Stash has no tags or folders, so the one in this file is not kept.</item>
+        <item quantity="other">Stash has no tags or folders, so the %1$s in this file are not kept.</item>
+    </plurals>
+    <string name="settings_import_detail">Links you already have are not added twice. This can't be undone.</string>
+    <string name="settings_import_action">Import</string>
     <string name="settings_clear_read">Clear read items</string>
     <plurals name="settings_clear_read_body">
         <item quantity="one">%1$d read item on your shelf</item>
@@ -520,6 +556,26 @@
         <item quantity="one">Cleared %1$d read item</item>
         <item quantity="other">Cleared %1$d read items</item>
     </plurals>
+    <plurals name="toast_exported">
+        <item quantity="one">Exported %1$s link</item>
+        <item quantity="other">Exported %1$s links</item>
+    </plurals>
+    <string name="toast_export_failed">Couldn't save the file</string>
+    <plurals name="toast_imported">
+        <item quantity="one">Imported %1$s link</item>
+        <item quantity="other">Imported %1$s links</item>
+    </plurals>
+    <plurals name="toast_import_already">
+        <item quantity="one">%1$s was already on your shelf</item>
+        <item quantity="other">%1$s were already on your shelf</item>
+    </plurals>
+    <!-- 1: toast_imported, 2: toast_import_already. -->
+    <string name="toast_import_summary">%1$s · %2$s</string>
+    <string name="toast_import_no_links">No links in that file. Choose a Stash, Pocket, Instapaper or browser bookmarks file.</string>
+    <string name="toast_import_zip">That's a zip file. Unzip it first, then choose the file inside.</string>
+    <string name="toast_import_too_large">That file is too large to import</string>
+    <string name="toast_import_newer">This file is from a newer version of Stash. Update the app to import it.</string>
+    <string name="toast_import_failed">Couldn't import the file</string>
     <string name="toast_app_icon_changed">App icon changed to %1$s</string>
     <string name="toast_pin_requested">Pin request sent to your launcher</string>
 </resources>
