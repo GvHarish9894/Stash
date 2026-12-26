@@ -87,7 +87,7 @@ class StashCommandBusTest {
             "a" to { i: SavedItem -> i.copy(readAt = now, updatedAt = now) },
             "b" to { i -> i.copy(readAt = null, updatedAt = now) },
             "c" to { i -> i.copy(archivedAt = now, updatedAt = now) },
-            "d" to { i -> i.copy(archivedAt = null, updatedAt = now) },
+            "d" to { i -> i.copy(readAt = now, archivedAt = null, updatedAt = now) },
             "e" to { i -> i.copy(deletedAt = now, updatedAt = now) },
             "f" to { i -> i.copy(deletedAt = now, updatedAt = now) },
         )
