@@ -186,7 +186,7 @@ class SettingsScreenUiTest {
                 "Sign in with Google", "Keep your shelf when you change phones", "Phase 2",
                 "Back up to Google Drive", "Private app folder in your own Drive", "Phase 2",
                 "Export your shelf, Save a file with every link, your streak and your settings",
-                "Import from a file, Add the links from a Stash export",
+                "Import from a file, Add links from a Stash, Pocket, Instapaper or browser bookmarks file",
             ),
             texts,
         )
@@ -234,9 +234,39 @@ class SettingsScreenUiTest {
     }
 
     @Test
-    fun aFileWithoutADateAsksWithoutOne() = runComposeUiTest {
-        show(loaded.copy(importConfirm = ImportConfirm(ImportSource.Stash, 1, exportedOn = null)), initialSection = SettingsSection.Account)
-        reveal("Import 1 link?").assertIsDisplayed()
+    fun theQuestionNamesWhatWroteTheFile() {
+        val questions = mapOf(
+            ImportConfirm(ImportSource.Pocket, 1_240, null) to "Import 1,240 links from this Pocket file?",
+            ImportConfirm(ImportSource.Instapaper, 1, null) to "Import 1 link from this Instapaper file?",
+            ImportConfirm(ImportSource.Omnivore, 20, null) to "Import 20 links from this Omnivore file?",
+            ImportConfirm(ImportSource.Bookmarks, 2, null) to "Import 2 links from this bookmarks file?",
+            ImportConfirm(ImportSource.Bookmarks, 1, null) to "Import 1 link from this bookmarks file?",
+            ImportConfirm(ImportSource.Text, 37, null) to "Import the 37 links found in this file?",
+            ImportConfirm(ImportSource.Text, 1, null) to "Import the link found in this file?",
+        )
+        for ((confirm, question) in questions) {
+            runComposeUiTest {
+                show(loaded.copy(importConfirm = confirm), initialSection = SettingsSection.Account)
+                reveal(question).assertIsDisplayed()
+                reveal("Links you already have are not added twice. This can't be undone.").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun theQuestionSaysWhatStaysBehind() {
+        val details = mapOf(
+            ImportConfirm(ImportSource.Pocket, 5, null, skipped = 1_003, droppedLabels = 18) to
+                "1,003 entries have no usable link and are left out.\nStash has no tags or folders, so the 18 in this file are not kept.\n",
+            ImportConfirm(ImportSource.Pocket, 5, null, skipped = 1) to "1 entry has no usable link and is left out.\n",
+            ImportConfirm(ImportSource.Pocket, 5, null, droppedLabels = 1) to "Stash has no tags or folders, so the one in this file is not kept.\n",
+        )
+        for ((confirm, detail) in details) {
+            runComposeUiTest {
+                show(loaded.copy(importConfirm = confirm), initialSection = SettingsSection.Account)
+                reveal(detail + "Links you already have are not added twice. This can't be undone.").assertIsDisplayed()
+            }
+        }
     }
 
     // ---- appearance and reading ------------------------------------------------------------------------------

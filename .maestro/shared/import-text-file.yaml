@@ -1,0 +1,30 @@
+# A plain text file: the question names no app and nothing is left out; each link is imported once, cleaned like a shared
+# one. scripts/e2e.sh puts fixtures/reading-list.txt where the dialog finds it.
+appId: com.techgv.stash
+name: import-text-file
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "reading-list"
+- extendedWaitUntil:
+    visible: "Import the 2 links found in this file\\?"
+    timeout: 10000
+- assertVisible: "Links you already have are not added twice\\. This can.t be undone\\."
+- takeScreenshot: text-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 2 links"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 10000
+- assertVisible: "Unread\\..*https://articles\\.invalid/first\\. .*"
+- assertVisible: "Unread\\..*https://kitchen\\.invalid/second\\. .*"
+- takeScreenshot: text-shelf

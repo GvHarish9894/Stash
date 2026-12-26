@@ -444,7 +444,7 @@ class StashShelfTransferTest {
     fun otherFilesAreNotExports() = runTest {
         val data = TestData(this)
         val others = listOf(
-            "", "hello", "url,title\nhttps://a.example,A", "<!DOCTYPE NETSCAPE-Bookmark-file-1>", "[]", "{}", """{"items":[{"title":"feed"}]}""",
+            "", "hello", "url,title\nnot a link,A", "<!DOCTYPE NETSCAPE-Bookmark-file-1>", "[]", "{}", """{"items":[{"title":"feed"}]}""",
             """{"format":"other","version":1}""", """{"version":9,"data":[1]}""", """{"format":7}""", "\u0000\u0001\u0002",
         )
         for (text in others) assertEquals(ImportCheck.NotAnExport, data.check(text), text)

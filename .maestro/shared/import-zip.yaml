@@ -1,0 +1,22 @@
+# A zip, as Pocket sends its export: the message says to unzip it, and nothing is imported. scripts/e2e.sh puts
+# fixtures/pocket-zipped.zip where the dialog finds it.
+appId: com.techgv.stash
+name: import-zip
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "pocket-zipped"
+- extendedWaitUntil:
+    visible: "That.s a zip file\\. Unzip it first, then choose the file inside\\."
+    timeout: 10000
+- takeScreenshot: zip-message
+- assertNotVisible: "Import (the|\\d+) .*"
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "Your shelf is empty"
+    timeout: 10000
