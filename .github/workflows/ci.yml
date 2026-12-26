@@ -205,7 +205,7 @@ jobs:
         id: key-check
         timeout-minutes: 3
         env:
-          ANTHROPIC_API_KEY: sk-ant-dummy
+          CLAUDE_CODE_OAUTH_TOKEN: sk-ant-dummy
           ANTHROPIC_BASE_URL: http://127.0.0.1:8765
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1
           DISABLE_AUTOUPDATER: 1
@@ -217,7 +217,7 @@ jobs:
           EOF
           chmod +x "$HOME/adb"
           # Proves that the check can fail: unprotected, the dummy is found in the parent process.
-          env -u ANTHROPIC_API_KEY "$HOME/adb"
+          env -u CLAUDE_CODE_OAUTH_TOKEN "$HOME/adb"
           if [ "$(cat key-check)" != seen ]; then echo "fail: check broken"; exit 1; fi
           rm key-check
           python3 - <<'EOF' &
@@ -261,7 +261,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         timeout-minutes: 25 # less than the job, so that what exists is still uploaded
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1 # keeps the key from the commands the tester runs
           DISABLE_AUTOUPDATER: 1
           MAX_BUDGET_USD: 1
@@ -287,7 +287,7 @@ jobs:
       - name: Collect the results
         if: always() && steps.key-check.outcome == 'success' # the real key is not loaded after a failed check
         env:
-          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           mkdir -p results out
           grep -rlF --null -f <(printf '%s' "$KEY") results > held || true
