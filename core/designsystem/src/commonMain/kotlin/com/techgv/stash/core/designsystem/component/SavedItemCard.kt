@@ -799,8 +799,8 @@ fun MetaLine(item: SavedItemCardUi, modifier: Modifier = Modifier) {
     val short = if (time != null) stringResource(Res.string.card_meta_two, site, time) else site
     Layout(
         content = {
-            Txt(full, style, c.outline, maxLines = 1)
-            Txt(short, style, c.outline, maxLines = 1)
+            Txt(full, style, c.inkFaded, maxLines = 1)
+            Txt(short, style, c.inkFaded, maxLines = 1)
         },
         modifier = modifier,
     ) { measurables, constraints ->
