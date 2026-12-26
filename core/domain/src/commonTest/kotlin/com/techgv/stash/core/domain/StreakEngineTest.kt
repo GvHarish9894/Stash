@@ -5,10 +5,12 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class StreakEngineTest {
@@ -277,5 +279,63 @@ class StreakEngineTest {
         assertEquals(0, state.count)
         assertEquals(StreakStatus.Unlit, state.status)
         assertNull(state.week.firstOrNull { it.mark != DayMark.NotRead })
+    }
+
+    /** The best streak as seen on 12 November 2026 in Kolkata. */
+    private fun best(days: List<StreakDay>, unreadZeroSince: Instant? = null) =
+        StreakEngine.best(days, unreadZeroSince, LocalDate.parse("2026-11-12"), KOLKATA)
+
+    @Test
+    fun theBestStreakIsTheLongestRunThereHasBeen() {
+        assertEquals(0, best(emptyList()))
+        assertEquals(1, best(listOf(read("2026-03-02"))), "one day, long over")
+
+        val current = listOf(read("2026-11-11"), read("2026-11-12"))
+        assertEquals(2, best(current))
+        assertEquals(2, best(current + read("2026-10-01")), "the current run is the longest")
+        val broken = listOf(read("2026-10-01"), read("2026-10-02"), read("2026-10-03"))
+        assertEquals(3, best(broken + current), "a run that ended weeks ago")
+        assertEquals(3, best(current + broken.reversed()), "in any order")
+    }
+
+    @Test
+    fun restDaysKeepABestRunAliveAndAddNothing() {
+        assertEquals(0, best(listOf(rest("2026-10-01"), rest("2026-10-02"))), "rest days alone are no streak")
+        val stored = listOf(rest("2026-10-01"), read("2026-10-02"), rest("2026-10-03"), rest("2026-10-04"), read("2026-10-05"), rest("2026-10-06"))
+        assertEquals(2, best(stored))
+
+        // Nothing unread since the evening of the 9th, so the 10th and 11th are rest days without a row.
+        val derived = listOf(read("2026-11-08"), read("2026-11-09"), read("2026-11-12"))
+        assertEquals(3, best(derived, unreadZeroSince = local("2026-11-09T20:00", KOLKATA)))
+        assertEquals(2, best(derived), "with something unread those two days broke it")
+    }
+
+    @Test
+    fun daysFromAWrongClockMakeNoBestStreak() {
+        val nextYear = listOf(read("2027-05-01"), read("2027-05-02"), read("2027-05-03"))
+        assertEquals(0, best(nextYear))
+        assertEquals(1, best(nextYear + read("2026-11-12")))
+        // As for the count: tomorrow can be a read made before travelling west, the day after cannot.
+        assertEquals(2, best(listOf(read("2026-11-12"), read("2026-11-13"), read("2026-11-14"))))
+    }
+
+    @Test
+    fun theBestStreakIsTheHighestCountAnyDayEverShowed() {
+        val today = LocalDate.parse("2026-11-12")
+        val random = Random(20261112)
+        repeat(100) {
+            // Six weeks up to today, some days read, some rest days, some missed.
+            val days = (0 until 42).mapNotNull { back ->
+                val date = today.minus(back, DateTimeUnit.DAY)
+                when (random.nextInt(5)) {
+                    0 -> null
+                    1 -> StreakDay(date, null)
+                    else -> StreakDay(date, T0)
+                }
+            }
+            val counts = days.map { day -> StreakEngine.count(days.filter { it.date <= day.date }, null, day.date, KOLKATA) }
+            assertEquals(counts.max(), best(days), "$days")
+            assertTrue(best(days) >= StreakEngine.count(days, null, today, KOLKATA), "$days")
+        }
     }
 }

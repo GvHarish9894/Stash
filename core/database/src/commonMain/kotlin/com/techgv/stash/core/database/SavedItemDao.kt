@@ -22,6 +22,9 @@ class NormalizedUrlTakenException(val normalizedUrl: String, val existingId: Str
 
 data class ShelfCounts(val total: Int, val unread: Int)
 
+/** How many items, and their known reading minutes added up. */
+data class ReadTotals(val items: Int, val minutes: Int)
+
 /** Search hits of one source; [archived] of them are in the archive. */
 data class SearchSourceCount(@ColumnInfo(name = "source_key") val sourceKey: String, val count: Int, val archived: Int)
 
@@ -57,6 +60,14 @@ abstract class SavedItemDao {
     @Query("SELECT id FROM saved_item WHERE normalized_url = :normalizedUrl")
     internal abstract suspend fun idWithNormalizedUrl(normalizedUrl: String): String?
 
+    // Import: the caller reads what is stored in the same transaction, so the checks of upsert would only repeat it. A
+    // taken id or normalized URL fails the transaction.
+    @Insert
+    abstract suspend fun insertAll(items: List<SavedItemEntity>)
+
+    @Update
+    abstract suspend fun updateAll(items: List<SavedItemEntity>)
+
     // Lookups
 
     @Query("SELECT * FROM saved_item WHERE id = :id")
@@ -68,6 +79,28 @@ abstract class SavedItemDao {
     /** Includes deleted items, so a re-share finds them. */
     @Query("SELECT * FROM saved_item WHERE normalized_url = :normalizedUrl")
     abstract suspend fun getByNormalizedUrl(normalizedUrl: String): SavedItemEntity?
+
+    /** [getByNormalizedUrl] for an import chunk, deleted items included. */
+    @Query("SELECT * FROM saved_item WHERE normalized_url IN (:normalizedUrls)")
+    abstract suspend fun getByNormalizedUrls(normalizedUrls: List<String>): List<SavedItemEntity>
+
+    /** Which of [ids] are taken. */
+    @Query("SELECT id FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun existingIds(ids: List<String>): List<String>
+
+    /**
+     * What an export holds: every item except those deleted before [deletedSince], after [afterId] in id order; pass ""
+     * first, then the last id of the previous page. The unary `+` keeps the walk on the id, like the candidates below.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE id > :afterId AND (+deleted_at IS NULL OR +deleted_at >= :deletedSince) " +
+            "ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun exportPage(afterId: String, deletedSince: Instant, limit: Int): List<SavedItemEntity>
+
+    /** Whether the shelf or the archive holds anything. */
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_item WHERE deleted_at IS NULL)")
+    abstract suspend fun hasItems(): Boolean
 
     /** Like `ReminderPlanner.shortestUnread`: fewest minutes, unknown minutes last, then newest. */
     @Query(
@@ -141,4 +174,16 @@ abstract class SavedItemDao {
     internal abstract fun searchSources(match: String): Flow<List<SearchSourceCount>>
 
     fun observeSearchSources(match: FtsMatch): Flow<List<SearchSourceCount>> = searchSources(match.query)
+
+    /**
+     * Items marked read from [from] until before [until] that still are, each once, deleted ones included. Goes by the
+     * operation log because `read_at` also changes when a link is restored or imported. The minutes stop at the largest
+     * Int: a page can claim any length, and Room would cut a larger sum down to a negative number.
+     */
+    @Query(
+        "SELECT COUNT(*) AS items, MIN(COALESCE(SUM(reading_minutes), 0), ${Int.MAX_VALUE}) AS minutes FROM saved_item " +
+            "WHERE read_at IS NOT NULL AND id IN " +
+            "(SELECT item_id FROM operation WHERE type = 'MarkRead' AND created_at >= :from AND created_at < :until)",
+    )
+    abstract suspend fun markedRead(from: Instant, until: Instant): ReadTotals
 }

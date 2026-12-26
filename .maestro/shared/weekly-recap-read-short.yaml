@@ -1,0 +1,32 @@
+# "Read something short" in the streak sheet counts like any other read: 0 links before it, 1 after, and the day's first
+# read makes the best streak 1. Needs the network for the link's title and length.
+appId: com.techgv.stash
+name: weekly-recap-read-short
+tags:
+  - weekly-recap
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+# No step for iOS's notification question: Maestro's driver answers it, and a tap on Allow would then open the card.
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding - Wikipedia.* min read\\."
+    timeout: 30000
+- tapOn: "0-day reading streak, not read today"
+- assertVisible: "0 items read in the last 7 days"
+- assertVisible: "0 minutes read in the last 7 days"
+- assertVisible: "Best streak: 0 days"
+- takeScreenshot: weekly-recap-nothing-read
+- tapOn: "Read something short"
+- extendedWaitUntil:
+    visible: "Close and return to Stash"
+    timeout: 10000
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- tapOn: "1-day reading streak, today done"
+- assertVisible: "1 item read in the last 7 days"
+- assertVisible: "[1-9][\\d,]* minutes? read in the last 7 days"
+- assertVisible: "Best streak: 1 day"
+- takeScreenshot: weekly-recap-short-read

@@ -1,7 +1,11 @@
 package com.techgv.stash.feature.streak
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -9,16 +13,22 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.Celebration
 import com.techgv.stash.core.domain.DayMark
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakState
 import com.techgv.stash.core.domain.StreakStatus
 import com.techgv.stash.core.domain.WeekDay
@@ -51,8 +61,12 @@ private val notYet = StreakSheetState(StreakState(3, false, StreakStatus.Unlit, 
 
 @OptIn(ExperimentalTestApi::class)
 class StreakUiTest {
-    private fun ComposeUiTest.themed(fontScale: Float = 1f, content: @androidx.compose.runtime.Composable () -> Unit) = setContent {
-        StashTheme(ThemeMode.Parchment, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false) {
+    private fun ComposeUiTest.themed(
+        fontScale: Float = 1f,
+        reduceMotion: Boolean = true,
+        content: @androidx.compose.runtime.Composable () -> Unit,
+    ) = setContent {
+        StashTheme(ThemeMode.Parchment, Accent.Leather, TextSize.Medium, reduceMotion, systemReduceMotion = false) {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), content = content)
         }
@@ -89,6 +103,79 @@ class StreakUiTest {
         onNodeWithContentDescription("Wednesday, read").assertExists()
         onNodeWithText("Open or mark one item as read each day to keep it going. Daily reminder at 9 AM, streak saver on.", substring = true)
             .assertExists()
+    }
+
+    @Test
+    fun theWeeksNumbersAreSpokenAsPhrasesAndStackWhenLargeTextNeedsTheWidth() {
+        val state = notYet.copy(recap = StreakRecap(itemsRead = 5, minutesRead = 1240, bestStreak = 12))
+        for ((width, fontScale, rows) in listOf(Triple(390.dp, 1f, 1), Triple(390.dp, 2f, 1), Triple(320.dp, 2f, 3))) runComposeUiTest {
+            themed(fontScale) { Box(Modifier.size(width, 844.dp)) { StreakSheetScreen(true, state, {}, {}) } }
+            val spoken = listOf("5 items read in the last 7 days", "1,240 minutes read in the last 7 days", "Best streak: 12 days")
+            val tops = spoken.map { onNodeWithContentDescription(it).fetchSemanticsNode().positionInRoot.y }
+            assertEquals(rows, tops.distinct().size, "rows at $width, text x $fontScale")
+            for (text in listOf("5", "items read", "1,240", "minutes read", "12", "best streak")) {
+                onNodeWithText(text, useUnmergedTree = true).performScrollTo()
+                assertFits(text)
+            }
+        }
+    }
+
+    @Test
+    fun oneOfEachNumberIsSingular() = runComposeUiTest {
+        sheet(notYet.copy(streak = notYet.streak!!.copy(count = 1), recap = StreakRecap(1, 1, 1)))
+        for (spoken in listOf("1 item read in the last 7 days", "1 minute read in the last 7 days", "Best streak: 1 day")) {
+            onNodeWithContentDescription(spoken).assertExists()
+        }
+        for (label in listOf("item read", "minute read")) onNodeWithText(label, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun untilTheNumbersAreReadTheirPlaceIsEmptyAndTheSheetKeepsItsHeight() = runComposeUiTest {
+        val state = mutableStateOf(notYet)
+        themed { StreakSheetScreen(true, state.value, {}, {}) }
+        for (text in listOf("last 7 days", "Best streak")) onNode(hasContentDescription(text, substring = true)).assertDoesNotExist()
+        fun title() = onNodeWithText("3-day reading streak").fetchSemanticsNode().boundsInRoot
+        val titleBefore = title()
+        val before = onRoot().captureToImage().toPixelMap()
+
+        state.value = notYet.copy(recap = StreakRecap(5, 42, 12))
+        val number = onNodeWithContentDescription("5 items read in the last 7 days").fetchSemanticsNode().boundsInRoot
+        assertEquals(titleBefore, title())
+        val drawnBefore = (number.top.toInt() until number.bottom.toInt()).flatMap { y ->
+            (number.left.toInt() until number.right.toInt()).map { x -> before[x, y] }
+        }
+        assertEquals(1, drawnBefore.distinct().size, "only the sheet's background")
+    }
+
+    @Test
+    fun theNumbersStayWhileTheSheetSlidesAwayAndDoNotComeBackWithTheNextOne() = runComposeUiTest {
+        val visible = mutableStateOf(true)
+        val state = mutableStateOf(notYet.copy(recap = StreakRecap(5, 42, 12)))
+        themed(reduceMotion = false) { StreakSheetScreen(visible.value, state.value, {}, {}) }
+        val number = hasContentDescription("5 items read in the last 7 days")
+        onNode(number).assertExists()
+
+        mainClock.autoAdvance = false
+        runOnIdle {
+            visible.value = false
+            state.value = notYet // the view model drops them as soon as the sheet closes
+        }
+        mainClock.advanceTimeBy(120) // of 240 ms
+        onNode(number).assertExists()
+        mainClock.advanceTimeBy(1_000)
+        onNode(number).assertDoesNotExist()
+
+        runOnIdle { visible.value = true }
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("3-day reading streak").assertExists()
+        onNode(number).assertDoesNotExist()
+    }
+
+    @Test
+    fun theBestStreakKeepsUpWithTheTitle() = runComposeUiTest {
+        // Read before "Read something short" made the streak 3.
+        sheet(notYet.copy(recap = StreakRecap(5, 42, bestStreak = 2)))
+        onNodeWithContentDescription("Best streak: 3 days").assertExists()
     }
 
     @Test

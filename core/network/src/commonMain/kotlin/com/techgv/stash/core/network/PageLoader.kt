@@ -92,8 +92,10 @@ internal suspend fun <R> failuresAsValues(onFailure: (FetchFailure) -> R, block:
             },
         )
     } catch (e: Throwable) {
-        // Last resort, JVM targets only: running out of memory must not escape fetch (Kotlin/Native cannot recover).
-        if (!isOutOfMemory(e)) throw e
+        // Last resort, JVM targets only: running out of memory or stack must not escape fetch (Kotlin/Native cannot
+        // recover). As above, a cancelled caller must still see cancellation: Ktor rethrows the cause of one.
+        if (!isOutOfMemoryOrStack(e)) throw e
+        currentCoroutineContext().ensureActive()
         onFailure(FetchFailure(FetchFailureKind.Unexpected, retryable = false))
     }
 
@@ -149,8 +151,8 @@ private val optionalEndTags = Regex("""</(body|html)\s*>""", RegexOption.IGNORE_
  */
 /**
  * The page as a DOM, or null when it would build more than [MAX_ELEMENTS] elements, cannot be parsed, or (JVM only)
- * runs the parse out of memory. Only [canonicalHtml]'s output is estimated and parsed: the parser only ever sees
- * scanner output.
+ * runs the parse out of memory or stack. Only [canonicalHtml]'s output is estimated and parsed: the parser only ever
+ * sees scanner output.
  */
 internal fun parseGuarded(html: String, baseUri: String): Document? {
     val canonical = canonicalHtml(html) ?: return null
@@ -158,7 +160,7 @@ internal fun parseGuarded(html: String, baseUri: String): Document? {
     return try {
         parseHtml(canonical, baseUri)
     } catch (e: Throwable) {
-        if (e is Exception || isOutOfMemory(e)) null else throw e
+        if (e is Exception || isOutOfMemoryOrStack(e)) null else throw e
     }
 }
 
@@ -178,7 +180,7 @@ private fun parseHtml(html: String, baseUri: String): Document =
 internal class PageLoader(private val client: HttpClient) {
     /**
      * The whole page as a DOM, for the reader (opened by the user). Null when the page would build more than
-     * [MAX_ELEMENTS] elements, when Ksoup cannot parse it, or (JVM only) when parsing runs out of memory.
+     * [MAX_ELEMENTS] elements, when Ksoup cannot parse it, or (JVM only) when parsing runs out of memory or stack.
      */
     suspend fun loadHtml(url: String): LoadedPage? {
         val body = loadPage(url)
@@ -273,10 +275,12 @@ internal class PageLoader(private val client: HttpClient) {
 }
 
 /**
- * True for an out-of-memory error the runtime can recover from. JVM and Android: `OutOfMemoryError`, a last resort
- * after the element guard. Kotlin/Native cannot recover from running out of memory, so iOS always says false.
+ * True for the errors a page can cause and the runtime can recover from: JVM and Android, `OutOfMemoryError` and
+ * `StackOverflowError`, a last resort after the element guard and Ksoup's own limit of 512 nested elements. The caller
+ * drops everything it built from the page. iOS has no equivalent and always says false: Kotlin/Native ends the process
+ * on both, so there is nothing to catch.
  */
-internal expect fun isOutOfMemory(error: Throwable): Boolean
+internal expect fun isOutOfMemoryOrStack(error: Throwable): Boolean
 
 /** Decodes [bytes] with the charset [name], or returns null when this platform cannot decode it. */
 internal expect fun decodeWithCharset(bytes: ByteArray, name: String): String?

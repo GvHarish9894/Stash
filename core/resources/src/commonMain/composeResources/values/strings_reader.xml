@@ -6,6 +6,7 @@
     <!-- Handoff offline copy, split into the message's title and body. -->
     <string name="reader_offline_title">You’re offline.</string>
     <string name="reader_offline_body">This page will open when you’re back online.</string>
+    <string name="reader_saved_copy">You’re offline. Showing the saved copy.</string>
     <!-- Button under the offline message of the web page; opens the link in the browser. -->
     <string name="reader_open_in_browser">Open in browser</string>
     <!-- The item was deleted after a widget row or notification pointed at it. -->

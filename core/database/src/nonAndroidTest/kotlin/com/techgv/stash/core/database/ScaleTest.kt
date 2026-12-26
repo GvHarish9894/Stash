@@ -14,6 +14,7 @@ import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.OperationType
 import com.techgv.stash.core.model.ReminderLevel
+import com.techgv.stash.core.model.SavedItem
 import com.techgv.stash.core.model.ShelfSort
 import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.SCALE_ITEM_COUNT
@@ -62,7 +63,7 @@ class ScaleTest {
         assertEquals(SCALE_ZEBRACORN_COUNT, items.count { "zebracorn" in it.title })
         val onShelf = items.filter { it.isOnShelf }
         timed("insert $SCALE_ITEM_COUNT items in transactions of 500", bound = 5.minutes) { database.insertItems(items) }
-        seedOtherTables(items.filter { it.fetchStatus == FetchStatus.Pending }.map { it.id.value })
+        seedOtherTables(items)
 
         val chips = timed("chip counts") { chipCounts(dao.observeShelfCounts().first(), dao.observeShelfSources().first()) }
         assertEquals(ShelfQuery.chipCounts(onShelf), chips)
@@ -132,6 +133,12 @@ class ScaleTest {
         }
         assertEquals(read, walked)
 
+        val readThisWeek = items.filterIndexed { n, item -> loggedAt(n) >= FIXTURE_NOW - 7.days && item.readAt != null }
+        assertEquals(
+            ReadTotals(readThisWeek.size, readThisWeek.sumOf { it.readingMinutes ?: 0 }),
+            timed("marked read this week") { dao.markedRead(FIXTURE_NOW - 7.days, FIXTURE_NOW + 1.days) },
+        )
+
         explainEveryQuery(topSource, cutoff, items.first { it.isOnShelf }.toEntity())
 
         // The write path: every index on saved_item is maintained on each update.
@@ -156,14 +163,13 @@ class ScaleTest {
      * What a long-used install holds besides items: two years of streak days, 40 days of operation log (prune drops the
      * oldest 10), a full article cache and attempts for half of the pending items.
      */
-    private suspend fun seedOtherTables(pendingIds: List<String>) {
+    private suspend fun seedOtherTables(items: List<SavedItem>) {
+        val pendingIds = items.filter { it.fetchStatus == FetchStatus.Pending }.map { it.id.value }
         val today = LocalDate(2026, 11, 12)
         database.streakDayDao().upsert(List(730) { StreakDayEntity(today.minus(it, DateTimeUnit.DAY), FIXTURE_NOW - it.days) })
         database.writeTransaction {
             database.operationDao().insert(
-                List(OPERATION_ROWS) { n ->
-                    OperationEntity("op-$n", "item-$n", OperationType.MarkRead, "{}", FIXTURE_NOW - (40.days * n / OPERATION_ROWS))
-                },
+                List(OPERATION_ROWS) { n -> OperationEntity("op-$n", items[n].id.value, OperationType.MarkRead, "{}", loggedAt(n)) },
             )
         }
         val ids = dao.newestUnread(ARTICLE_ROWS).map { it.id }
@@ -178,6 +184,8 @@ class ScaleTest {
             database.recentSearchDao().add(query, FIXTURE_NOW - n.minutes)
         }
     }
+
+    private fun loggedAt(n: Int): Instant = FIXTURE_NOW - (40.days * n / OPERATION_ROWS)
 
     /**
      * Runs every query the app issues once while recording the SQL Room prepares, explains exactly that SQL and times
@@ -209,6 +217,10 @@ class ScaleTest {
             }
             put("get by normalized url (save, re-share)") { dao.getByNormalizedUrl(onShelf.normalizedUrl) }
             put("upsert one item (every command)") { dao.upsert(listOf(onShelf)) }
+            put("page of items (export)") { dao.exportPage("", cutoff, 500) }
+            put("by normalized urls (import chunk)") { dao.getByNormalizedUrls(listOf(onShelf.normalizedUrl, "x")) }
+            put("taken ids (import chunk)") { dao.existingIds(listOf(onShelf.id, "x")) }
+            put("anything on the shelf (import)") { dao.hasItems() }
             put("shortest unread (nudge, reminders)") { dao.shortestUnread() }
             put("newest unread (widget)") { dao.newestUnread(3) }
             put("unread count (every command, streak)") { dao.unreadCount() }
@@ -225,8 +237,13 @@ class ScaleTest {
                 database.appStateDao().observeUnreadZeroSince().first()
             }
             put("operation by id (undo)") { database.operationDao().get("op-1") }
+            put("marked read this week (streak sheet)") { dao.markedRead(FIXTURE_NOW - 7.days, FIXTURE_NOW + 1.days) }
             put("prune operations (catch-up)") { database.operationDao().prune(FIXTURE_NOW - 1.days) }
             put("article by item (reader)") { database.articleContentDao().get(onShelf.id) }
+            put("saved articles of the newest unread (downloads)") {
+                database.articleContentDao().settledIds(List(50) { "item-$it" }, 1, FIXTURE_NOW - 7.days)
+            }
+            put("take back a download attempt") { database.articleContentDao().delete("x") }
             put("touch article (reader)") { database.articleContentDao().touch(onShelf.id, FIXTURE_NOW) }
             put("evict articles (catch-up)") { database.articleContentDao().evictBeyond(Long.MAX_VALUE) }
             put("planned notifications") { database.plannedNotificationDao().all() }
@@ -285,8 +302,8 @@ class ScaleTest {
 
         /**
          * Tables a query may read whole: one reminder plan, at most `RecentSearches.MAX` searches, the article cache
-         * (eviction ranks every cached article, bounded by its byte budget) and the operation log (pruning reads 30
-         * days of commands; no query reads it by time otherwise, so it has no index on `created_at`).
+         * (eviction ranks every cached article, bounded by its byte budget) and the operation log (pruning and the
+         * streak sheet read its 30 days of commands once per foreground or opening, so it has no index on `created_at`).
          */
         const val SHELF_INDEX = "index_saved_item_deleted_at_archived_at_added_at_id"
         const val SOURCE_INDEX = "index_saved_item_source_key_deleted_at_archived_at_added_at_id"
@@ -304,16 +321,20 @@ class ScaleTest {
             for (name in listOf("shelf All BySource", "shelf Unread BySource", "shelf All BySource + search")) {
                 put(name, listOf("USING INDEX $SOURCE_INDEX", "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"))
             }
+            put("page of items (export)", listOf("SEARCH saved_item USING INDEX sqlite_autoindex_saved_item_1 (id>?)"))
             put("shelf counts", listOf("USING COVERING INDEX $READ_INDEX"))
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
             put("shortest unread (nudge, reminders)", listOf("USING INDEX $READ_INDEX"))
+            put("saved articles of the newest unread (downloads)", listOf("SEARCH article_content USING INDEX"))
+            // The log is read once into a list of ids, each looked up by primary key.
+            put("marked read this week (streak sheet)", listOf("SEARCH saved_item USING INDEX sqlite_autoindex_saved_item_1 (id=?)", "LIST SUBQUERY", "SCAN operation"))
         }
 
         /** Lists the index serves in order: the page and Room's COUNT(*) around it never sort. */
         val unsorted = setOf(
             "shelf All Newest", "shelf All Oldest", "shelf Unread Newest", "shelf Unread Oldest", "shelf Source Newest",
-            "shelf Source Oldest", "newest unread (widget)",
+            "shelf Source Oldest", "newest unread (widget)", "page of items (export)",
         )
 
         val SMALL_TABLES = setOf("planned_notification", "recent_search", "article_content", "operation")
