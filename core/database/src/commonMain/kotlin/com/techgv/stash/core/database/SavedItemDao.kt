@@ -57,6 +57,14 @@ abstract class SavedItemDao {
     @Query("SELECT id FROM saved_item WHERE normalized_url = :normalizedUrl")
     internal abstract suspend fun idWithNormalizedUrl(normalizedUrl: String): String?
 
+    // Import: the caller reads what is stored in the same transaction, so the checks of upsert would only repeat it. A
+    // taken id or normalized URL fails the transaction.
+    @Insert
+    abstract suspend fun insertAll(items: List<SavedItemEntity>)
+
+    @Update
+    abstract suspend fun updateAll(items: List<SavedItemEntity>)
+
     // Lookups
 
     @Query("SELECT * FROM saved_item WHERE id = :id")
@@ -68,6 +76,28 @@ abstract class SavedItemDao {
     /** Includes deleted items, so a re-share finds them. */
     @Query("SELECT * FROM saved_item WHERE normalized_url = :normalizedUrl")
     abstract suspend fun getByNormalizedUrl(normalizedUrl: String): SavedItemEntity?
+
+    /** [getByNormalizedUrl] for an import chunk, deleted items included. */
+    @Query("SELECT * FROM saved_item WHERE normalized_url IN (:normalizedUrls)")
+    abstract suspend fun getByNormalizedUrls(normalizedUrls: List<String>): List<SavedItemEntity>
+
+    /** Which of [ids] are taken. */
+    @Query("SELECT id FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun existingIds(ids: List<String>): List<String>
+
+    /**
+     * What an export holds: every item except those deleted before [deletedSince], after [afterId] in id order; pass ""
+     * first, then the last id of the previous page. The unary `+` keeps the walk on the id, like the candidates below.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE id > :afterId AND (+deleted_at IS NULL OR +deleted_at >= :deletedSince) " +
+            "ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun exportPage(afterId: String, deletedSince: Instant, limit: Int): List<SavedItemEntity>
+
+    /** Whether the shelf or the archive holds anything. */
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_item WHERE deleted_at IS NULL)")
+    abstract suspend fun hasItems(): Boolean
 
     /** Like `ReminderPlanner.shortestUnread`: fewest minutes, unknown minutes last, then newest. */
     @Query(
@@ -96,6 +126,20 @@ abstract class SavedItemDao {
     /** Read items on the shelf after [afterId] in id order; pass "" first, then the last id of the previous chunk. */
     @Query("SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +read_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun clearReadCandidates(afterId: String, limit: Int): List<SavedItemEntity>
+
+    /** The items [ids], deleted ones included. Pass a chunk at a time: SQLite limits the values one statement binds. */
+    @Query("SELECT * FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun getAll(ids: List<String>): List<SavedItemEntity>
+
+    /**
+     * What "Select all" (`ShelfSelection`) covers, the links taken out again included, after [afterId] in id order: on the
+     * shelf, added until [until] and passing the filter: unread when [unreadOnly], of [sourceKey] when it is set.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +added_at <= :until AND (NOT :unreadOnly OR +read_at IS NULL) " +
+            "AND (:sourceKey IS NULL OR +source_key = :sourceKey) AND id > :afterId ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun selectAllCandidates(until: Instant, unreadOnly: Boolean, sourceKey: String?, afterId: String, limit: Int): List<SavedItemEntity>
 
     // Paged lists
 
@@ -141,4 +185,19 @@ abstract class SavedItemDao {
     internal abstract fun searchSources(match: String): Flow<List<SearchSourceCount>>
 
     fun observeSearchSources(match: FtsMatch): Flow<List<SearchSourceCount>> = searchSources(match.query)
+
+    // How many items selectAllCandidates walks, one query per filter so that each is answered from an index alone.
+
+    @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until")
+    abstract suspend fun countShelfUntil(until: Instant): Int
+
+    /** All unread items less the few added later: no index has both `read_at` and `added_at`. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND read_at IS NULL) - " +
+            "(SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND +read_at IS NULL AND added_at > :until)",
+    )
+    abstract suspend fun countUnreadUntil(until: Instant): Int
+
+    @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until AND source_key = :sourceKey")
+    abstract suspend fun countSourceUntil(until: Instant, sourceKey: String): Int
 }

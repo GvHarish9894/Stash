@@ -116,6 +116,21 @@ class CommandDecider(private val ids: IdGenerator) {
         return bulk(items.filter { AutoArchivePolicy.isDue(it, period, now) }, OperationType.AutoArchive, now)
     }
 
+    /** Archives the items among [items] that [selection] covers. Chunked like [clearRead]. */
+    fun archiveSelection(items: List<SavedItem>, selection: ShelfSelection, at: Instant): Decision =
+        bulk(items.filter(selection::covers), OperationType.Archive, at.toMillis())
+
+    /**
+     * Undoes each of [operations] on its item among [items], as [undo] does, and skips those that [undo] refuses. Chunked
+     * like [clearRead].
+     */
+    fun undoBatch(operations: List<Operation>, items: List<SavedItem>, at: Instant): Decision {
+        val byId = items.associateBy { it.id }
+        val undone = operations.mapNotNull { undo(it, byId[it.itemId], at) as? Decision.Applied }
+        if (undone.isEmpty()) return Decision.Rejected(Rejection.UndoConflict)
+        return Decision.Applied(undone.flatMap { it.items }, undone.flatMap { it.operations })
+    }
+
     /** Applies [type] to every item it is valid for and skips the rest. */
     private fun bulk(candidates: List<SavedItem>, type: OperationType, now: Instant): Decision {
         val items = ArrayList<SavedItem>()

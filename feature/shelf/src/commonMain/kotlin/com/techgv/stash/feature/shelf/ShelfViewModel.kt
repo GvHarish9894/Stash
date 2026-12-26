@@ -1,5 +1,8 @@
 package com.techgv.stash.feature.shelf
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
@@ -20,6 +23,7 @@ import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
 import com.techgv.stash.core.domain.ShelfRow
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.StreakRepository
 import com.techgv.stash.core.domain.SwipeActionResolver
 import com.techgv.stash.core.domain.SwipeDirection
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -64,6 +69,10 @@ class ShelfViewModel(
 ) : ViewModel() {
     private val effectChannel = Channel<ShelfEffect>(Channel.BUFFERED)
     val effects: Flow<ShelfEffect> = effectChannel.receiveAsFlow()
+
+    /** The Add-link field's text. Compose state, set synchronously, so the field never waits on a flow while the user types. */
+    var addLinkUrl by mutableStateOf("")
+        private set
 
     // What this screen owns. Its `filter` is the user's selection; [state] reports the filter actually applied.
     private val local = MutableStateFlow(ShelfState(clock.now(), zones.zone()))
@@ -132,9 +141,11 @@ class ShelfViewModel(
 
     init {
         later("firstLoad", FIRST_LOAD_MILLIS) { copy(firstLoad = false) }
+        viewModelScope.launch { followSelection() }
     }
 
     fun onIntent(intent: ShelfIntent) {
+        if (intent is ShelfIntent.AddLinkUrlChanged) addLinkUrl = intent.url
         viewModelScope.launch { handle(intent) }
     }
 
@@ -163,23 +174,24 @@ class ShelfViewModel(
             is ShelfIntent.MenuAction -> menuAction(intent.action)
             is ShelfIntent.Torn -> torn(intent.id)
             ShelfIntent.CloseMenu -> local.update { it.copy(menuItem = null) }
-            is ShelfIntent.BrowserOpened -> toast(if (intent.opened) ShelfToast.OpenedInBrowser else ShelfToast.BrowserFailed)
-            ShelfIntent.Undo -> {
-                val offer = local.value.undo ?: return
-                local.update { it.copy(undo = null) }
-                dispatch(Command.Undo(offer.opId)) ?: return
-                // The card comes back with the fly-back (handoff); a torn card must not tear again.
-                local.update { it.copy(flyBackItemId = offer.itemId, tearingItemId = it.tearingItemId.takeUnless { id -> id == offer.itemId }) }
-                later("flyBack", FLY_BACK_MILLIS) { copy(flyBackItemId = null) }
+            is ShelfIntent.Select -> select { it.with(intent.id, intent.selected) }
+            ShelfIntent.SelectAll -> {
+                val shown = state.value
+                select { ShelfSelection(shown.filter, allUntil = if (shown.allSelected) null else clock.now()) }
             }
+            ShelfIntent.LeaveSelection -> local.update { it.copy(selection = null) }
+            ShelfIntent.ArchiveSelection -> archiveSelection()
+            is ShelfIntent.BrowserOpened -> toast(if (intent.opened) ShelfToast.OpenedInBrowser else ShelfToast.BrowserFailed)
+            ShelfIntent.Undo -> undo()
             is ShelfIntent.DismissUndo -> local.update { if (it.undo?.opId == intent.opId) it.copy(undo = null) else it }
             ShelfIntent.OpenAddLink -> {
+                addLinkUrl = ""
                 local.update { it.copy(addLink = AddLinkState()) }
                 send(ShelfEffect.PeekClipboard)
             }
             ShelfIntent.CloseAddLink -> local.update { it.copy(addLink = null) }
             is ShelfIntent.ClipboardPeeked -> local.update { it.copy(addLink = it.addLink?.copy(clipboard = intent.suggestion)) }
-            is ShelfIntent.AddLinkUrlChanged -> local.update { it.copy(addLink = it.addLink?.copy(url = intent.url, error = null)) }
+            is ShelfIntent.AddLinkUrlChanged -> local.update { it.copy(addLink = it.addLink?.copy(error = null)) }
             ShelfIntent.UseClipboard -> when (val clip = local.value.addLink?.clipboard) {
                 is ClipboardSuggestion.Visible -> saveLink(clip.url)
                 ClipboardSuggestion.Hidden -> send(ShelfEffect.ReadClipboard)
@@ -190,7 +202,7 @@ class ShelfViewModel(
                 val url = intent.url
                 if (url == null) local.update { it.copy(addLink = it.addLink?.copy(clipboard = null)) } else saveLink(url)
             }
-            ShelfIntent.SaveLink -> saveLink(local.value.addLink?.url ?: return)
+            ShelfIntent.SaveLink -> if (local.value.addLink != null) saveLink(addLinkUrl)
         }
     }
 
@@ -243,7 +255,81 @@ class ShelfViewModel(
             ItemMenuAction.Remove -> tear(item.id)
             ItemMenuAction.Restore -> act(item.id, SwipeOutcome.Restore)
             ItemMenuAction.Delete -> act(item.id, SwipeOutcome.Delete)
+            ItemMenuAction.Select -> local.update { it.copy(selection = ShelfSelection(state.value.filter, ids = setOf(item.id)), selectedCount = 1) }
         }
+    }
+
+    /** Changes the selection, unless it is being archived: that takes what was selected when it started. */
+    private fun select(change: (ShelfSelection) -> ShelfSelection) =
+        local.update { if (it.archiving) it else it.copy(selection = it.selection?.let(change)) }
+
+    /**
+     * Counts the selection for as long as there is one, and follows the shelf changing under it. With nothing left to
+     * select, selecting ends. When the filter's source is gone the shelf shows All: what was tapped stays selected, but not
+     * "Select all", which would now mean everything. A count that grows under "Select all" means that a link came under it
+     * with an older date (an Undo, an import that is still running): the user did not see it selected, so everything is
+     * given up instead.
+     */
+    private suspend fun followSelection() = local.map { if (it.archiving) null else it.selection }.distinctUntilChanged()
+        .collectLatest { selection ->
+            if (selection == null) return@collectLatest
+            var before = Int.MAX_VALUE
+            combine(items.observeSelectedCount(selection), chipCounts, ::Pair).collect { (count, chips) ->
+                val filter = ShelfQuery.effectiveFilter(local.value.filter, chips)
+                val next = when {
+                    chips.count(filter) == 0 -> null
+                    filter != selection.filter -> ShelfSelection(filter, selection.ids)
+                    selection.allUntil != null && count > before -> ShelfSelection(filter)
+                    else -> selection
+                }
+                before = count
+                local.update { if (it.selection == selection) it.copy(selection = next, selectedCount = if (next == selection) count else 0) else it }
+            }
+        }
+
+    /** One batch at a time; selecting ends once the links are in the archive. A refused one keeps the selection. */
+    private suspend fun archiveSelection() {
+        if (!local.value.canArchive) return
+        val selection = local.value.selection ?: return
+        local.update { it.copy(archiving = true) }
+        val done = dispatchBatch(Command.ArchiveSelection(selection), ShelfToast.Archiving)
+        local.update {
+            val batch = done?.undoBatch
+            // The user may have left meanwhile and started another selection.
+            val ended = done != null && it.selection == selection
+            it.copy(
+                archiving = false,
+                selection = if (ended) null else it.selection,
+                justArchived = ended,
+                undo = if (batch == null) it.undo else UndoOffer(batch.firstOpId, OperationType.Archive, itemId = null, batch, done.affected),
+            )
+        }
+        later("justArchived", SECOND_TAP_MILLIS) { copy(justArchived = false) }
+    }
+
+    /**
+     * Takes the offered Undo. Until it is done nothing selected can be archived, and a "Select all" ends with it: the links
+     * come back with their old dates, so it would cover them, and the user did not see them selected.
+     */
+    private suspend fun undo() {
+        val offer = local.value.undo ?: return
+        local.update { it.copy(undo = null, undoing = true) }
+        val done = if (offer.batch == null) dispatch(Command.Undo(offer.opId)) else dispatchBatch(Command.UndoBatch(offer.batch), ShelfToast.BringingBack)
+        local.update {
+            if (done != null && it.selection?.allUntil != null) {
+                it.copy(undoing = false, selection = ShelfSelection(it.selection.filter), selectedCount = 0)
+            } else {
+                it.copy(undoing = false)
+            }
+        }
+        if (done == null) return
+        if (offer.batch != null) {
+            if (done.affected < offer.count) toast(ShelfToast.PartlyBack(done.affected, offer.count))
+            return
+        }
+        // The card comes back with the fly-back (handoff); a torn card must not tear again.
+        local.update { it.copy(flyBackItemId = offer.itemId, tearingItemId = it.tearingItemId.takeUnless { id -> id == offer.itemId }) }
+        later("flyBack", FLY_BACK_MILLIS) { copy(flyBackItemId = null) }
     }
 
     /** Remove from the menu: the card tears first (handoff) and reports [ShelfIntent.Torn]; the timer covers a card that left the screen. */
@@ -289,7 +375,8 @@ class ShelfViewModel(
                 }
             }
         }
-        local.update { it.copy(addLink = it.addLink?.copy(url = input, error = error)) }
+        addLinkUrl = input
+        local.update { it.copy(addLink = it.addLink?.copy(error = error)) }
         send(ShelfEffect.Haptic(HapticKind.Reject))
     }
 
@@ -306,6 +393,15 @@ class ShelfViewModel(
             toast(ShelfToast.ActionFailed)
             null
         }
+    }
+
+    /** Like [dispatch], and shows [working] while a command over many links takes longer than a moment. */
+    private suspend fun dispatchBatch(command: Command, working: ShelfToast): DispatchResult.Done? {
+        later("working", WORKING_MILLIS) { copy(working = working) }
+        val done = dispatch(command)
+        timers.remove("working")?.cancel()
+        local.update { it.copy(working = null) }
+        return done
     }
 
     private fun strike(id: ItemId) {
@@ -335,6 +431,12 @@ class ShelfViewModel(
         const val NEW_ITEM_MILLIS = 800L
         const val STRIKE_MILLIS = 900L
         const val TOAST_MILLIS = 1_600L
+
+        /** A command that ends sooner than this says nothing about itself. */
+        const val WORKING_MILLIS = 300L
+
+        /** How long the button stays Archive after its links are gone. Android calls two taps within 300 ms a double tap. */
+        const val SECOND_TAP_MILLIS = 500L
 
         /** How long a card brought back by Undo keeps its fly-back (prototype: 600 ms, longer than the 500 ms motion). */
         const val FLY_BACK_MILLIS = 600L

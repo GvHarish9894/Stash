@@ -54,6 +54,7 @@ object StashIcons {
     )
     fun close(s: Float = 2.4f) = get("close", s, "M6 6l12 12M18 6L6 18")
     fun check(s: Float = 2f) = get("check", s, "M5 12l5 5 9-10")
+    fun select(s: Float = 1.8f) = get("select", s, circle(12f, 12f, 9f), "M8 12.5l3 3 5.5-6.5")
     fun dot(s: Float = 2f) = get("dot", s, circle(12f, 12f, 5f))
     fun torn(s: Float = 2f) = get("torn", s, "M6 3h12v8l-2 2 2 2-2 2 2 2v2H6z")
     fun restore(s: Float = 2f) = get("restore", s, "M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5")

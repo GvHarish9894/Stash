@@ -183,7 +183,6 @@ class SavedItemPresentationTest {
         assertEquals(ItemMenuAction.Restore, itemMenuActions(card).first())
         assertEquals(ItemMenuAction.Delete, itemMenuActions(card).last())
         assertEquals(text(Res.string.card_archived_at, RelativeTime.OnDate(LocalDate(2026, 11, 2), false).short()), card.time)
-        assertEquals("https://medium.com/slow-reading", card.title)
     }
 
     @Test
@@ -243,14 +242,24 @@ class SavedItemPresentationTest {
     }
 
     @Test
-    fun failedShowsTheUrlAndNoLength() {
-        val card = savedItem(title = "Provisional", fetchStatus = FetchStatus.Failed).toCardUi(NOW, utc)
-        assertEquals(MetadataState.Failed, card.metadata)
-        assertEquals("https://medium.com/slow-reading", card.title)
-        assertNull(card.length)
+    fun failedWithOnlyALinkForATitleShowsTheUrlAndNoLength() {
+        for (title in listOf("", "https://medium.com/slow-reading", "https://medium.com/slow-reading?utm_source=x")) {
+            val card = savedItem(title = title, fetchStatus = FetchStatus.Failed).toCardUi(NOW, utc)
+            assertEquals(MetadataState.Failed, card.metadata, title)
+            assertEquals("https://medium.com/slow-reading", card.title, title)
+            assertNull(card.length, title)
+        }
         val pending = savedItem(title = "", fetchStatus = FetchStatus.Pending).toCardUi(NOW, utc)
         assertEquals(MetadataState.Pending, pending.metadata)
         assertEquals("https://medium.com/slow-reading", pending.title, "a pending item without a title shows the URL")
+    }
+
+    @Test
+    fun failedKeepsTheTitleThatCameWithTheLink() {
+        val card = savedItem(title = "A title from Pocket", fetchStatus = FetchStatus.Failed).toCardUi(NOW, utc)
+        assertEquals("A title from Pocket", card.title)
+        assertEquals(MetadataState.Failed, card.metadata, "the card still says that the details could not be loaded")
+        assertNull(card.length)
     }
 
     @Test
@@ -265,6 +274,11 @@ class SavedItemPresentationTest {
         assertEquals(SwipeOutcome.MarkUnread, cardActions(card.copy(lifecycle = CardLifecycle.Read, unread = false)).first())
         assertEquals(listOf(SwipeOutcome.Restore, SwipeOutcome.Share, SwipeOutcome.Delete), cardActions(card.copy(lifecycle = CardLifecycle.Archived)))
         assertEquals(ItemMenuAction.MarkRead, itemMenuActions(card).first())
+        assertTrue(ItemMenuAction.Select !in itemMenuActions(card), "only where several can be selected")
+        assertEquals(
+            itemMenuActions(card).toMutableList().apply { add(indexOf(ItemMenuAction.Archive), ItemMenuAction.Select) },
+            itemMenuActions(card, canSelect = true),
+        )
         assertEquals(
             listOf(ItemMenuAction.Restore, ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Delete),
             itemMenuActions(card.copy(lifecycle = CardLifecycle.Archived)),

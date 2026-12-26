@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -38,6 +40,7 @@ import com.techgv.stash.core.model.ThemeMode
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 // Card, list and chip motion on the test clock: start, mid and end values, and instant under Reduce motion.
@@ -225,5 +228,33 @@ class MotionUiTest {
         assertTrue(travelled in 65f..88f, "travelled $travelled dp")
         frames(300)
         assertEquals(0f, y(), 0.5f)
+    }
+
+    /** Compose leaves a node out of the accessibility tree, on both platforms, while it counts as transparent. */
+    @Suppress("INVISIBLE_REFERENCE")
+    private fun ComposeUiTest.hiddenFromScreenReaders(tag: String): Boolean = onNodeWithTag(tag).fetchSemanticsNode().isTransparent
+
+    @Test
+    fun aCardWhoseEntranceIsRemovedBeforeItFadesInIsReachableByScreenReaders() = runComposeUiTest {
+        entrance = CardEntrance.Rise
+        mainClock.autoAdvance = false
+        setContent {
+            Themed(reduceMotion = false) {
+                LazyVerticalGrid(GridCells.Fixed(1), Modifier.height(400.dp)) {
+                    items(1, key = { it }) {
+                        SavedItemCard(
+                            card, layout, SwipeOutcome.Remove, SwipeOutcome.MarkRead, {}, {}, {},
+                            Modifier.stashAnimateItem(this), entrance = entrance, entranceDelayMillis = 440,
+                        )
+                    }
+                }
+            }
+        }
+        frames(100)
+        assertTrue(hiddenFromScreenReaders("item-a"), "still fully transparent, waiting for its turn to rise")
+        // A slow start: the first load is over before this card has begun to fade in.
+        entrance = CardEntrance.None
+        frames(100)
+        assertFalse(hiddenFromScreenReaders("item-a"))
     }
 }

@@ -34,6 +34,16 @@ sealed interface ShelfIntent {
     data class Torn(val id: ItemId) : ShelfIntent
     data object CloseMenu : ShelfIntent
 
+    // Selecting several links, started by Select in the item menu
+
+    /** A card was tapped or long-pressed: it is [selected] now, or no longer. */
+    data class Select(val id: ItemId, val selected: Boolean) : ShelfIntent
+
+    /** Selects everything the filter shows; selects nothing when all of it was selected. */
+    data object SelectAll : ShelfIntent
+    data object LeaveSelection : ShelfIntent
+    data object ArchiveSelection : ShelfIntent
+
     /** Shared's answer to [ShelfEffect.OpenInBrowser]: whether a browser showed the page. */
     data class BrowserOpened(val opened: Boolean) : ShelfIntent
 

@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
@@ -234,9 +236,19 @@ fun Modifier.stashAnimateItem(scope: LazyItemScope): Modifier =
                 // Rows below a removed one close the gap with the swipe-out's row collapse (handoff: 260 ms, ease).
                 placementSpec = tween(StashMotion.ROW_COLLAPSE, easing = StashMotion.Ease),
                 fadeOutSpec = StashMotion.exit(StashMotion.ROW_COLLAPSE),
-            )
+            ).then(AnimatedItemBoundary)
         }
     }
+
+/**
+ * Ends both [stashAnimateItem]s: a layout step of its own for the layer `animateItem` places the item in. Without it that
+ * layer lands where the item's own fade (a card's entrance) had its layer, and Compose keeps the alpha last seen there:
+ * a card whose entrance was removed while transparent is drawn, but stays hidden from screen readers.
+ */
+internal val AnimatedItemBoundary: Modifier = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
 
 /** Fades content out over the last [width] at the end edge, e.g. a horizontally scrolling chip row (handoff). */
 fun Modifier.endEdgeFade(width: Dp = 24.dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -328,7 +340,7 @@ fun ScreenHeader(
 
 /** The extended "Add link" FAB: at least 56 dp tall (grows with the font scale), `radius-lg`, `elevation-fab`. Place it 20 dp from the end, 28 dp above the nav bar. */
 @Composable
-fun StashFab(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun StashFab(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = Stash.colors
     val e = Stash.elevation
     val shape = RoundedCornerShape(Stash.radius.large)
@@ -338,7 +350,9 @@ fun StashFab(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Mod
                 shadowElevation = e.fab.toPx(); this.shape = shape; clip = true
                 ambientShadowColor = e.fabShadow; spotShadowColor = e.fabShadow
             }
-            .background(c.primary).press(onClick).padding(start = Stash.spacing.md, end = Stash.spacing.xl, top = Stash.spacing.xs, bottom = Stash.spacing.xs),
+            // Disabled it is paler but stays opaque: it floats over the cards.
+            .background(if (enabled) c.primary else c.primary.copy(alpha = DisabledAlpha).compositeOver(c.bg))
+            .press(onClick, enabled = enabled).padding(start = Stash.spacing.md, end = Stash.spacing.xl, top = Stash.spacing.xs, bottom = Stash.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Stash.spacing.xs),
     ) {

@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import com.techgv.stash.core.designsystem.component.ClipboardSuggestion
 import com.techgv.stash.core.domain.ChipCounts
 import com.techgv.stash.core.domain.GroupLabel
+import com.techgv.stash.core.domain.OperationBatch
 import com.techgv.stash.core.domain.ShelfFilter
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.StreakState
 import com.techgv.stash.core.domain.SwipeOutcome
 import com.techgv.stash.core.model.ItemId
@@ -41,12 +43,30 @@ data class ShelfState(
     /** The item whose options sheet is open. */
     val menuItem: SavedItem? = null,
     val moreSourcesOpen: Boolean = false,
-    /** The add-link sheet, null while closed. */
+    /** The add-link sheet, null while closed. Its text is [ShelfViewModel.addLinkUrl]. */
     val addLink: AddLinkState? = null,
     val undo: UndoOffer? = null,
     val toast: ShelfToast? = null,
+    /** What is selected while the user selects several links; null otherwise. */
+    val selection: ShelfSelection? = null,
+    /** How many links [selection] covers, also the ones that are not loaded. */
+    val selectedCount: Int = 0,
+    /** The selection is on its way to the archive. */
+    val archiving: Boolean = false,
+    /** It arrived there a moment ago: the button is still Archive, switched off, so a second tap on it does not open Add link. */
+    val justArchived: Boolean = false,
+    /** An Undo is bringing links back. */
+    val undoing: Boolean = false,
+    /** What a command over thousands of links does, once it takes longer than a moment; shown like a toast until it ends. */
+    val working: ShelfToast? = null,
 ) {
     val showGestureTip: Boolean get() = !preferences.gestureTipDismissed
+
+    /** Everything [filter] shows is selected, so "Select all" now selects nothing. */
+    val allSelected: Boolean get() = selection != null && selectedCount == chips.count(filter)
+
+    /** Something is selected, and neither a batch nor an Undo is on its way. */
+    val canArchive: Boolean get() = selection != null && selectedCount > 0 && !archiving && !undoing
 }
 
 /** The nudge banner: [title] is the shortest unread item's title, already capped. */
@@ -55,7 +75,6 @@ data class ShelfNudge(val level: ReminderLevel, val streak: Int, val itemId: Ite
 
 @Immutable
 data class AddLinkState(
-    val url: String = "",
     /** What shared found on the clipboard when the sheet opened; null for nothing (or not answered yet). */
     val clipboard: ClipboardSuggestion? = null,
     val error: AddLinkError? = null,
@@ -63,11 +82,27 @@ data class AddLinkState(
 
 enum class AddLinkError { Empty, NotALink }
 
-/** Undo for the last undoable command on [itemId]; [type] picks the message. A newer offer replaces it. */
+/**
+ * Undo for the last undoable command on [itemId]; [type] picks the message. A newer offer replaces it. For links archived
+ * together it is the [batch] of all [count] of them, and [itemId] is null.
+ */
 @Immutable
-data class UndoOffer(val opId: String, val type: OperationType, val itemId: ItemId)
+data class UndoOffer(val opId: String, val type: OperationType, val itemId: ItemId?, val batch: OperationBatch? = null, val count: Int = 1)
 
-enum class ShelfToast { OpenedInBrowser, BrowserFailed, LinkCopied, AlreadyOnShelf, SaveFailed, ActionFailed }
+@Immutable
+sealed interface ShelfToast {
+    data object OpenedInBrowser : ShelfToast
+    data object BrowserFailed : ShelfToast
+    data object LinkCopied : ShelfToast
+    data object AlreadyOnShelf : ShelfToast
+    data object SaveFailed : ShelfToast
+    data object ActionFailed : ShelfToast
+    data object Archiving : ShelfToast
+    data object BringingBack : ShelfToast
+
+    /** An Undo brought back [back] of [count] links: the others changed since. */
+    data class PartlyBack(val back: Int, val count: Int) : ShelfToast
+}
 
 /** A row of the paged shelf list: a group header, or a card with the swipe outcomes resolved for it. */
 sealed interface ShelfListRow {

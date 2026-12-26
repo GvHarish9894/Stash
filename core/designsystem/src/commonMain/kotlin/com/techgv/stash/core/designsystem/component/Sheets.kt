@@ -135,6 +135,7 @@ import com.techgv.stash.core.resources.menu_mark_unread
 import com.techgv.stash.core.resources.menu_open
 import com.techgv.stash.core.resources.menu_remove
 import com.techgv.stash.core.resources.menu_restore
+import com.techgv.stash.core.resources.menu_select
 import com.techgv.stash.core.resources.menu_share
 import com.techgv.stash.core.resources.sources_sheet_close
 import com.techgv.stash.core.resources.sources_sheet_title
@@ -307,15 +308,19 @@ fun SheetHandle(onClick: () -> Unit, label: String, modifier: Modifier = Modifie
 }
 
 /** Rows of the item options sheet. */
-enum class ItemMenuAction { MarkRead, MarkUnread, Open, Share, CopyLink, Archive, Remove, Restore, Delete }
+enum class ItemMenuAction { MarkRead, MarkUnread, Open, Share, CopyLink, Archive, Remove, Restore, Delete, Select }
 
-/** Handoff sets. Shelf: Mark read/unread, Open, Share, Copy link, Archive, Remove. Archived: Restore, Open, Share, Copy link, Delete forever. */
-fun itemMenuActions(item: SavedItemCardUi): List<ItemMenuAction> = if (item.lifecycle == CardLifecycle.Archived) {
+/**
+ * Handoff sets. Shelf: Mark read/unread, Open, Share, Copy link, Archive, Remove. Archived: Restore, Open, Share, Copy link, Delete forever.
+ * [canSelect] adds Select, before the rows that take the item off the shelf.
+ */
+fun itemMenuActions(item: SavedItemCardUi, canSelect: Boolean = false): List<ItemMenuAction> = if (item.lifecycle == CardLifecycle.Archived) {
     listOf(ItemMenuAction.Restore, ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Delete)
 } else {
-    listOf(
+    listOfNotNull(
         if (item.unread) ItemMenuAction.MarkRead else ItemMenuAction.MarkUnread,
-        ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Archive, ItemMenuAction.Remove,
+        ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Select.takeIf { canSelect },
+        ItemMenuAction.Archive, ItemMenuAction.Remove,
     )
 }
 
@@ -362,6 +367,7 @@ fun ItemActionSheet(
                 ItemMenuAction.Remove -> StashIcons.trash(1.8f) to Res.string.menu_remove
                 ItemMenuAction.Restore -> StashIcons.restore(1.8f) to Res.string.menu_restore
                 ItemMenuAction.Delete -> StashIcons.trash(1.8f) to Res.string.menu_delete
+                ItemMenuAction.Select -> StashIcons.select() to Res.string.menu_select
             }
             val destructive = action == ItemMenuAction.Remove || action == ItemMenuAction.Delete
             val iconColor = when (action) {

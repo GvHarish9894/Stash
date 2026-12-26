@@ -13,6 +13,7 @@ import com.techgv.stash.core.designsystem.WidthClass
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.ChipCounts
 import com.techgv.stash.core.domain.GroupLabel
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.SwipeOutcome
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.ItemId
@@ -56,7 +57,7 @@ class ShelfCardRecompositionUiTest {
                 val paged = remember { list.flatMapLatest { Pager(PagingConfig(pageSize = 30), pagingSourceFactory = it.asPagingSourceFactory()).flow } }
                     .collectAsLazyPagingItems()
                 CompositionLocalProvider(LocalShelfCardTrace provides record) {
-                    ShelfScreen(state.value, paged, WidthClass.Compact, { 10.seconds }, {}, {})
+                    ShelfScreen(state.value, "", paged, WidthClass.Compact, { 10.seconds }, {}, {})
                 }
             }
         }
@@ -74,6 +75,13 @@ class ShelfCardRecompositionUiTest {
         assertEquals(emptyList(), change { copy(toast = ShelfToast.LinkCopied) }, "a toast")
         assertEquals(emptyList(), change { copy(undo = UndoOffer("op-1", OperationType.Archive, ItemId("x"))) }, "an undo bar")
         assertEquals(emptyList(), change { copy(toast = null, undo = null, archiveCount = 7, struckItemId = ItemId("x")) }, "other state")
+
+        // Selecting several links: every card gets its check mark once, then only the card that is tapped composes again.
+        val started = change { copy(selection = ShelfSelection(ids = setOf(fresh.id)), selectedCount = 1) }
+        assertEquals(listOf("compose fresh", "compose older", "compose oldest"), started.sorted(), "selecting starts")
+        assertEquals(listOf("compose older"), change { copy(selection = selection?.with(older.id, true)) }, "a card is tapped")
+        assertEquals(emptyList(), change { copy(selectedCount = 2, archiving = true) }, "the count and the running batch")
+        change { copy(selection = null, archiving = false) }
 
         // The minute tick maps the visible items again, but only the card whose text changed ("5m ago" to "6m ago") recomposes.
         val tick = change { copy(now = now + 1.minutes) }

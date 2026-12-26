@@ -1,0 +1,73 @@
+# Two of three links are selected and archived together, and one Undo brings both back. Then all are selected, one is taken
+# out, and the other two go to the archive.
+appId: com.techgv.stash
+name: select-several
+tags:
+  - select-several
+---
+- runFlow: ../helpers/select-several-seed.yaml
+- longPressOn: "Unread\\..*links\\.invalid/first\\..*"
+- tapOn: "Select"
+- extendedWaitUntil:
+    visible: "1 selected"
+    timeout: 5000
+# The rest of the shelf is off while links are selected.
+- assertNotVisible: "Search your shelf"
+- assertNotVisible: "Add link"
+- tapOn: "Unread\\..*links\\.invalid/second\\..*"
+- extendedWaitUntil:
+    visible: "2 selected"
+    timeout: 5000
+- takeScreenshot: select-several-two
+- tapOn: "Archive"
+- extendedWaitUntil:
+    visible: "Archived 2 links"
+    timeout: 5000
+- takeScreenshot: select-several-archived
+- tapOn: "Undo"
+- extendedWaitUntil:
+    visible: "All · 3"
+    timeout: 5000
+- assertVisible: "Unread\\..*links\\.invalid/first\\..*"
+- assertVisible: "Unread\\..*links\\.invalid/second\\..*"
+# All but one.
+- longPressOn: "Unread\\..*links\\.invalid/third\\..*"
+- tapOn: "Select"
+- extendedWaitUntil:
+    visible: "1 selected"
+    timeout: 5000
+- tapOn: "Select all"
+- extendedWaitUntil:
+    visible: "3 selected"
+    timeout: 5000
+- tapOn: "Unread\\..*links\\.invalid/third\\..*"
+- extendedWaitUntil:
+    visible: "2 selected"
+    timeout: 5000
+- takeScreenshot: select-several-all-but-one
+# The second tap of a double tap comes when the links are gone. It must not open the sheet of Add link, which takes the
+# button's place. On iOS Maestro's two taps are too far apart to be a double tap.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - doubleTapOn: "Archive"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Archive"
+- extendedWaitUntil:
+    visible: "All · 1"
+    timeout: 5000
+- assertVisible: "Add link"
+- assertNotVisible: "Save to shelf"
+- assertVisible: "Unread\\..*links\\.invalid/third\\..*"
+- assertNotVisible: "Unread\\..*links\\.invalid/(first|second)\\..*"
+- assertVisible: "Archive · 2 items.*"
+- tapOn: "Archive"
+- extendedWaitUntil:
+    visible: "Archived\\..*links\\.invalid/first\\..*"
+    timeout: 10000
+- assertVisible: "Archived\\..*links\\.invalid/second\\..*"
+- takeScreenshot: select-several-in-the-archive

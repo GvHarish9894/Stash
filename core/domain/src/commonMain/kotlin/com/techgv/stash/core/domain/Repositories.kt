@@ -49,6 +49,9 @@ interface ItemRepository {
 
     /** How many items [Command.ApplyAutoArchive] would move now, for the settings confirm. */
     suspend fun countAutoArchiveDue(period: AutoArchivePeriod): Int
+
+    /** How many items [selection] covers, which is how many [Command.ArchiveSelection] would archive now. */
+    fun observeSelectedCount(selection: ShelfSelection): Flow<Int>
 }
 
 /**
@@ -100,6 +103,9 @@ sealed interface ReaderResult {
 interface ReaderRepository {
     /** Cached reader text, or fetches, extracts and caches it. */
     suspend fun article(id: ItemId): ReaderResult
+
+    /** The reader text saved on this device, from an earlier open or a download; never uses the network. */
+    suspend fun savedArticle(id: ItemId): ReaderArticle?
 }
 
 interface RecentSearchRepository {

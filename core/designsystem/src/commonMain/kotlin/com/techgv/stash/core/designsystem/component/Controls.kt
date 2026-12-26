@@ -239,3 +239,18 @@ fun DateHeader(label: String, modifier: Modifier = Modifier, leading: ImageVecto
         Box(Modifier.weight(1f).height(1.dp).background(c.outline))
     }
 }
+
+/**
+ * A round check mark: an empty ring, or filled with a check when [checked]. Its rim of surface colour sets it off from any
+ * thumbnail. Decorative: the control it belongs to says its state.
+ */
+@Composable
+fun CheckMark(checked: Boolean, modifier: Modifier = Modifier) {
+    val c = Stash.colors
+    Box(
+        modifier.size(24.dp).background(c.surface, CircleShape).padding(2.dp)
+            .background(if (checked) c.primary else c.surface, CircleShape)
+            .border(2.dp, if (checked) c.primary else c.inputBorder, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { if (checked) Icon(StashIcons.check(3f), null, Modifier.size(14.dp), tint = c.onPrimary) }
+}

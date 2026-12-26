@@ -80,8 +80,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -120,6 +122,7 @@ import com.techgv.stash.core.resources.card_failed_meta
 import com.techgv.stash.core.resources.card_meta_three
 import com.techgv.stash.core.resources.card_meta_two
 import com.techgv.stash.core.resources.card_more_options
+import com.techgv.stash.core.resources.card_not_selected
 import com.techgv.stash.core.resources.common_list_separator
 import com.techgv.stash.core.resources.common_retry
 import kotlinx.coroutines.delay
@@ -245,7 +248,8 @@ private class LayChange(var from: Lay, var to: Lay, var progress: Animatable<Flo
 
 /**
  * The card's semantics, shared by [SavedItemCard] and [SearchResultCard]: one merged node with the spoken label, tap and
- * long-press, and the custom actions (the lifecycle's actions, Retry for failed details, More options).
+ * long-press, and the custom actions (the lifecycle's actions, Retry for failed details, More options). With [checked] set
+ * it is one toggle that says whether it is selected, and has no actions of its own.
  */
 @Composable
 private fun Modifier.cardSemantics(
@@ -256,17 +260,27 @@ private fun Modifier.cardSemantics(
     onRetry: () -> Unit,
     displaced: Boolean = false,
     selected: Boolean = false,
+    checked: Boolean? = null,
 ): Modifier {
     val label = cardAccessibilityLabel(item, text(Res.string.common_list_separator)).resolve()
     val actionLabels = cardActions(item).map { it to stringResource(cardActionLabel(it)!!) }
     val moreLabel = stringResource(Res.string.card_more_options)
     val retryLabel = stringResource(Res.string.common_retry)
+    val notSelected = stringResource(Res.string.card_not_selected)
     return clearAndSetSemantics {
         testTag = "item-${item.id}" // stable selector for UI automation; titles are user data
         cardDisplaced = displaced
         if (selected) this.selected = true
         contentDescription = label
         onClick { onOpen(); true }
+        if (checked != null) {
+            role = Role.Checkbox
+            if (!checked) {
+                this.selected = false
+                stateDescription = notSelected // iOS says nothing for `selected = false`
+            }
+            return@clearAndSetSemantics
+        }
         onLongClick { onMore(); true }
         customActions = actionLabels.map { (outcome, name) -> CustomAccessibilityAction(name) { onAction(outcome); true } } +
             listOfNotNull(
@@ -422,6 +436,8 @@ private fun Modifier.menuKeyOpens(onMore: () -> Unit) = onKeyEvent {
  * - [entrance] plays an arrival ([CardEntrance]); [entranceDelayMillis] delays it (the first-load stagger).
  * - [selected]: the item open in the list-detail reader pane; a 2 dp primary outline (the handoff defines no selected
  *   card, so it borrows the focus ring's colour and the option cards' 2 dp selected border) and `selected` semantics.
+ * - [checked]: not null while the user selects several cards. The card shows a check mark, and the outline and semantics of
+ *   [selected] follow it. Swipes, Retry and the Options action are off; let [onOpen] and [onMore] both toggle it.
  * - Keyboard and switch access: an Options action follows the card in focus order, and the Menu key opens [onMore].
  * - [tearing] plays the page tear of Remove from the item menu (toward the start edge, then the card's height
  *   collapses; [CardMotion.TEAR]) and then calls [onTorn] once: remove the item there. Setting it back to false shows
@@ -447,6 +463,7 @@ fun SavedItemCard(
     tearing: Boolean = false,
     onTorn: () -> Unit = {},
     selected: Boolean = false,
+    checked: Boolean? = null,
 ) {
     val c = Stash.colors
     val s = Stash.spacing
@@ -528,6 +545,8 @@ fun SavedItemCard(
     val tileAlpha by animateFloatAsState(if (read) 0.55f else 1f, motionSpec(tween(StashMotion.READ_STYLE)))
     val shimmer = shimmerPhase(item.metadata == MetadataState.Pending)
     val cardShape = RoundedCornerShape(r.card)
+    val selecting = checked != null
+    val outlined = checked ?: selected
 
     LongPress480 {
         Box(
@@ -559,7 +578,7 @@ fun SavedItemCard(
                 )
                 .menuKeyOpens(onMore),
         ) {
-          Box(Modifier.cardSemantics(item, onOpen, onAction, onMore, onRetry, displaced = dragging, selected = selected)) {
+          Box(Modifier.cardSemantics(item, onOpen, onAction, onMore, onRetry, displaced = dragging, selected = outlined, checked = checked)) {
             revealed?.let { (act, towardEnd) ->
                 SwipeActionBackground(act, { abs(dx.value) / threshold }, towardEnd, Modifier.matchParentSize())
             }
@@ -581,8 +600,13 @@ fun SavedItemCard(
                     }
                     .focusRing(cardShape, inset = true)
                     .background(c.surface)
-                    .border(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.outline, cardShape)
-                    .pointerInput(startAction, endAction, rtl, fixedLeftRight, reduceMotion) {
+                    .border(if (outlined) 2.dp else 1.dp, if (outlined) c.primary else c.outline, cardShape)
+                    .pointerInput(startAction, endAction, rtl, fixedLeftRight, reduceMotion, selecting) {
+                        if (selecting) {
+                            // Moves nothing, but is still a swipe: left alone, it would end as a tap and toggle the card.
+                            detectHorizontalDragGestures { change, _ -> change.consume() }
+                            return@pointerInput
+                        }
                         detectHorizontalDragGestures(
                             onDragStart = { raw[0] = 0f; crossed[0] = false },
                             onHorizontalDrag = { change, drag ->
@@ -628,7 +652,7 @@ fun SavedItemCard(
                             style = titleStyle.copy(fontSize = lay.titleFs.sp, lineHeight = lay.titleLh.sp),
                         )
                         if (item.metadata == MetadataState.Failed) {
-                            FailedMeta(item.siteName, onRetry)
+                            FailedMeta(item.siteName, onRetry, enabled = !selecting)
                         } else {
                             MetaLine(
                                 item,
@@ -644,9 +668,10 @@ fun SavedItemCard(
                     }
                 }
                 UnreadDot(item.unread, Modifier.align(Alignment.TopEnd).padding(top = s.sm, end = 10.dp))
+                if (checked != null) CheckMark(checked, Modifier.align(Alignment.TopStart).padding(s.xxs))
             }
           }
-            CardOptionsButton(item.title, onMore, Modifier.align(Alignment.BottomEnd).padding(end = s.xs, bottom = s.xs))
+            if (!selecting) CardOptionsButton(item.title, onMore, Modifier.align(Alignment.BottomEnd).padding(end = s.xs, bottom = s.xs))
         }
     }
 }
@@ -811,14 +836,15 @@ fun MetaLine(item: SavedItemCardUi, modifier: Modifier = Modifier) {
     }
 }
 
-/** "site · Couldn't load details · Retry" with a 48 dp-tall Retry text button. */
+/** "site · Couldn't load details · Retry" with a 48 dp-tall Retry text button; only text when not [enabled], so a tap reaches the card. */
 @Composable
-private fun FailedMeta(siteName: String, onRetry: () -> Unit) {
+private fun FailedMeta(siteName: String, onRetry: () -> Unit, enabled: Boolean = true) {
     val c = Stash.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Stash.spacing.xxs)) {
         Txt(stringResource(Res.string.card_failed_meta, middleEllipsis(siteName)), Stash.type.meta, c.inkFaded, Modifier.weight(1f, fill = false), maxLines = 1)
-        Box(Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = onRetry), contentAlignment = Alignment.Center) {
-            Txt(stringResource(Res.string.common_retry), Stash.type.labelSmall, c.primary)
+        val button = if (enabled) Modifier.focusRing().clickable(role = Role.Button, onClick = onRetry) else Modifier
+        Box(Modifier.heightIn(min = 48.dp).then(button), contentAlignment = Alignment.Center) {
+            Txt(stringResource(Res.string.common_retry), Stash.type.labelSmall, if (enabled) c.primary else c.inkFaded)
         }
     }
 }
