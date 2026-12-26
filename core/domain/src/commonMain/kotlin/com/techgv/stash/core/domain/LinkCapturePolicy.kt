@@ -27,7 +27,7 @@ sealed interface ManualLink {
 
 /** Turns shared text or a typed link into a clean URL, its dedupe key and what can be guessed from the host. */
 object LinkCapturePolicy {
-    private const val MAX_TITLE = 500
+    internal const val MAX_TITLE = 500
 
     // Full-width punctuation and brackets end a URL: CJK text often puts them right after a link with no space.
     private val urlInText = Regex("""https?://[^\s<>"。，、；：！？（）【】「」『』]+""", RegexOption.IGNORE_CASE)
@@ -99,6 +99,10 @@ object LinkCapturePolicy {
         return captured(parts, provisionalTitle(payload))
     }
 
+    /** Every http(s) URL in [text] that parses, cleaned like a shared link, in order and once per dedupe key. */
+    fun linksIn(text: String): List<String> =
+        urlInText.findAll(text).mapNotNull { clean(trimTrailing(it.value)) }.distinctBy(::canonical).map { it.toString() }.toList()
+
     /** Validates a typed link. Input without a scheme, such as `example.com/x`, gets https. */
     fun validateManual(input: String): ManualLink {
         val value = input.trim()
@@ -108,6 +112,10 @@ object LinkCapturePolicy {
         val parts = clean(withScheme) ?: return ManualLink.NotALink
         return ManualLink.Valid(captured(parts, title = null))
     }
+
+    /** A URL on its own, as an import file lists it, with the title the file gives it. Null when it is not an http(s) URL. */
+    fun captureUrl(url: String, title: String?): LinkCapture.Captured? =
+        clean(url)?.let { captured(it, title?.trim()?.ifEmpty { null }?.take(MAX_TITLE)) }
 
     /**
      * The dedupe key: redirects unwrapped, tracking params and user info dropped, scheme and host lowercase, no default

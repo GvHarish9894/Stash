@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +51,12 @@ import androidx.paging.PagingConfig
 import androidx.paging.testing.asPagingSourceFactory
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.techgv.stash.core.designsystem.WidthClass
+import com.techgv.stash.core.designsystem.component.BottomSheet
 import com.techgv.stash.core.designsystem.component.ClipboardSuggestion
 import com.techgv.stash.core.designsystem.component.ItemMenuAction
+import com.techgv.stash.core.designsystem.component.Txt
+import com.techgv.stash.core.designsystem.component.WindowSheet
+import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.ChipCounts
 import com.techgv.stash.core.domain.DayMark
@@ -135,6 +140,8 @@ class ShelfScreenUiTest {
         fontScale: Float = 1f,
         manualClock: Boolean = false,
         reduceMotion: Boolean = true,
+        addLinkUrl: String = "",
+        detailPane: (@Composable () -> Unit)? = null,
         block: ComposeUiTest.(Harness) -> Unit,
     ) = runComposeUiTest {
         val harness = Harness(state)
@@ -150,8 +157,8 @@ class ShelfScreenUiTest {
                     harness.paged = paged
                     Box(if (fontScale > 1f) Modifier.width(390.dp).fillMaxHeight() else Modifier.fillMaxSize()) {
                         ShelfScreen(
-                            harness.state.value, paged, widthClass, { undoTimeout }, {}, { harness.intents += it },
-                            selectedItemId = harness.selected, settleItemId = harness.settle,
+                            harness.state.value, addLinkUrl, paged, widthClass, { undoTimeout }, {}, { harness.intents += it },
+                            detailPane = detailPane, selectedItemId = harness.selected, settleItemId = harness.settle,
                         )
                     }
                 }
@@ -345,6 +352,23 @@ class ShelfScreenUiTest {
         archive.assertIsFocused()
     }
 
+    @Test
+    fun aSheetOfTheDetailPaneCoversTheShelfAndNeverStandsBesideOneOfTheShelfs() = shelfTest(
+        widthClass = WidthClass.Expanded,
+        detailPane = { WindowSheet(open = true) { open -> BottomSheet(open, {}, paneTitle = "Of the pane") { Txt("Inside", Stash.type.body) } } },
+    ) { h ->
+        onNode(hasPaneTitle("Of the pane")).assertExists()
+        onNodeWithTag("item-a").assertDoesNotExist()
+        // The shelf's sheet can still come up, for example from a long press that began before.
+        update(h) { copy(menuItem = itemA) }
+        onNode(hasPaneTitle("Item options")).assertExists()
+        onNode(hasPaneTitle("Of the pane")).assertDoesNotExist()
+        update(h) { copy(menuItem = null) }
+        onNode(hasPaneTitle("Item options")).assertDoesNotExist()
+        onNode(hasPaneTitle("Of the pane")).assertExists()
+        onNodeWithTag("item-a").assertDoesNotExist()
+    }
+
     // ---- undo -------------------------------------------------------------------------------------------------
 
     @Test
@@ -428,7 +452,8 @@ class ShelfScreenUiTest {
 
     @Test
     fun addLinkSheetSuggestsTheClipboardAndReportsErrors() = shelfTest(
-        state = baseState.copy(addLink = AddLinkState("not a link", ClipboardSuggestion.Visible("https://x.example/y"), AddLinkError.NotALink)),
+        state = baseState.copy(addLink = AddLinkState(ClipboardSuggestion.Visible("https://x.example/y"), AddLinkError.NotALink)),
+        addLinkUrl = "not a link",
     ) { h ->
         onNode(hasPaneTitle("Add a link")).assertExists()
         onNodeWithText("https://x.example/y", useUnmergedTree = true).assertExists()

@@ -296,6 +296,25 @@ class MetadataUpdaterTest {
     }
 
     @Test
+    fun metadataThatArrivesWhileTheUserReadsKeepsTheProgress() = runTest {
+        for (answer in listOf(page, TestData.status(HttpStatusCode.NotFound))) {
+            val data = TestData(this)
+            data.save("https://example.com/post")
+            data.network = { request ->
+                data.bus.dispatch(Command.SaveReadProgress(id, 0.4f))
+                answer(request)
+            }
+
+            data.metadata.fetch(id)
+
+            val item = data.item("id-1")!!
+            assertEquals(false, item.fetchStatus == FetchStatus.Pending, "the fetch wrote the row after the progress")
+            assertEquals(0.4f, item.readProgress)
+            data.close()
+        }
+    }
+
+    @Test
     fun metadataForAnItemArchivedMeanwhileKeepsItArchived() = runTest {
         val data = TestData(this)
         data.save("https://example.com/post")

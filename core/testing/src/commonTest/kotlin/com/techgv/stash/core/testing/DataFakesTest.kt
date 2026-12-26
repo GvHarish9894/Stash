@@ -89,6 +89,22 @@ class DataFakesTest {
     }
 
     @Test
+    fun busKeepsTheReadingProgressLikeTheDataLayer() = runTest {
+        val bus = FakeCommandBus(FakeItemRepository(fixture))
+        val before = bus.items.get(ItemId("b"))
+
+        val results = listOf("b" to 0.4f, "b" to 0.4f, "e" to 0.4f, "missing" to 0.4f)
+            .map { (id, share) -> bus.dispatch(Command.SaveReadProgress(ItemId(id), share)) }
+
+        assertEquals(listOf<DispatchResult>(DispatchResult.Done(1), DispatchResult.Done(0), DispatchResult.Done(0), DispatchResult.Done(0)), results)
+        assertEquals(before?.copy(readProgress = 0.4f), bus.items.get(ItemId("b")))
+        assertNull(bus.items.get(ItemId("e"))?.readProgress, "deleted")
+        assertTrue(bus.operations.isEmpty())
+        bus.dispatch(Command.SaveReadProgress(ItemId("b"), 1f))
+        assertEquals(before, bus.items.get(ItemId("b")), "finished")
+    }
+
+    @Test
     fun undoRestoresWhatTheCommandChanged() = runTest {
         val bus = FakeCommandBus(FakeItemRepository(fixture))
         val before = bus.items.get(ItemId("a"))

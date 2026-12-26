@@ -71,6 +71,14 @@ object StashIcons {
     fun external(s: Float = 1.8f) = get("ext", s, "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5", mirror = true)
     fun copy(s: Float = 1.8f) = get("copy", s, rect(8f, 8f, 12f, 12f, 2f), "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3")
 
+    // Playing sound: these never mirror, as on every player.
+    fun listen(s: Float = 1.8f) = get("listen", s, "M4 15v-3a8 8 0 0 1 16 0v3", rect(3f, 14f, 4f, 6f, 1.5f), rect(17f, 14f, 4f, 6f, 1.5f))
+    fun play(s: Float = 1.8f) = get("play", s, "M8 5l11 7-11 7z")
+    fun pause(s: Float = 2.4f) = get("pause", s, "M9 5v14M15 5v14")
+    fun previous(s: Float = 1.8f) = get("previous", s, "M18 5l-10 7 10 7zM5 5v14")
+    fun next(s: Float = 1.8f) = get("next", s, "M6 5l10 7-10 7zM19 5v14")
+    fun stop(s: Float = 1.8f) = get("stop", s, rect(6f, 6f, 12f, 12f, 2f))
+
     const val FLAME = "M12 1.8c1.9 2.3 2.8 4 2.8 5.4A2.8 2.8 0 0 1 12 10a2.8 2.8 0 0 1-2.8-2.8c0-1.4.9-3.1 2.8-5.4z"
     const val FLAME_CORE = "M12 5c.9 1.1 1.3 1.9 1.3 2.6a1.3 1.3 0 0 1-2.6 0c0-.7.4-1.5 1.3-2.6z"
 }

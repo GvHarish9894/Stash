@@ -56,7 +56,7 @@ class ShelfCardRecompositionUiTest {
                 val paged = remember { list.flatMapLatest { Pager(PagingConfig(pageSize = 30), pagingSourceFactory = it.asPagingSourceFactory()).flow } }
                     .collectAsLazyPagingItems()
                 CompositionLocalProvider(LocalShelfCardTrace provides record) {
-                    ShelfScreen(state.value, paged, WidthClass.Compact, { 10.seconds }, {}, {})
+                    ShelfScreen(state.value, "", paged, WidthClass.Compact, { 10.seconds }, {}, {})
                 }
             }
         }

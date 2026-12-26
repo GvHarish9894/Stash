@@ -75,8 +75,10 @@ import com.techgv.stash.core.designsystem.component.EmptyState
 import com.techgv.stash.core.designsystem.component.FilterChip
 import com.techgv.stash.core.designsystem.component.GestureTip
 import com.techgv.stash.core.designsystem.component.ItemActionSheet
+import com.techgv.stash.core.designsystem.component.LocalPaneSheetHost
 import com.techgv.stash.core.designsystem.component.MoreSourcesSheet
 import com.techgv.stash.core.designsystem.component.NudgeBanner
+import com.techgv.stash.core.designsystem.component.PaneSheetHost
 import com.techgv.stash.core.designsystem.component.SavedItemCard
 import com.techgv.stash.core.designsystem.component.SearchPill
 import com.techgv.stash.core.designsystem.component.SourceChipUi
@@ -151,17 +153,19 @@ private val ShelfPaneWidth = 400.dp
 private val PhoneLandscapeMaxHeight = 480.dp
 
 /**
- * Home. Stateless: [state] and the paged [rows] from [ShelfViewModel], [onIntent] for every action. [undoTimeout] is
- * asked each time an undo bar appears; [onRefresh] runs while the pull-to-refresh indicator shows. Medium width centres
+ * Home. Stateless: [state] and the paged [rows] from [ShelfViewModel], [onIntent] for every action. [addLinkUrl] is the
+ * Add-link field's text, kept apart from [state] so typing never waits on a flow. [undoTimeout] is asked each time an undo
+ * bar appears; [onRefresh] runs while the pull-to-refresh indicator shows. Medium width centres
  * a 640 dp column (two columns for large-image cards). With a [detailPane] (expanded windows) the shelf is a 400 dp pane
- * beside it, and the shelf's sheets and their scrim cover both panes; under a sheet the detail pane leaves the
- * accessibility tree and its back handlers pause. [selectedItemId] is the item open in that pane (its card shows
+ * beside it, and a sheet of either pane covers both with its scrim, one sheet at a time; under it the panes leave the
+ * accessibility tree and the detail pane's back handlers pause. [selectedItemId] is the item open in that pane (its card shows
  * selected); [settleItemId] is the item whose reader just closed (its card settles).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun ShelfScreen(
     state: ShelfState,
+    addLinkUrl: String,
     rows: LazyPagingItems<ShelfListRow>,
     widthClass: WidthClass,
     undoTimeout: () -> Duration,
@@ -175,6 +179,8 @@ fun ShelfScreen(
     val c = Stash.colors
     val column = if (widthClass == WidthClass.Medium) Modifier.contentWidth() else Modifier.fillMaxWidth()
     val sheetOpen = state.menuItem != null || state.moreSourcesOpen || state.addLink != null
+    val paneSheet = remember { PaneSheetHost() }
+    val covered = sheetOpen || paneSheet.open
     // Deprecated for NavigationEventHandler, whose artifact is not in the catalog; shared's App uses the same.
     @Suppress("DEPRECATION")
     BackHandler(enabled = sheetOpen) {
@@ -191,7 +197,7 @@ fun ShelfScreen(
     Box(modifier.fillMaxSize().background(c.bg)) {
         // While a sheet is open everything underneath leaves the accessibility tree and keyboard focus; closing it
         // returns focus to the opener (handoff).
-        Row(Modifier.fillMaxSize().coveredByModal(sheetOpen)) {
+        Row(Modifier.fillMaxSize().coveredByModal(covered)) {
             Box(pane) {
                 ShelfList(state, rows, widthClass, column, onRefresh, onIntent, selectedItemId, settleItemId)
                 Box(Modifier.align(Alignment.BottomCenter).then(column), contentAlignment = Alignment.BottomEnd) {
@@ -204,11 +210,15 @@ fun ShelfScreen(
             }
             if (detailPane != null) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.outline))
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(enabled = !sheetOpen)) {
+                CompositionLocalProvider(
+                    LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(enabled = !covered),
+                    LocalPaneSheetHost provides paneSheet,
+                ) {
                     Box(Modifier.weight(1f).fillMaxHeight()) { detailPane() }
                 }
             }
         }
+        paneSheet.Sheet(open = paneSheet.open && !sheetOpen)
 
         val menuCard = state.menuItem?.toCardUi(state.now, state.zone)
         ItemActionSheet(
@@ -225,7 +235,7 @@ fun ShelfScreen(
         val add = rememberLast(state.addLink)
         AddLinkSheet(
             visible = state.addLink != null,
-            url = add?.url.orEmpty(),
+            url = addLinkUrl,
             onUrlChange = { onIntent(ShelfIntent.AddLinkUrlChanged(it)) },
             clipboard = add?.clipboard,
             error = when (add?.error) {

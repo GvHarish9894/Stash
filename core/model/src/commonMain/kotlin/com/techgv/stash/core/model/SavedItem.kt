@@ -25,6 +25,8 @@ data class SavedItem(
     val deletedAt: Instant?,
     val fetchStatus: FetchStatus,
     val updatedAt: Instant,
+    /** How far the article was read when it was last left, 0..1 (`ReadProgress`); null when not started or finished. */
+    val readProgress: Float? = null,
 ) {
     /** Derived from the timestamps; deleted wins over archived, archived over read. */
     val lifecycle: ItemLifecycle

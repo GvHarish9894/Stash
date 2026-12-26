@@ -5,3 +5,6 @@ flows:
   - "ios/*"
 excludeTags:
   - resize # two-part flows driven by `scripts/e2e.sh android-resize`
+  - export-import # driven by `scripts/e2e.sh android-export-import` and `ios-export-import`
+  - upgrade # two-part flows driven by `scripts/e2e.sh android-upgrade` and `ios-upgrade`
+  - import-other-apps # driven by `scripts/e2e.sh android-import-other-apps` and `ios-import-other-apps`
