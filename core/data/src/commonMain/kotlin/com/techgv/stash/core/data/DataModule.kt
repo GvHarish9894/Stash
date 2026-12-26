@@ -49,5 +49,6 @@ val dataModule: Module = module {
     single<ReaderRepository> { StashReaderRepository(get(), get(), get()) }
     single<RecentSearchRepository> { StashRecentSearchRepository(get(), get()) }
     single { MetadataUpdater(get(), get(), get(), get(), get()) }
-    single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { ArticleDownloader(get(), get(), get(), get(), get()) }
+    single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

@@ -7,4 +7,10 @@ package com.techgv.stash.core.platform
  */
 interface Connectivity {
     fun isOnline(): Boolean
+
+    /**
+     * Whether that connection is also free to use: Android `NET_CAPABILITY_NOT_METERED`, iOS neither expensive nor in
+     * Low Data Mode. False without a connection, so a caller that may only use an unmetered network needs no other check.
+     */
+    fun isUnmetered(): Boolean
 }

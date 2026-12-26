@@ -151,6 +151,7 @@ class SettingsViewModelTest {
             SettingsIntent.SetMarkReadOnOpen(false) to base.copy(markReadOnOpen = false),
             SettingsIntent.SetReaderModeDefault(true) to base.copy(readerModeDefault = true),
             SettingsIntent.SetOpenLinksIn(OpenLinksIn.Browser) to base.copy(openLinksIn = OpenLinksIn.Browser),
+            SettingsIntent.SetSaveArticlesOffline(false) to base.copy(saveArticlesOffline = false),
             SettingsIntent.SetDailyReminder(false) to base.copy(dailyReminder = false),
             SettingsIntent.SetReminderTime(ReminderTime.Evening) to base.copy(reminderTime = ReminderTime.Evening),
             SettingsIntent.SetStreakSaver(false) to base.copy(streakSaver = false),

@@ -229,6 +229,16 @@ class SettingsScreenUiTest {
         assertEquals(listOf<SettingsIntent>(SettingsIntent.SetReduceMotion(true)), intents)
     }
 
+    @Test
+    fun saveArticlesForOfflineIsASwitchThatStartsOn() = runComposeUiTest {
+        val intents = show()
+        val row = reveal(hasText("Save articles for offline") and isToggleable() and inSection(SettingsSection.Reading))
+        row.assertIsOn().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(hasText("Downloads the text of your newest unread links on Wi-Fi"))
+            .performClick()
+        assertEquals(listOf<SettingsIntent>(SettingsIntent.SetSaveArticlesOffline(false)), intents)
+    }
+
     // ---- streak and reminders --------------------------------------------------------------------------------
 
     @Test

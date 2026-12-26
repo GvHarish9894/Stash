@@ -33,6 +33,7 @@ class StashSync internal constructor(
     private val inbox: ShareInbox,
     private val bus: StashCommandBus,
     private val metadata: MetadataUpdater,
+    private val downloader: ArticleDownloader,
     private val database: StashDatabase,
     private val settings: SettingsRepository,
     private val clock: Clock,
@@ -55,7 +56,8 @@ class StashSync internal constructor(
      * republish the widget, schedule the next `DailyMaintenance`. Then fetch metadata for pending items, least recently
      * attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
      * steps, and the fetching one reads the pending list again when its pass ends, skipping the items it already
-     * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up.
+     * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. The
+     * call that fetched then downloads articles for reading offline ([downloadArticles]).
      */
     suspend fun onForeground() {
         running.withLock {
@@ -76,14 +78,17 @@ class StashSync internal constructor(
             }
             isolated { jobs.schedule(BackgroundJob.DailyMaintenance) }
         }
-        fetchPending()
+        if (fetchPending()) isolated { downloadArticles() }
     }
 
-    private suspend fun fetchPending() {
+    /** False when another catch-up is fetching: it fetches this call's items too. */
+    private suspend fun fetchPending(): Boolean {
+        var fetched = false
         fetchRequested = true
         val attempted = HashSet<String>()
         // Checked again after unlocking: a call that failed tryLock just before the unlock left its request to us.
         while (fetchRequested && fetching.tryLock()) {
+            fetched = true
             try {
                 while (fetchRequested) {
                     fetchRequested = false
@@ -93,10 +98,17 @@ class StashSync internal constructor(
                 fetching.unlock()
             }
         }
+        return fetched
     }
 
     /** The `FetchMetadata(itemId)` job: retry with backoff when this returns [MetadataFetchOutcome.RetryLater]. */
     suspend fun fetchMetadata(id: ItemId): MetadataFetchOutcome = metadata.fetch(id)
+
+    /**
+     * The `DownloadArticles` job: saves the text of the newest unread links that have none yet, on an unmetered network
+     * and while the user's switch is on. False when it stopped early or could not start: run it again later.
+     */
+    suspend fun downloadArticles(): Boolean = downloader.run()
 
     /** Pull to refresh: every failed item goes back to pending with a fresh set of attempts and is fetched now. */
     suspend fun refetchFailedMetadata() {

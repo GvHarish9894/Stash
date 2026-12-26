@@ -1,0 +1,34 @@
+# A link shared from Chrome while Stash is closed can be read in airplane mode. The device is offline before Stash is
+# opened again, so only the job that ran in the background can have saved the article.
+appId: com.techgv.stash
+name: android-offline-share
+tags:
+  - android
+  - offline-reading
+onFlowComplete: # also when a step fails
+  - setAirplaneMode: disabled
+---
+- runFlow: ../helpers/launch.yaml
+- stopApp
+- openLink:
+    link: "https://en.wikipedia.org/wiki/Bookbinding"
+    browser: true
+- extendedWaitUntil:
+    visible: "Bookbinding"
+    timeout: 30000
+- tapOn:
+    id: "com.android.chrome:id/menu_button" # its label changes when Chrome has an update
+- tapOn: "Share…"
+- tapOn: "Stash"
+- assertVisible: "Tucked into your shelf"
+- runFlow: ../helpers/wait-for-download.yaml
+- setAirplaneMode: enabled
+- stopApp: com.android.chrome
+- launchApp:
+    stopApp: false
+- tapOn: "Unread. Bookbinding - Wikipedia.*"
+- extendedWaitUntil:
+    visible: "You’re offline. Showing the saved copy."
+    timeout: 15000
+- assertVisible: "Bookbinding is the process of assembling a book.*"
+- takeScreenshot: offline-share-saved-copy
