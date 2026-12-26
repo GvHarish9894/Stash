@@ -193,15 +193,16 @@ jobs:
         run: |
           pip install -q --break-system-packages pillow==13.0.0
           npm install -g --silent @anthropic-ai/claude-code@2.1.352
-          # bubblewrap hides other processes, and so the key, from the commands a tester runs. Ubuntu stops it from
-          # doing that by default: allow it for this one program.
-          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap > /dev/null
+          # bubblewrap hides other processes, and so the key, from the commands a tester runs, and needs socat here.
+          # Ubuntu stops bubblewrap from doing that by default: allow it for this one program.
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap socat > /dev/null
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
             'profile bwrap /usr/bin/bwrap flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/bwrap > /dev/null
           sudo apparmor_parser -r /etc/apparmor.d/bwrap
       # Runs one command the way a tester does, with a dummy key and a stand-in for the model. The job stops here,
       # before the real key is used, when that command finds the dummy in any process or in the settings folder.
       - name: Check that tester commands cannot see the key
+        id: key-check
         timeout-minutes: 3
         env:
           ANTHROPIC_API_KEY: sk-ant-dummy
@@ -217,7 +218,7 @@ jobs:
           chmod +x "$HOME/adb"
           # Proves that the check can fail: unprotected, the dummy is found in the parent process.
           env -u ANTHROPIC_API_KEY "$HOME/adb"
-          if [ "$(cat key-check)" != seen ]; then echo fail; exit 1; fi
+          if [ "$(cat key-check)" != seen ]; then echo "fail: check broken"; exit 1; fi
           rm key-check
           python3 - <<'EOF' &
           import http.server, json
@@ -247,10 +248,11 @@ jobs:
           PATH="$HOME:$PATH" timeout 120 claude -p check --model sonnet --max-turns 3 --tools Bash \
             --allowedTools 'Bash(adb:*)' > /dev/null 2>&1 || true
           kill $!
-          # No answer is a failure too: the command never ran.
-          if [ "$(cat key-check 2> /dev/null)" != hidden ]; then echo fail; exit 1; fi
-          rm key-check
-          echo pass
+          case "$(cat key-check 2> /dev/null)" in
+            hidden) rm key-check; echo pass ;;
+            seen) echo "fail: key visible"; exit 1 ;;
+            *) echo "fail: command never ran"; exit 1 ;;
+          esac
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -283,7 +285,7 @@ jobs:
           script: bash scripts/android/run_agent.sh
       # The artifact is public: drop any file that holds the key, upload the rest and fail the job.
       - name: Collect the results
-        if: always()
+        if: always() && steps.key-check.outcome == 'success' # the real key is not loaded after a failed check
         env:
           KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
