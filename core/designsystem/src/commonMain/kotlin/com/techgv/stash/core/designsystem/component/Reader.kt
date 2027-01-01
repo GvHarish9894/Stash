@@ -31,6 +31,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.focus.FocusRequester
@@ -64,6 +65,8 @@ import com.techgv.stash.core.designsystem.theme.StashMotion
 import com.techgv.stash.core.designsystem.theme.motionSpec
 import com.techgv.stash.core.model.ReaderArticle
 import com.techgv.stash.core.model.ReaderBlock
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.RichSpan
 import com.techgv.stash.core.model.RichText
 import com.techgv.stash.core.resources.Res
@@ -78,6 +81,7 @@ import com.techgv.stash.core.resources.reader_mode_glyph
 import com.techgv.stash.core.resources.reader_ornament
 import com.techgv.stash.core.resources.reader_smaller
 import com.techgv.stash.core.resources.reader_smaller_label
+import com.techgv.stash.core.resources.reader_text_options
 import org.jetbrains.compose.resources.stringResource
 
 /** Reader text column max width on medium and expanded windows (handoff). */
@@ -149,10 +153,12 @@ fun ReaderTopBar(
 
 /**
  * Reader mode on parchment: kicker (site · minutes, uppercase), headline, italic standfirst, ❦ rule, then the article
- * blocks at [textStep] (0..3), with the floating A− / A+ group at the bottom end. With no blocks yet it draws skeleton
- * lines (the reader skeleton). [length] replaces the kicker's "N min read" (e.g. "18 min video"); [footnote] is an
- * optional line under the body. Links in the text call [onLinkClick] with their URL. [image] draws image blocks (the
- * reader feature loads them); without it an image shows its alt text. The text can be selected and copied.
+ * blocks at [textStep] (0..3), with the floating group at the bottom end: A− / A+ and "Text options", which calls
+ * [onTextOptions]. With no blocks yet it draws skeleton lines (the reader skeleton). [length] replaces the kicker's
+ * "N min read" (e.g. "18 min video"); [footnote] is an optional line under the body. Links in the text call
+ * [onLinkClick] with their URL. [image] draws image blocks (the reader feature loads them); without it an image shows
+ * its alt text. The text can be selected and copied. [font] sets the headline and the text, [lineSpacing] the text
+ * only; the kicker and code keep their fonts. [ProvideReaderColors] around it sets the page's colours.
  */
 @Composable
 fun ReaderModeView(
@@ -164,15 +170,24 @@ fun ReaderModeView(
     footnote: String? = null,
     onLinkClick: (String) -> Unit = {},
     image: (@Composable (ReaderBlock.Image) -> Unit)? = null,
+    font: ReaderFont = ReaderFont.Serif,
+    lineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
+    onTextOptions: () -> Unit = {},
 ) {
     val c = Stash.colors
     val type = Stash.type
+    val sans = Stash.fonts.inter.takeIf { font == ReaderFont.Sans }
+    val spacing = lineSpacing.scale
     val step = textStep.coerceIn(0, READER_TEXT_STEPS - 1)
     val head by animateIntAsState(type.readerHead[step].fontSize.value.toInt(), motionSpec(tween(StashMotion.SELECT)))
     val body by animateIntAsState(type.readerBody[step].fontSize.value.toInt(), motionSpec(tween(StashMotion.SELECT)))
-    val headStyle = type.readerHead[step].let { it.copy(fontSize = head.sp, lineHeight = (it.lineHeight.value * head / it.fontSize.value).sp) }
-    val bodyStyle = type.readerBody[step].let { it.copy(fontSize = body.sp, lineHeight = (it.lineHeight.value * body / it.fontSize.value).sp) }
-    val gap = (16 + 2 * step).dp
+    val headStyle = type.readerHead[step].let {
+        it.copy(fontFamily = sans ?: it.fontFamily, fontSize = head.sp, lineHeight = (it.lineHeight.value * head / it.fontSize.value).sp)
+    }
+    val bodyStyle = type.readerBody[step].let {
+        it.copy(fontFamily = sans ?: it.fontFamily, fontSize = body.sp, lineHeight = (it.lineHeight.value * spacing * body / it.fontSize.value).sp)
+    }
+    val gap = (16 + 2 * step).dp * spacing
     Box(modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             SelectionContainer {
@@ -208,6 +223,7 @@ fun ReaderModeView(
                 .graphicsLayer { shadowElevation = 16f; shape = CircleShape; clip = true }
                 .background(c.surface).border(1.dp, c.outline, CircleShape).padding(Stash.spacing.xxs),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             SizeButton(stringResource(Res.string.reader_smaller), 14.sp, stringResource(Res.string.reader_smaller_label)) {
                 onTextStepChange((step - 1).coerceAtLeast(0))
@@ -215,9 +231,20 @@ fun ReaderModeView(
             SizeButton(stringResource(Res.string.reader_larger), 19.sp, stringResource(Res.string.reader_larger_label)) {
                 onTextStepChange((step + 1).coerceAtMost(READER_TEXT_STEPS - 1))
             }
+            FloatingButton(stringResource(Res.string.reader_text_options), onTextOptions) {
+                Icon(StashIcons.sliders(), null, Modifier.size(20.dp), tint = c.ink)
+            }
         }
     }
 }
+
+/** Of the text's own line height, about 1.53 times the font size: tight makes it about 1.35 times, loose about 1.8. */
+private val ReaderLineSpacing.scale: Float
+    get() = when (this) {
+        ReaderLineSpacing.Tight -> 0.88f
+        ReaderLineSpacing.Normal -> 1f
+        ReaderLineSpacing.Loose -> 1.18f
+    }
 
 @Composable
 private fun ReaderBlockView(
@@ -228,10 +255,16 @@ private fun ReaderBlockView(
 ) {
     val c = Stash.colors
     when (block) {
-        is ReaderBlock.Heading -> Text(
-            block.text.annotated(c.primary, links), Modifier.semantics { heading() }, color = c.ink,
-            style = bodyStyle.copy(fontWeight = FontWeight.Bold, fontSize = bodyStyle.fontSize * (if (block.level <= 2) 1.25f else 1.1f)),
-        )
+        is ReaderBlock.Heading -> {
+            val size = bodyStyle.fontSize * (if (block.level <= 2) 1.25f else 1.1f)
+            Text(
+                block.text.annotated(c.primary, links), Modifier.semantics { heading() }, color = c.ink,
+                // At least 1.2 times its own size: tight spacing would push the lines of a wrapped heading into each other.
+                style = bodyStyle.copy(
+                    fontWeight = FontWeight.Bold, fontSize = size, lineHeight = maxOf(bodyStyle.lineHeight.value, size.value * 1.2f).sp,
+                ),
+            )
+        }
         is ReaderBlock.Paragraph -> Text(block.text.annotated(c.primary, links), color = c.ink, style = bodyStyle)
         is ReaderBlock.Quote -> Text(
             block.text.annotated(c.primary, links),
@@ -276,10 +309,15 @@ fun SkeletonLines(color: Color, widths: List<Float>, height: Int = 9, gap: Int =
 }
 
 @Composable
-private fun SizeButton(text: String, size: TextUnit, label: String, onClick: () -> Unit) {
+private fun SizeButton(text: String, size: TextUnit, label: String, onClick: () -> Unit) =
+    FloatingButton(label, onClick) { Txt(text, Stash.type.readerSizeButton.copy(fontSize = size), Stash.colors.ink) }
+
+/** A button of the floating group, named [label]. */
+@Composable
+private fun FloatingButton(label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier.sizeIn(minWidth = 44.dp, minHeight = 40.dp).focusRing(CircleShape).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Txt(text, Stash.type.readerSizeButton.copy(fontSize = size), Stash.colors.ink) }
+    ) { content() }
 }

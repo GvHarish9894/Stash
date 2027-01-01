@@ -1,5 +1,9 @@
 package com.techgv.stash.feature.reader
 
+import com.techgv.stash.core.model.ReaderBackground
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
+
 sealed interface ReaderIntent {
     data object Close : ReaderIntent
     data object ToggleReaderMode : ReaderIntent
@@ -7,6 +11,13 @@ sealed interface ReaderIntent {
 
     /** A− / A+: the new step; out-of-range values are clamped to 0..3. */
     data class ChangeTextStep(val step: Int) : ReaderIntent
+
+    /** The "Text options" sheet: its button, its ways to close, and its three choices. */
+    data object OpenTextOptions : ReaderIntent
+    data object CloseTextOptions : ReaderIntent
+    data class ChooseFont(val font: ReaderFont) : ReaderIntent
+    data class ChooseLineSpacing(val lineSpacing: ReaderLineSpacing) : ReaderIntent
+    data class ChooseBackground(val background: ReaderBackground) : ReaderIntent
 
     /** Retry after reader mode was offline. */
     data object RetryArticle : ReaderIntent

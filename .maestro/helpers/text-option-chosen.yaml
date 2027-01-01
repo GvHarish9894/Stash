@@ -1,0 +1,17 @@
+# Asserts that OPTION is chosen in the reader's text options. Android calls a radio button's state "checked", iOS "selected".
+appId: com.techgv.stash
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          checked: true
+          containsChild: "${OPTION}"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: "${OPTION}"
+          selected: true

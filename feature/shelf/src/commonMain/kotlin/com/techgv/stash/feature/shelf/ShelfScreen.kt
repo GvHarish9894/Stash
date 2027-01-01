@@ -98,8 +98,10 @@ import com.techgv.stash.core.designsystem.component.EmptyState
 import com.techgv.stash.core.designsystem.component.FilterChip
 import com.techgv.stash.core.designsystem.component.GestureTip
 import com.techgv.stash.core.designsystem.component.ItemActionSheet
+import com.techgv.stash.core.designsystem.component.LocalPaneSheetHost
 import com.techgv.stash.core.designsystem.component.MoreSourcesSheet
 import com.techgv.stash.core.designsystem.component.NudgeBanner
+import com.techgv.stash.core.designsystem.component.PaneSheetHost
 import com.techgv.stash.core.designsystem.component.SavedItemCard
 import com.techgv.stash.core.designsystem.component.SearchPill
 import com.techgv.stash.core.designsystem.component.SourceChipUi
@@ -190,8 +192,8 @@ private val PhoneLandscapeMaxHeight = 480.dp
  * Add-link field's text, kept apart from [state] so typing never waits on a flow. [undoTimeout] is asked each time an undo
  * bar appears; [onRefresh] runs while the pull-to-refresh indicator shows. Medium width centres
  * a 640 dp column (two columns for large-image cards). With a [detailPane] (expanded windows) the shelf is a 400 dp pane
- * beside it, and the shelf's sheets and their scrim cover both panes; under a sheet the detail pane leaves the
- * accessibility tree and its back handlers pause. [selectedItemId] is the item open in that pane (its card shows
+ * beside it, and a sheet of either pane covers both with its scrim, one sheet at a time; under it the panes leave the
+ * accessibility tree and the detail pane's back handlers pause. [selectedItemId] is the item open in that pane (its card shows
  * selected); [settleItemId] is the item whose reader just closed (its card settles).
  *
  * While the user selects several links ([ShelfState.selection]) a bar lies over the top of the shelf pane and the cards are
@@ -215,8 +217,10 @@ fun ShelfScreen(
 ) {
     val c = Stash.colors
     val column = if (widthClass == WidthClass.Medium) Modifier.contentWidth() else Modifier.fillMaxWidth()
-    val selecting = state.selection != null
     val sheetOpen = state.sheetOpen
+    val paneSheet = remember { PaneSheetHost() }
+    val covered = sheetOpen || paneSheet.open
+    val selecting = state.selection != null
     // Deprecated for NavigationEventHandler, whose artifact is not in the catalog; shared's App uses the same.
     @Suppress("DEPRECATION")
     BackHandler(enabled = sheetOpen || selecting) {
@@ -237,7 +241,7 @@ fun ShelfScreen(
     Box(modifier.fillMaxSize().background(c.bg)) {
         // While a sheet is open everything underneath leaves the accessibility tree and keyboard focus; closing it
         // returns focus to the opener (handoff).
-        Row(Modifier.fillMaxSize().coveredByModal(sheetOpen)) {
+        Row(Modifier.fillMaxSize().coveredByModal(covered)) {
             Box(pane) {
                 // Before the list, over which it lies: the first stop for the Tab key and screen readers.
                 if (selecting) SelectionBar(state.selectedCount, state.allSelected, onIntent, column, { barHeight = it }, Modifier.zIndex(1f))
@@ -258,11 +262,15 @@ fun ShelfScreen(
             }
             if (detailPane != null) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(c.outline))
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(enabled = !sheetOpen && !selecting)) {
+                CompositionLocalProvider(
+                    LocalNavigationEventDispatcherOwner provides rememberNavigationEventDispatcherOwner(enabled = !covered && !selecting),
+                    LocalPaneSheetHost provides paneSheet,
+                ) {
                     Box(Modifier.weight(1f).fillMaxHeight()) { detailPane() }
                 }
             }
         }
+        paneSheet.Sheet(open = paneSheet.open && !sheetOpen)
 
         val menuCard = state.menuItem?.toCardUi(state.now, state.zone)
         ItemActionSheet(

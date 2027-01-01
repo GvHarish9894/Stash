@@ -4,10 +4,14 @@ import app.cash.turbine.test
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.ReaderResult
 import com.techgv.stash.core.domain.Rejection
+import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.ReaderArticle
+import com.techgv.stash.core.model.ReaderBackground
 import com.techgv.stash.core.model.ReaderBlock
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.RichText
 import com.techgv.stash.core.model.SavedItem
 import com.techgv.stash.core.model.UserPreferences
@@ -18,6 +22,8 @@ import com.techgv.stash.core.testing.FakeSettingsRepository
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -247,6 +253,108 @@ class ReaderViewModelTest {
         runCurrent()
         assertEquals(1, f.state.textStep)
         assertEquals(ReaderToast.ActionFailed, f.state.toast)
+    }
+
+    // ---- text options ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun eachTextOptionIsOneSettingChangeAndTheStateFollows() = test {
+        val f = fixture()
+        advanceUntilIdle()
+        val sans = UserPreferences(readerFont = ReaderFont.Sans)
+        val steps = listOf(
+            ReaderIntent.ChooseFont(ReaderFont.Sans) to sans,
+            ReaderIntent.ChooseLineSpacing(ReaderLineSpacing.Loose) to sans.copy(readerLineSpacing = ReaderLineSpacing.Loose),
+            ReaderIntent.ChooseBackground(ReaderBackground.Sepia) to
+                sans.copy(readerLineSpacing = ReaderLineSpacing.Loose, readerBackground = ReaderBackground.Sepia),
+        )
+        for ((intent, saved) in steps) {
+            f.bus.dispatched.clear()
+            f.viewModel.onIntent(intent)
+            advanceUntilIdle()
+            assertIs<Command.ChangeSetting>(f.bus.dispatched.single())
+            assertEquals(saved, f.bus.settings.preferences.value)
+            assertEquals(
+                listOf(saved.readerFont, saved.readerLineSpacing, saved.readerBackground),
+                listOf(f.state.font, f.state.lineSpacing, f.state.background),
+            )
+        }
+    }
+
+    @Test
+    fun quickChoicesAllCountThoughTheStateHasNotFollowedYet() = test {
+        val f = fixture()
+        advanceUntilIdle()
+        f.viewModel.onIntent(ReaderIntent.ChooseFont(ReaderFont.Sans))
+        f.viewModel.onIntent(ReaderIntent.ChooseLineSpacing(ReaderLineSpacing.Loose))
+        // Back to serif while the state still says serif, because sans is not saved yet.
+        assertEquals(ReaderFont.Serif, f.state.font)
+        f.viewModel.onIntent(ReaderIntent.ChooseFont(ReaderFont.Serif))
+        advanceUntilIdle()
+        assertEquals(UserPreferences(readerLineSpacing = ReaderLineSpacing.Loose), f.bus.settings.preferences.value)
+        assertEquals(ReaderFont.Serif, f.state.font)
+        assertEquals(ReaderLineSpacing.Loose, f.state.lineSpacing)
+    }
+
+    @Test
+    fun aTextOptionThatFailsToSaveSaysSoAndKeepsTheOldOne() = test {
+        val f = fixture()
+        advanceUntilIdle()
+        f.bus.rejectNext(Rejection.StorageFailure)
+        f.viewModel.onIntent(ReaderIntent.ChooseBackground(ReaderBackground.Sepia))
+        runCurrent()
+        assertEquals(ReaderBackground.Theme, f.state.background)
+        assertEquals(ReaderToast.ActionFailed, f.state.toast)
+    }
+
+    @Test
+    fun readerModeWaitsForTheStoredTextOptionsSoNoFrameShowsTheDefaults() = test {
+        val bus = FakeCommandBus(FakeItemRepository(listOf(savedItem("a"))))
+        val slowSettings = object : SettingsRepository {
+            override val preferences = flow {
+                delay(50)
+                emit(UserPreferences(readerFont = ReaderFont.Sans, readerBackground = ReaderBackground.Sepia))
+            }
+        }
+        // The mode is known at once, as after a resize; the font and the page colour are not.
+        val viewModel = ReaderViewModel(id, false, readerMode = true, bus.items, FakeReaderRepository(ReaderResult.Ready(article)), bus, slowSettings)
+        runCurrent()
+        assertNull(viewModel.state.value.readerMode)
+        advanceUntilIdle()
+        assertEquals(true, viewModel.state.value.readerMode)
+        assertEquals(ReaderFont.Sans, viewModel.state.value.font)
+        assertEquals(ReaderBackground.Sepia, viewModel.state.value.background)
+    }
+
+    @Test
+    fun theTextOptionsOpenAndClose() = test {
+        val f = fixture(prefs = UserPreferences(readerModeDefault = true), result = ReaderResult.Ready(article))
+        advanceUntilIdle()
+        assertFalse(f.state.showTextOptions)
+        f.viewModel.onIntent(ReaderIntent.OpenTextOptions)
+        assertTrue(f.state.showTextOptions)
+        f.viewModel.onIntent(ReaderIntent.CloseTextOptions)
+        assertFalse(f.state.showTextOptions)
+        assertTrue(f.bus.dispatched.isEmpty())
+    }
+
+    @Test
+    fun theTextOptionsGoWhenThereIsNoReaderModePageUnderThem() = test {
+        val f = fixture(result = ReaderResult.Unavailable)
+        advanceUntilIdle()
+        f.viewModel.onIntent(ReaderIntent.ToggleReaderMode)
+        f.viewModel.onIntent(ReaderIntent.OpenTextOptions)
+        assertTrue(f.state.showTextOptions, "over the skeleton")
+        runCurrent()
+        assertEquals(false, f.state.readerMode, "the page has no article")
+        assertFalse(f.state.showTextOptions)
+
+        val deleted = fixture(prefs = UserPreferences(readerModeDefault = true), result = ReaderResult.Ready(article))
+        advanceUntilIdle()
+        deleted.viewModel.onIntent(ReaderIntent.OpenTextOptions)
+        deleted.bus.items.items.value = emptyList()
+        advanceUntilIdle()
+        assertFalse(deleted.state.showTextOptions, "the item is gone")
     }
 
     // ---- mark unread ----------------------------------------------------------------------------------------------
