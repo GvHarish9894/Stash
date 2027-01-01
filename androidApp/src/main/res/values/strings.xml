@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Stash</string>
+
+    <!-- The app icon's shortcuts, about 10 characters each. The launcher of Android 17 cuts "Read something short", also as a
+         long label, to "Read something…". -->
+    <string name="shortcut_add">Add link</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_read_short">Short read</string>
 </resources>

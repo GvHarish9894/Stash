@@ -1,0 +1,13 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Couldn’t save this link": {},
+    "Link": {},
+    "Puts a link on your shelf without opening Stash.": {},
+    "Save ${link} to Stash": {},
+    "Save to Stash": {},
+    "That doesn’t look like a link. Try one that starts with https://": {},
+    "Tucked into your shelf": {}
+  },
+  "version": "1.0"
+}

@@ -20,8 +20,8 @@ import kotlin.time.Instant
 /**
  * The bulk write path of an import: merges links into `saved_item` by [ImportMerge]'s rules, [CHUNK] per transaction.
  * It exists beside the command bus because `SaveLink` stamps "now", bumps an existing item and fans out per item. Like
- * a command, each chunk keeps `unreadZeroSince`; unlike one it writes no operations (an import has no undo, and the log
- * serves only undo) and starts no side effects: the caller asks for one refresh at the end.
+ * a command, each chunk keeps `unreadZeroSince`; unlike one it writes no operations (an import has no undo, and what it
+ * brings as read is not this week's reading) and starts no side effects: the caller asks for one refresh at the end.
  */
 internal class LinkImporter(
     private val database: StashDatabase,

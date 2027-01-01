@@ -215,8 +215,8 @@ fun ShelfScreen(
 ) {
     val c = Stash.colors
     val column = if (widthClass == WidthClass.Medium) Modifier.contentWidth() else Modifier.fillMaxWidth()
-    val sheetOpen = state.menuItem != null || state.moreSourcesOpen || state.addLink != null
     val selecting = state.selection != null
+    val sheetOpen = state.sheetOpen
     // Deprecated for NavigationEventHandler, whose artifact is not in the catalog; shared's App uses the same.
     @Suppress("DEPRECATION")
     BackHandler(enabled = sheetOpen || selecting) {

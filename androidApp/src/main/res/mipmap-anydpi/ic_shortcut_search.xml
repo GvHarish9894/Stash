@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Before adaptive icons (API 25): the same layers on a circle. The icon hangs over by the edge that a mask cuts off. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/launcher_parchment_background" />
+        </shape>
+    </item>
+    <item
+        android:bottom="-18dp"
+        android:drawable="@drawable/ic_shortcut_foreground_search"
+        android:left="-18dp"
+        android:right="-18dp"
+        android:top="-18dp" />
+</layer-list>

@@ -22,6 +22,9 @@ class NormalizedUrlTakenException(val normalizedUrl: String, val existingId: Str
 
 data class ShelfCounts(val total: Int, val unread: Int)
 
+/** How many items, and their known reading minutes added up. */
+data class ReadTotals(val items: Int, val minutes: Int)
+
 /** Search hits of one source; [archived] of them are in the archive. */
 data class SearchSourceCount(@ColumnInfo(name = "source_key") val sourceKey: String, val count: Int, val archived: Int)
 
@@ -200,4 +203,16 @@ abstract class SavedItemDao {
 
     @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until AND source_key = :sourceKey")
     abstract suspend fun countSourceUntil(until: Instant, sourceKey: String): Int
+
+    /**
+     * Items marked read from [from] until before [until] that still are, each once, deleted ones included. Goes by the
+     * operation log because `read_at` also changes when a link is restored or imported. The minutes stop at the largest
+     * Int: a page can claim any length, and Room would cut a larger sum down to a negative number.
+     */
+    @Query(
+        "SELECT COUNT(*) AS items, MIN(COALESCE(SUM(reading_minutes), 0), ${Int.MAX_VALUE}) AS minutes FROM saved_item " +
+            "WHERE read_at IS NOT NULL AND id IN " +
+            "(SELECT item_id FROM operation WHERE type = 'MarkRead' AND created_at >= :from AND created_at < :until)",
+    )
+    abstract suspend fun markedRead(from: Instant, until: Instant): ReadTotals
 }

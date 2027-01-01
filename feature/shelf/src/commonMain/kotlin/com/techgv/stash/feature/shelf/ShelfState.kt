@@ -67,6 +67,9 @@ data class ShelfState(
 
     /** Something is selected, and neither a batch nor an Undo is on its way. */
     val canArchive: Boolean get() = selection != null && selectedCount > 0 && !archiving && !undoing
+
+    /** One of the shelf's own sheets is open. On an expanded window it covers the reader pane too. */
+    val sheetOpen: Boolean get() = menuItem != null || moreSourcesOpen || addLink != null
 }
 
 /** The nudge banner: [title] is the shortest unread item's title, already capped. */

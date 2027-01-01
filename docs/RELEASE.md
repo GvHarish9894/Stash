@@ -37,5 +37,7 @@ checks the rule.
 
 ## Before the first run
 
-- If `main` is protected, allow the workflow to push the version commit and the tag.
+- `main` takes changes only through pull requests. The workflow pushes the version commit and the tag with its own deploy
+  key, "Release workflow", which the rule lets through. The private half is only in the secret `RELEASE_DEPLOY_KEY`. If it
+  is lost: make a new key pair, add the public half under Settings → Deploy keys with write access, and set the secret.
 - Set the four secrets.
