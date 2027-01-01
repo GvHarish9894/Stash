@@ -1,0 +1,48 @@
+# Settings → Card layout, changed back and forth with links on the shelf: up to v1.0.0 the app closed on Android.
+appId: com.techgv.stash
+name: card-layout
+tags:
+  - followups
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookbinding"
+- runFlow: ../helpers/allow-notifications.yaml
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    when:
+      visible: "Close and return to Stash"
+    commands:
+      - tapOn: "Close and return to Stash"
+      - runFlow: ../helpers/dismiss-celebration.yaml
+- runFlow:
+    file: ../helpers/export-import-add-link.yaml
+    env:
+      URL: "en.wikipedia.org/wiki/Bookmark"
+- extendedWaitUntil:
+    visible: ".*Bookmark - Wikipedia.*"
+    timeout: 30000
+- repeat:
+    times: 10
+    commands:
+      - tapOn: "Settings"
+      - scrollUntilVisible:
+          element: "Large images"
+          direction: DOWN
+      - tapOn: "Large images"
+      - back
+      - extendedWaitUntil:
+          visible: "Search your shelf"
+          timeout: 10000
+      - tapOn: "Settings"
+      - scrollUntilVisible:
+          element: "Comfortable"
+          direction: DOWN
+      - tapOn: "Comfortable"
+      - back
+      - extendedWaitUntil:
+          visible: "Search your shelf"
+          timeout: 10000
