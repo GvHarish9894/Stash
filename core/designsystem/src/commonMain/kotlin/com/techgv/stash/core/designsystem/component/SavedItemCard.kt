@@ -245,7 +245,8 @@ private fun lerpLay(from: Lay, to: Lay, f: Float) = to.copy(
 
 /** The [Lay] being shown and, only while a change animates, the animation from [from] to [to]. */
 private class LayChange(var from: Lay, var to: Lay, var progress: Animatable<Float, AnimationVector1D>? = null) {
-    fun shown() = progress?.let { lerpLay(from, to, it.value) } ?: to
+    // The easing can end a hair past 1, which would make a padding that shrinks to 0 negative: Compose throws on that.
+    fun shown() = progress?.let { lerpLay(from, to, it.value.coerceIn(0f, 1f)) } ?: to
 }
 
 /**
