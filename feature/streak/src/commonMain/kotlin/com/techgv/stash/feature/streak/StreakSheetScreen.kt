@@ -40,6 +40,7 @@ fun StreakSheetScreen(
             status = streak?.status ?: StreakStatus.Unlit,
             sheetStatus = streakSheetStatus(streak?.readToday == true, state.hasUnread),
             week = streak?.week.orEmpty(),
+            recap = state.recap,
             reminderTime = state.reminderTime.takeIf { notificationsPermitted },
             streakSaver = state.streakSaver,
             onReminders = { onIntent(StreakSheetIntent.OpenReminders) },

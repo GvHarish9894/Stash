@@ -55,6 +55,7 @@ import com.techgv.stash.core.designsystem.presentation.toCardUi
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.DayMark
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakStatus
 import com.techgv.stash.core.domain.SwipeOutcome
 import com.techgv.stash.core.domain.WeekDay
@@ -174,7 +175,7 @@ class LayoutDirectionAndScaleUiTest {
     @Test
     fun streakSheetFitsAt200Percent() = scaled {
         StreakSheet(
-            true, 12, StreakStatus.Unlit, StreakSheetStatus.NotYet, week, ReminderTime.Morning, streakSaver = true,
+            true, 12, StreakStatus.Unlit, StreakSheetStatus.NotYet, week, StreakRecap(5, 42, 30), ReminderTime.Morning, streakSaver = true,
             onReminders = {}, onReadShort = {}, onDismiss = {},
         )
     }
