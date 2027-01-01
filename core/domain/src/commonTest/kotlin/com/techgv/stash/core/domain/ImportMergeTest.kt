@@ -45,6 +45,25 @@ class ImportMergeTest {
     }
 
     @Test
+    fun theKeptCopysProgressWinsAndTheOthersFillsAGap() {
+        // The device's copy is kept.
+        assertEquals(0.4f, merge(device.copy(readProgress = 0.4f), older.copy(readProgress = 0.8f)).readProgress)
+        assertEquals(device.copy(readProgress = 0.8f), merge(device, older.copy(readProgress = 0.8f)))
+        assertSame(device, merge(device, older))
+        // The file's copy is kept.
+        assertEquals(0.8f, merge(device.copy(readProgress = 0.4f), newer.copy(readProgress = 0.8f)).readProgress)
+        assertEquals(newer.copy(id = device.id, readProgress = 0.4f), merge(device.copy(readProgress = 0.4f), newer))
+        // Both rules at once.
+        val readAt = T0 - 4.days
+        assertEquals(device.copy(readAt = readAt, readProgress = 0.8f), merge(device, older.copy(readAt = readAt, readProgress = 0.8f)))
+    }
+
+    @Test
+    fun aLinkFromAnotherAppHasNoProgress() {
+        assertNull(assertNotNull(ImportMerge.newItem(ImportLink.Partial("https://example.com/a"), SequentialIds(), T0)).readProgress)
+    }
+
+    @Test
     fun aNewerTombstoneRemovesTheItemAndAnOlderOneDoesNot() {
         val removed = merge(device, newer.copy(deletedAt = newer.updatedAt))
         assertEquals(ItemLifecycle.Deleted, removed.lifecycle)

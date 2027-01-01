@@ -38,6 +38,32 @@ class SavedItemDaoTest {
     }
 
     @Test
+    fun writingTheProgressChangesNothingElse() = runTest {
+        database.insertItems(listOf(savedItem("a", ItemLifecycle.Read, title = "Slow reading"), savedItem("b")))
+        val before = dao.get("a")!!
+
+        assertEquals(1, dao.setReadProgress("a", 0.4f))
+
+        assertEquals(before.copy(readProgress = 0.4f), dao.get("a"), "updated_at and every other column stay")
+        assertEquals(savedItem("b").toEntity(), dao.get("b"))
+        assertEquals(0, dao.setReadProgress("a", 0.4f), "the same progress again writes nothing")
+        assertEquals(1, dao.setReadProgress("a", null))
+        assertEquals(before, dao.get("a"))
+        assertEquals(0, dao.setReadProgress("a", null))
+    }
+
+    @Test
+    fun aDeletedOrMissingItemGetsNoProgress() = runTest {
+        val deleted = savedItem("a", ItemLifecycle.Deleted)
+        database.insertItems(listOf(deleted))
+
+        assertEquals(0, dao.setReadProgress("a", 0.4f))
+        assertEquals(0, dao.setReadProgress("missing", 0.4f))
+
+        assertEquals(deleted.toEntity(), dao.get("a"))
+    }
+
+    @Test
     fun theArchivedChipIsHiddenWhenEveryHitIsArchived() = runTest {
         val items = listOf(
             savedItem("a", ItemLifecycle.Archived, title = "swift"),

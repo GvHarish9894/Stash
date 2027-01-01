@@ -14,6 +14,7 @@ import com.techgv.stash.core.resources.card_a11y_label_status
 import com.techgv.stash.core.resources.card_archived_at
 import com.techgv.stash.core.resources.card_minutes_read
 import com.techgv.stash.core.resources.card_minutes_video
+import com.techgv.stash.core.resources.card_read_progress
 import com.techgv.stash.core.resources.card_repository
 import com.techgv.stash.core.resources.card_state_archived
 import com.techgv.stash.core.resources.card_state_failed
@@ -22,6 +23,7 @@ import com.techgv.stash.core.resources.card_state_read
 import com.techgv.stash.core.resources.card_state_unread
 import com.techgv.stash.core.resources.card_video
 import kotlinx.datetime.TimeZone
+import kotlin.math.roundToInt
 import kotlin.time.Instant
 
 /** Where the item is in its lifecycle. Drives the actions, the item menu, the time line and the read styling. */
@@ -55,6 +57,8 @@ data class SavedItemCardUi(
     val unread: Boolean,
     /** The item's https image for the thumbnail; null shows the monogram tile. */
     val imageUrl: String? = null,
+    /** How far the article was read, 0..1, for the thin bar on the card; null shows none. */
+    val readProgress: Float? = null,
 )
 
 /** Monogram tile colours from the prototype; brass takes dark ink. */
@@ -142,6 +146,7 @@ fun SavedItem.toCardUi(now: Instant, zone: TimeZone): SavedItemCardUi {
         unread = readAt == null,
         // D28: https only; the image loader refuses anything else too.
         imageUrl = imageUrl?.takeIf { it.startsWith("https://") },
+        readProgress = readProgress,
     )
 }
 
@@ -163,10 +168,12 @@ fun metadataText(metadata: MetadataState): UiText? = when (metadata) {
 /**
  * The card's spoken label (handoff Semantics table): "Unread. Designing for slow reading. medium.com, 2 hours ago,
  * 7 min read.", with the details status after the lifecycle while they are loading or failed ("Archived. Couldn't load
- * details. …"). [separator] joins the details (", " in English).
+ * details. …") and how far the article was read at the end ("…, 7 min read, 40% read."). [separator] joins the details
+ * (", " in English).
  */
 fun cardAccessibilityLabel(card: SavedItemCardUi, separator: UiText): UiText {
-    val details = UiText.Joined(listOfNotNull(UiText.Plain(card.siteName), card.timeSpoken, card.length), separator)
+    val progress = card.readProgress?.let { text(Res.string.card_read_progress, (it * 100).roundToInt()) }
+    val details = UiText.Joined(listOfNotNull(UiText.Plain(card.siteName), card.timeSpoken, card.length, progress), separator)
     val status = metadataText(card.metadata)
     return if (status == null) {
         text(Res.string.card_a11y_label, lifecycleText(card.lifecycle), UiText.Plain(card.title), details)

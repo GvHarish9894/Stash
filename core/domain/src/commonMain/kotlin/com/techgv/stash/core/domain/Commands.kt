@@ -44,6 +44,13 @@ sealed interface Command {
      */
     data class OpenItem(val id: ItemId) : Command
 
+    /**
+     * The reader left the item's page scrolled to [share], 0..1; the item keeps what [ReadProgress.kept] says of it. Not a
+     * lifecycle change: it writes nothing else, `updatedAt` included, logs no operation, re-plans nothing and has no Undo.
+     * An item that is deleted or missing is ignored (`Done(affected = 0)`).
+     */
+    data class SaveReadProgress(val id: ItemId, val share: Float) : Command
+
     /** Applied atomically to the stored preferences by the data layer; writes no operation (decision D12). */
     class ChangeSetting(val transform: (UserPreferences) -> UserPreferences) : Command
 

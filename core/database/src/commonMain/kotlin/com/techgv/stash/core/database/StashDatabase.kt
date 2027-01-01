@@ -7,8 +7,11 @@ import androidx.room.RoomDatabaseConstructor
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.immediateTransaction
+import androidx.room.migration.Migration
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import com.techgv.stash.core.model.ContentType
@@ -19,9 +22,9 @@ import kotlin.time.Instant
 
 internal const val STASH_DATABASE_NAME = "stash.db"
 
-// No release has shipped: the schema stays at version 1 until one does. Never add a destructive-migration fallback.
-// The v1 schema changed in place on 14 Nov 2026 (saved_item indexes, for the 50,000-item target): Room refuses to open a
-// database file from before that, so every existing debug install must be reinstalled or have its data cleared.
+// v1.0.0 shipped with version 1, so an exported schema never changes any more: a change gets a new version with a
+// migration, and StashDatabaseSchemaTest opens a file of every released version. Never add a destructive-migration
+// fallback.
 @Database(
     entities = [
         SavedItemEntity::class,
@@ -34,7 +37,7 @@ internal const val STASH_DATABASE_NAME = "stash.db"
         RecentSearchEntity::class,
         AppStateEntity::class,
     ],
-    version = 1,
+    version = 2,
 )
 @TypeConverters(StashConverters::class)
 @ConstructedBy(StashDatabaseConstructor::class)
@@ -55,9 +58,16 @@ expect object StashDatabaseConstructor : RoomDatabaseConstructor<StashDatabase> 
     override fun initialize(): StashDatabase
 }
 
+// Written by hand: with `autoMigrations` in the annotation, Kotlin/Native 2.4.21 cannot compile a suspend function that
+// extends StashDatabase ("CONSTRUCTOR_CALL is not expected"), such as writeTransaction below.
+private val addReadProgress = object : Migration(1, 2) {
+    override fun migrate(connection: SQLiteConnection) = connection.execSQL("ALTER TABLE saved_item ADD COLUMN read_progress REAL")
+}
+
 /** Tests may pass their dispatcher as [queryContext] so database work runs on the test scheduler. */
 fun RoomDatabase.Builder<StashDatabase>.buildStashDatabase(queryContext: CoroutineContext = Dispatchers.IO): StashDatabase =
-    setDriver(BundledSQLiteDriver())
+    addMigrations(addReadProgress)
+        .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(queryContext)
         .build()
 

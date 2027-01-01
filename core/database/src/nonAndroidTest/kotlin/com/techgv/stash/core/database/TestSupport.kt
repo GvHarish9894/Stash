@@ -25,7 +25,7 @@ expect fun schemaDirectory(): String
 
 /**
  * Room's migration harness for a file database at [databasePath]: `createDatabase(n)` builds schema version n from
- * `schemas/`, and `runMigrationsAndValidate` is where the first v1 -> v2 migration gets its test.
+ * `schemas/`.
  */
 expect fun migrationTestHelper(databasePath: String): MigrationTestHelper
 

@@ -16,6 +16,7 @@ import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.Decision
 import com.techgv.stash.core.domain.DispatchResult
 import com.techgv.stash.core.domain.OperationBatch
+import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.domain.Rejection
 import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfSelection
@@ -66,6 +67,7 @@ internal class StashCommandBus(
      */
     suspend fun dispatch(command: Command, fetchLater: Boolean): DispatchResult {
         if (command is Command.ChangeSetting) return changeSetting(command)
+        if (command is Command.SaveReadProgress) return saveReadProgress(command)
         // Settings live outside the database, so they are read before the transaction.
         val markReadOnOpen = if (command is Command.OpenItem) {
             try {
@@ -160,6 +162,7 @@ internal class StashCommandBus(
         }
         is Command.ClearRead, is Command.ApplyAutoArchive, is Command.ChangeSetting, is Command.ArchiveSelection, is Command.UndoBatch ->
             error("not a single-item command")
+        is Command.SaveReadProgress -> error("nothing to decide")
     }
 
     /**
@@ -251,6 +254,15 @@ internal class StashCommandBus(
         }
         if (before?.let { it.reminderSettings() != after.reminderSettings() } == true) effects.requestRefresh()
         DispatchResult.Done(affected = 0)
+    }
+
+    // Runs to the end even if the caller is cancelled: the last position is written while the reader closes.
+    private suspend fun saveReadProgress(command: Command.SaveReadProgress): DispatchResult = withContext(NonCancellable) {
+        try {
+            DispatchResult.Done(affected = items.setReadProgress(command.id.value, ReadProgress.kept(command.share)))
+        } catch (e: SQLiteException) {
+            storageFailure
+        }
     }
 
     // The settings that change the reminder plan or its rendered text.
