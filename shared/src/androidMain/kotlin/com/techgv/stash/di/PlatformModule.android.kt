@@ -16,6 +16,7 @@ import com.techgv.stash.core.platform.AndroidConnectivity
 import com.techgv.stash.core.platform.AndroidNotificationPermission
 import com.techgv.stash.core.platform.AndroidShareInbox
 import com.techgv.stash.core.platform.AndroidShareSheet
+import com.techgv.stash.core.platform.AndroidSpeaker
 import com.techgv.stash.core.platform.AppIconSwitcher
 import com.techgv.stash.core.platform.AppLocale
 import com.techgv.stash.core.platform.BackgroundJobs
@@ -32,6 +33,7 @@ import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.SafFilePicker
 import com.techgv.stash.core.platform.ShareInbox
 import com.techgv.stash.core.platform.ShareSheet
+import com.techgv.stash.core.platform.Speaker
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.platform.WidgetPublisher
 import com.techgv.stash.widget.GlanceWidgetPinner
@@ -60,6 +62,7 @@ actual val platformModule: Module = module {
     single<FilePicker> { SafFilePicker(androidContext()) }
     single<DriveAccess> { GoogleDriveAccess(androidContext()) }
     single { DeviceInfo(deviceId(androidContext()), deviceName(androidContext()), get<AppInfo>().version) }
+    single<Speaker> { AndroidSpeaker(androidContext()) }
     single { AppInfo(androidContext().packageManager.getPackageInfo(androidContext().packageName, 0).versionName.orEmpty()) }
 }
 

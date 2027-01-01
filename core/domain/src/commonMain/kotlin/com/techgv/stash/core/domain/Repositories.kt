@@ -49,12 +49,16 @@ interface ItemRepository {
 
     /** How many items [Command.ApplyAutoArchive] would move now, for the settings confirm. */
     suspend fun countAutoArchiveDue(period: AutoArchivePeriod): Int
+
+    /** How many items [selection] covers, which is how many [Command.ArchiveSelection] would archive now. */
+    fun observeSelectedCount(selection: ShelfSelection): Flow<Int>
 }
 
 /**
  * Validates, writes and logs a command in one transaction, then re-plans reminders and the widget.
  * Item commands run through [CommandDecider] and report [DispatchResult.of]; [Command.ChangeSetting] applies its
- * transform atomically to the stored preferences and reports `Done(affected = 0)`.
+ * transform atomically to the stored preferences and reports `Done(affected = 0)`. [Command.SaveReadProgress] writes its
+ * one value and nothing of the rest happens.
  * The same transaction keeps `unreadZeroSince` up to date (see [StreakRepository]), and for [Command.MarkRead] and
  * [Command.OpenItem] records the streak day with [StreakEngine.onRead] and reports its celebration (decision D21).
  */
@@ -80,6 +84,13 @@ interface StreakRepository {
      * [Command.MarkRead] and [Command.OpenItem] (decision D21).
      */
     fun observeStreak(): Flow<StreakState>
+
+    /**
+     * The streak sheet's numbers, read once. The items are those the user marked read in the seven days of the week strip
+     * and that still are: each once, also when archived or removed since. An item of unknown length adds no minutes.
+     * The best streak is [StreakEngine.best].
+     */
+    suspend fun recap(): StreakRecap
 }
 
 interface ReminderRepository {

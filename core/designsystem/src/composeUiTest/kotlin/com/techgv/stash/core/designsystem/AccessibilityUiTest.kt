@@ -103,6 +103,7 @@ import com.techgv.stash.core.designsystem.presentation.toCardUi
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.DayMark
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakStatus
 import com.techgv.stash.core.domain.WeekDay
 import com.techgv.stash.core.model.Accent
@@ -523,7 +524,7 @@ class AccessibilityUiTest {
     fun streakRemindersIsAButton() = runComposeUiTest {
         setContent {
             Themed {
-                StreakSheet(true, 12, StreakStatus.Unlit, StreakSheetStatus.NotYet, week, ReminderTime.Morning, false, {}, {}, {})
+                StreakSheet(true, 12, StreakStatus.Unlit, StreakSheetStatus.NotYet, week, StreakRecap(5, 42, 30), ReminderTime.Morning, false, {}, {}, {})
             }
         }
         onNodeWithText("Reminders").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -637,8 +638,8 @@ class AccessibilityUiTest {
     }
 
     @Test
-    fun streakSheetButtonsDoNotBreakWordsAtTheLargestText() = largeText(listOf("Reminders", "Read something short")) {
-        StreakSheet(true, 12, StreakStatus.Unlit, StreakSheetStatus.NotYet, week, ReminderTime.Morning, false, {}, {}, {})
+    fun streakSheetTextsDoNotBreakWordsAtTheLargestText() = largeText(listOf("items read", "minutes read", "best streak", "Reminders", "Read something short")) {
+        StreakSheet(true, 12, StreakStatus.Unlit, StreakSheetStatus.NotYet, week, StreakRecap(5, 42, 30), ReminderTime.Morning, false, {}, {}, {})
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.techgv.stash.core.data
 
 import androidx.sqlite.SQLiteException
 import com.techgv.stash.core.database.NormalizedUrlTakenException
+import com.techgv.stash.core.database.OperationEntity
 import com.techgv.stash.core.database.SavedItemEntity
 import com.techgv.stash.core.database.StashDatabase
 import com.techgv.stash.core.database.toEntity
@@ -14,16 +15,25 @@ import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.Decision
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.OperationBatch
+import com.techgv.stash.core.domain.ReadProgress
 import com.techgv.stash.core.domain.Rejection
+import com.techgv.stash.core.domain.ShelfFilter
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.StreakEngine
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemId
+import com.techgv.stash.core.model.Operation
 import com.techgv.stash.core.model.SavedItem
 import com.techgv.stash.core.model.UserPreferences
 import com.techgv.stash.core.preferences.SettingsStore
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import okio.IOException
@@ -57,6 +67,7 @@ internal class StashCommandBus(
      */
     suspend fun dispatch(command: Command, fetchLater: Boolean): DispatchResult {
         if (command is Command.ChangeSetting) return changeSetting(command)
+        if (command is Command.SaveReadProgress) return saveReadProgress(command)
         // Settings live outside the database, so they are read before the transaction.
         val markReadOnOpen = if (command is Command.OpenItem) {
             try {
@@ -102,7 +113,7 @@ internal class StashCommandBus(
         val zone = zones.zone()
         val unreadBefore = items.unreadCount()
         val result = when (command) {
-            is Command.ClearRead -> bulk { after -> items.clearReadCandidates(after, CHUNK).let { decider.clearRead(it.models(), now) to it } }
+            is Command.ClearRead -> bulk(chunks(SavedItemEntity::id) { items.clearReadCandidates(it, CHUNK) }.map { decider.clearRead(it.models(), now) })
             is Command.ApplyAutoArchive -> {
                 val cutoff = AutoArchivePolicy.cutoff(command.period, now)
                 // Every foreground applies it and usually nothing is due: the indexed count answers that without the
@@ -110,11 +121,19 @@ internal class StashCommandBus(
                 if (cutoff == null || items.countAutoArchiveDue(cutoff) == 0) {
                     DispatchResult.Rejected(Rejection.NothingToApply)
                 } else {
-                    bulk { after ->
-                        items.autoArchiveCandidates(cutoff, after, CHUNK).let { decider.applyAutoArchive(it.models(), command.period, now) to it }
-                    }
+                    bulk(
+                        chunks(SavedItemEntity::id) { items.autoArchiveCandidates(cutoff, it, CHUNK) }
+                            .map { decider.applyAutoArchive(it.models(), command.period, now) },
+                    )
                 }
             }
+            is Command.ArchiveSelection ->
+                bulk(candidates(command.selection).map { decider.archiveSelection(it.models(), command.selection, now) })
+            is Command.UndoBatch -> bulk(
+                logged(command.batch).map { chunk ->
+                    decider.undoBatch(chunk.map { it.toModel() }, items.getAll(chunk.map { it.itemId }).models(), now)
+                },
+            )
             else -> {
                 val decision = decideOne(command, now, markReadOnOpen)
                 if (decision is Decision.Applied) store(decision)
@@ -141,7 +160,9 @@ internal class StashCommandBus(
             val operation = operations.get(command.opId)?.toModel()
             decider.undo(operation, operation?.let { items.get(it.itemId.value) }?.toModel(), now)
         }
-        is Command.ClearRead, is Command.ApplyAutoArchive, is Command.ChangeSetting -> error("not a single-item command")
+        is Command.ClearRead, is Command.ApplyAutoArchive, is Command.ChangeSetting, is Command.ArchiveSelection, is Command.UndoBatch ->
+            error("not a single-item command")
+        is Command.SaveReadProgress -> error("nothing to decide")
     }
 
     /**
@@ -169,26 +190,50 @@ internal class StashCommandBus(
     }
 
     /**
-     * Decides and stores keyset chunks of candidates until none are left. The result follows [DispatchResult.ofBulk]
-     * without keeping every chunk's items alive: only rejections are kept, plus the count of changed items.
+     * Stores the decision on each chunk before the next chunk is read. The result follows [DispatchResult.ofBulk] without
+     * keeping every chunk's items alive: only rejections are kept, plus the count of changed items and the first and last
+     * operation.
      */
-    private suspend fun bulk(nextChunk: suspend (afterId: String) -> Pair<Decision, List<SavedItemEntity>>): DispatchResult {
+    private suspend fun bulk(decisions: Flow<Decision>): DispatchResult {
         var affected = 0
+        var ends: Pair<Operation, Operation>? = null
         val rejections = ArrayList<Decision.Rejected>()
-        var after = ""
-        while (true) {
-            val (decision, chunk) = nextChunk(after)
-            if (chunk.isEmpty()) break
+        decisions.collect { decision ->
             when (decision) {
                 is Decision.Applied -> {
                     store(decision)
                     affected += decision.items.size
+                    ends = (ends?.first ?: decision.operations.first()) to decision.operations.last()
                 }
                 is Decision.Rejected -> rejections += decision
             }
-            after = chunk.last().id
         }
-        return if (affected > 0) DispatchResult.Done(affected) else DispatchResult.ofBulk(rejections)
+        val (first, last) = ends ?: return DispatchResult.ofBulk(rejections)
+        return DispatchResult.Done(affected, undoBatch = DispatchResult.undoBatch(first, last))
+    }
+
+    /** Keyset chunks: [next] gets the [key] of the last row before ("" first), until it finds no more rows. */
+    private fun <T> chunks(key: (T) -> String, next: suspend (after: String) -> List<T>): Flow<List<T>> = flow {
+        var chunk = next("")
+        while (chunk.isNotEmpty()) {
+            emit(chunk)
+            chunk = next(key(chunk.last()))
+        }
+    }
+
+    /** Every item [selection] can cover: what "Select all" walks, then the links tapped one by one. */
+    private fun candidates(selection: ShelfSelection): Flow<List<SavedItemEntity>> = flow {
+        selection.allUntil?.let { until ->
+            val source = (selection.filter as? ShelfFilter.Source)?.key
+            emitAll(chunks(SavedItemEntity::id) { items.selectAllCandidates(until, selection.filter == ShelfFilter.Unread, source, it, CHUNK) })
+        }
+        for (ids in selection.ids.chunked(CHUNK)) emit(items.getAll(ids.map { it.value }))
+    }
+
+    /** The operations of [batch], none when the log no longer has them. */
+    private fun logged(batch: OperationBatch): Flow<List<OperationEntity>> = flow {
+        val first = operations.get(batch.firstOpId) ?: return@flow
+        emitAll(chunks(OperationEntity::opId) { operations.batch(first.opId, batch.lastOpId, first.createdAt, it, CHUNK) })
     }
 
     private fun List<SavedItemEntity>.models(): List<SavedItem> = map { it.toModel() }
@@ -210,6 +255,15 @@ internal class StashCommandBus(
         if (before?.let { it.reminderSettings() != after.reminderSettings() } == true) effects.requestRefresh()
         if (before?.let { it.backupSchedule() != after.backupSchedule() } == true) effects.scheduleBackup(after.backup)
         DispatchResult.Done(affected = 0)
+    }
+
+    // Runs to the end even if the caller is cancelled: the last position is written while the reader closes.
+    private suspend fun saveReadProgress(command: Command.SaveReadProgress): DispatchResult = withContext(NonCancellable) {
+        try {
+            DispatchResult.Done(affected = items.setReadProgress(command.id.value, ReadProgress.kept(command.share)))
+        } catch (e: SQLiteException) {
+            storageFailure
+        }
     }
 
     // The settings that change the reminder plan or its rendered text.

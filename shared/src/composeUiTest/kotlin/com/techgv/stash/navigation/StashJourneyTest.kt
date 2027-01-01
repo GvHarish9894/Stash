@@ -19,9 +19,11 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -43,6 +45,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.techgv.stash.core.designsystem.theme.READER_TEXT_STEPS
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.ItemRepository
 import com.techgv.stash.core.domain.SettingsRepository
@@ -65,7 +68,9 @@ import com.techgv.stash.core.testing.FakeNotificationPermission
 import com.techgv.stash.core.testing.FakePickedFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.koin.dsl.module
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -190,6 +195,82 @@ class StashJourneyTest {
         }
     }
 
+    // ---- resume where you left off -----------------------------------------------------------------------------
+
+    private suspend fun Journey.progress(id: ItemId) = koin.get<ItemRepository>().get(id)?.readProgress
+
+    @Test
+    fun aHalfReadArticleOpensWhereItWasLeftAndItsCardSaysHowFar() {
+        var id = ItemId("")
+        journeyTest(seed = {
+            settings { it.copy(readerModeDefault = true) }
+            id = saveFetched("https://example.org/Half-read")
+            // Today's read already happened, so no celebration stands between the reader and the shelf.
+            bus.dispatch(Command.OpenItem(id))
+        }) {
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of Half-read", substring = true)
+            scrollText()
+            test.waitForIdle()
+            val left = textShare()
+            assertTrue(left in 0.05f..0.95f, "in the middle, $left")
+            pressBack()
+            waitFor(labelled("${(left * 100).roundToInt()}% read."))
+            assertEquals(left, progress(id))
+
+            card(id).performClick()
+            waitForText("Paragraph 1 of Half-read", substring = true)
+            test.waitForIdle()
+            assertEquals(left, textShare(), 0.01f)
+
+            // To the end: finished, nothing to show, and the next time from the top.
+            repeat(8) { scrollText() }
+            test.waitForIdle()
+            assertEquals(1f, textShare())
+            pressBack()
+            waitGone(labelled("% read"))
+            waitFor(cardMatcher(id))
+            card(id).performClick()
+            waitForText("Paragraph 1 of Half-read", substring = true)
+            test.waitForIdle()
+            assertEquals(0f, textShare())
+        }
+    }
+
+    @Test
+    fun anotherItemPickedInThePaneDuringAFlingOpensAtItsOwnPlace() {
+        var first = ItemId("")
+        var second = ItemId("")
+        journeyTest(width = TabletWidth, seed = {
+            // Large text: the fling must not reach the end, however late the tap is answered. Finished is stored as nothing.
+            settings { it.copy(readerModeDefault = true, readerTextStep = READER_TEXT_STEPS - 1) }
+            first = saveFetched("https://example.org/First-pick")
+            second = saveFetched("https://example.org/Second-pick")
+            bus.dispatch(Command.OpenItem(first))
+        }) {
+            waitFor(cardMatcher(first))
+            card(first).performClick()
+            waitForText("Paragraph 1 of First-pick", substring = true)
+            test.waitForIdle()
+
+            test.mainClock.autoAdvance = false
+            scrollText(fast = true)
+            val atTheTap = textShare()
+            card(second).performClick()
+            repeat(30) { test.mainClock.advanceTimeByFrame() }
+            test.mainClock.autoAdvance = true
+            waitForText("Paragraph 1 of Second-pick", substring = true)
+            test.waitForIdle()
+            assertEquals(0f, textShare())
+            test.mainClock.advanceTimeBy(10_000) // longer than any write waits
+
+            test.waitUntil(timeoutMillis = 5_000) { runBlocking { progress(first) } != null }
+            assertTrue(checkNotNull(progress(first)) >= atTheTap, "${progress(first)}, tapped at $atTheTap")
+            assertEquals(null, progress(second))
+        }
+    }
+
     @Test
     fun oneBackLeavesSearchAfterTheReaderReturnsToIt() {
         var id = ItemId("")
@@ -291,6 +372,30 @@ class StashJourneyTest {
             waitFor(searchPill)
             test.waitForIdle()
             chip.assertIsFocused()
+        }
+    }
+
+    @Test
+    fun theStreakSheetCountsTheLinksReadThisWeekEachTimeItOpens() {
+        var second = ItemId("")
+        journeyTest(seed = {
+            // Today's read already happened, so no celebration covers the shelf.
+            bus.dispatch(Command.OpenItem(saveFetched("https://example.org/First-read")))
+            second = saveFetched("https://example.org/Second-read")
+        }) {
+            waitFor(cardMatcher(second))
+            test.onNode(labelled("reading streak")).performClick()
+            waitFor(hasContentDescription("1 item read in the last 7 days"))
+            test.onNodeWithContentDescription("Best streak: 1 day").assertExists()
+            pressBack()
+            waitFor(searchPill)
+
+            openMenu(second)
+            waitForText("Mark as read")
+            test.onNodeWithText("Mark as read").performClick()
+            waitFor(labelled("Read. Second-read."))
+            test.onNode(labelled("reading streak")).performClick()
+            waitFor(hasContentDescription("2 items read in the last 7 days"))
         }
     }
 
@@ -562,7 +667,7 @@ class StashJourneyTest {
         }) {
             waitFor(cardMatcher(id))
             test.onNodeWithContentDescription("Settings").performClick()
-            test.runOnIdle { DeepLinks.open(id.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${id.value}") }
             waitForText("Paragraph 1 of From-a-widget", substring = true)
             assertEquals(null, DeepLinks.pending.value)
             test.onNodeWithContentDescription(readerClose).performClick()
@@ -571,7 +676,7 @@ class StashJourneyTest {
             test.onNode(keepReading).performClick()
             waitFor(searchPill)
 
-            test.runOnIdle { DeepLinks.open("no-such-item") }
+            test.runOnIdle { DeepLinks.open("stash://reader/no-such-item") }
             waitForText("This link is gone")
             pressBack()
             waitFor(searchPill)
@@ -626,7 +731,7 @@ class StashJourneyTest {
             waitFor(cardMatcher(id))
             test.onNodeWithText("Add link").performClick()
             waitForText("Save to shelf")
-            test.runOnIdle { DeepLinks.open(id.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${id.value}") }
             waitForText("Paragraph 1 of Over-a-sheet", substring = true)
 
             // Back closes the reader on top, not the sheet hidden under it.
@@ -657,6 +762,41 @@ class StashJourneyTest {
             waitGone(hasText("SECTIONS"))
             waitForText("Paragraph 1 of Pane-under-settings", substring = true)
             test.onNodeWithText("Nothing open yet").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun backClosesTheTextOptionsBeforeTheReaderAndTheChoiceIsKept() {
+        for (width in listOf(PhoneWidth, TabletWidth)) {
+            var id = ItemId("")
+            journeyTest(width = width, seed = {
+                settings { it.copy(readerModeDefault = true) }
+                id = saveFetched("https://example.org/In-sans")
+                // Today's read already happened, so no celebration stands between the reader and the shelf.
+                bus.dispatch(Command.OpenItem(id))
+            }) {
+                val textOptions = labelled("Text options")
+                val sansChosen = hasText("Sans") and isSelected()
+                waitFor(cardMatcher(id))
+                card(id).performClick()
+                waitForText("Paragraph 1 of In-sans", substring = true)
+                test.onNode(textOptions).performClick()
+                waitForText("Sans")
+                test.onNode(sansChosen).assertDoesNotExist()
+                test.onNodeWithText("Sans").performClick()
+                waitFor(sansChosen)
+
+                pressBack()
+                waitGone(hasText("Sans"))
+                waitForText("Paragraph 1 of In-sans", substring = true)
+                pressBack()
+                waitGone(textOptions)
+
+                card(id).performClick()
+                waitForText("Paragraph 1 of In-sans", substring = true)
+                test.onNode(textOptions).performClick()
+                waitFor(sansChosen)
+            }
         }
     }
 

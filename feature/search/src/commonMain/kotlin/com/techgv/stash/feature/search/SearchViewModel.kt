@@ -185,6 +185,8 @@ class SearchViewModel(
             ItemMenuAction.Remove -> act(id, SwipeOutcome.Remove)
             ItemMenuAction.Restore -> act(id, SwipeOutcome.Restore)
             ItemMenuAction.Delete -> act(id, SwipeOutcome.Delete)
+            // Only the shelf's menu offers it.
+            ItemMenuAction.Select -> Unit
         }
     }
 

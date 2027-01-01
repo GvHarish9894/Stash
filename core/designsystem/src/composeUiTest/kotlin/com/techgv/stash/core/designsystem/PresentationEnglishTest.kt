@@ -39,6 +39,12 @@ class PresentationEnglishTest {
             "Unread. Designing for slow reading in a fast feed. medium.com, 2 hours ago, 7 min read.",
             cardAccessibilityLabel(card, text(Res.string.common_list_separator)).load(),
         )
+        assertEquals(
+            "Read. Designing for slow reading in a fast feed. medium.com, 2 hours ago, 7 min read, 40% read.",
+            cardAccessibilityLabel(
+                savedItem(readAt = NOW).copy(readProgress = 0.4f).toCardUi(NOW, TimeZone.UTC), text(Res.string.common_list_separator),
+            ).load(),
+        )
     }
 
     @Test

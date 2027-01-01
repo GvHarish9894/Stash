@@ -14,6 +14,7 @@ import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
 import com.techgv.stash.core.domain.ShelfRow
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemId
@@ -89,6 +90,22 @@ class DataFakesTest {
     }
 
     @Test
+    fun busKeepsTheReadingProgressLikeTheDataLayer() = runTest {
+        val bus = FakeCommandBus(FakeItemRepository(fixture))
+        val before = bus.items.get(ItemId("b"))
+
+        val results = listOf("b" to 0.4f, "b" to 0.4f, "e" to 0.4f, "missing" to 0.4f)
+            .map { (id, share) -> bus.dispatch(Command.SaveReadProgress(ItemId(id), share)) }
+
+        assertEquals(listOf<DispatchResult>(DispatchResult.Done(1), DispatchResult.Done(0), DispatchResult.Done(0), DispatchResult.Done(0)), results)
+        assertEquals(before?.copy(readProgress = 0.4f), bus.items.get(ItemId("b")))
+        assertNull(bus.items.get(ItemId("e"))?.readProgress, "deleted")
+        assertTrue(bus.operations.isEmpty())
+        bus.dispatch(Command.SaveReadProgress(ItemId("b"), 1f))
+        assertEquals(before, bus.items.get(ItemId("b")), "finished")
+    }
+
+    @Test
     fun undoRestoresWhatTheCommandChanged() = runTest {
         val bus = FakeCommandBus(FakeItemRepository(fixture))
         val before = bus.items.get(ItemId("a"))
@@ -99,6 +116,21 @@ class DataFakesTest {
         assertIs<DispatchResult.Done>(undone)
         assertEquals(before?.lifecycle, bus.items.get(ItemId("a"))?.lifecycle)
         assertEquals(DispatchResult.Rejected(Rejection.UndoConflict), bus.dispatch(Command.Undo(archived.undoOpId!!)))
+    }
+
+    @Test
+    fun aSelectionIsCountedArchivedAndBroughtBackAsOneBatch() = runTest {
+        val bus = FakeCommandBus(FakeItemRepository(fixture))
+        bus.dispatch(Command.Archive(ItemId("a")))
+        val selection = ShelfSelection(allUntil = FIXTURE_NOW)
+        assertEquals(2, bus.items.observeSelectedCount(selection).first())
+
+        val done = assertIs<DispatchResult.Done>(bus.dispatch(Command.ArchiveSelection(selection)))
+        assertEquals(2, done.affected)
+        assertEquals(0, bus.items.observeSelectedCount(selection).first())
+
+        assertEquals(DispatchResult.Done(affected = 2), bus.dispatch(Command.UndoBatch(assertNotNull(done.undoBatch))))
+        assertEquals(listOf("b", "c"), bus.items.items.value.filter { it.isOnShelf }.map { it.id.value }, "not the one archived before")
     }
 
     @Test

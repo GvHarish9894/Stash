@@ -21,10 +21,13 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -105,6 +108,9 @@ internal class Journey(
     var width by mutableStateOf(width)
     var height by mutableStateOf(height)
 
+    /** Whether the window is in front; that of an app that is starting is not yet. */
+    var windowFocused by mutableStateOf(true)
+
     /** A rotation: the window turns to [width] × [height] and the activity is recreated, as on Android. */
     fun rotate(width: Dp, height: Dp) {
         test.runOnIdle {
@@ -171,6 +177,16 @@ internal class Journey(
     fun cardMatcher(id: ItemId) = SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "item-${id.value}")
 
     fun card(id: ItemId) = test.onNode(cardMatcher(id))
+
+    /** How far the reader-mode text on screen is scrolled, as a share of its length. */
+    fun textShare(): Float = test.onNode(readerText).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].let { it.value() / it.maxValue() }
+
+    /** Swipes the reader-mode text up, [fast] enough to fling on its own afterwards. */
+    fun scrollText(fast: Boolean = false) = test.onNode(readerText).performTouchInput {
+        swipe(center, center.copy(y = center.y - 200.dp.toPx()), durationMillis = if (fast) 160 else 600)
+    }
+
+    private val readerText = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasAnyDescendant(hasText("Paragraph 1 of", substring = true))
 }
 
 internal fun labelled(text: String) = hasContentDescription(text, substring = true)
@@ -224,7 +240,7 @@ internal fun journeyTest(
             val density = LocalDensity.current
             val window = remember(density) {
                 object : WindowInfo {
-                    override val isWindowFocused = true
+                    override val isWindowFocused get() = journey.windowFocused
                     override val containerSize get() = with(density) { IntSize(journey.width.roundToPx(), journey.height.roundToPx()) }
                 }
             }

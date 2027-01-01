@@ -37,6 +37,18 @@ class WebPolicyTest {
     }
 
     @Test
+    fun aContentsLinkStaysOnThePageAndOtherLinksLeaveIt() {
+        val article = "https://example.com/article?page=1"
+        assertTrue(isSamePage(article, article))
+        assertTrue(isSamePage(article, "$article#chapter-2"))
+        assertTrue(isSamePage("$article#top", article))
+        assertFalse(isSamePage(article, "https://example.com/article?page=2"))
+        assertFalse(isSamePage(article, "https://example.com/other#chapter-2"))
+        assertFalse(isSamePage(article, null))
+        assertFalse(isSamePage(null, null))
+    }
+
+    @Test
     fun loadBarRunsFromEightPercentToFull() {
         assertEquals(0.08f, loadBarFraction(0f))
         assertEquals(1f, loadBarFraction(1f))

@@ -22,6 +22,9 @@ class NormalizedUrlTakenException(val normalizedUrl: String, val existingId: Str
 
 data class ShelfCounts(val total: Int, val unread: Int)
 
+/** How many items, and their known reading minutes added up. */
+data class ReadTotals(val items: Int, val minutes: Int)
+
 /** Search hits of one source; [archived] of them are in the archive. */
 data class SearchSourceCount(@ColumnInfo(name = "source_key") val sourceKey: String, val count: Int, val archived: Int)
 
@@ -64,6 +67,16 @@ abstract class SavedItemDao {
 
     @Update
     abstract suspend fun updateAll(items: List<SavedItemEntity>)
+
+    /**
+     * Writes only `read_progress`, and nothing when the item is deleted or already has [progress]: a row that does not
+     * change reloads no list. Returns how many rows changed.
+     */
+    @Query(
+        "UPDATE saved_item SET read_progress = :progress " +
+            "WHERE id = :id AND deleted_at IS NULL AND read_progress IS NOT :progress",
+    )
+    abstract suspend fun setReadProgress(id: String, progress: Float?): Int
 
     // Lookups
 
@@ -135,6 +148,20 @@ abstract class SavedItemDao {
     @Query("SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +read_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun clearReadCandidates(afterId: String, limit: Int): List<SavedItemEntity>
 
+    /** The items [ids], deleted ones included. Pass a chunk at a time: SQLite limits the values one statement binds. */
+    @Query("SELECT * FROM saved_item WHERE id IN (:ids)")
+    abstract suspend fun getAll(ids: List<String>): List<SavedItemEntity>
+
+    /**
+     * What "Select all" (`ShelfSelection`) covers, the links taken out again included, after [afterId] in id order: on the
+     * shelf, added until [until] and passing the filter: unread when [unreadOnly], of [sourceKey] when it is set.
+     */
+    @Query(
+        "SELECT * FROM saved_item WHERE $CANDIDATE_ON_SHELF AND +added_at <= :until AND (NOT :unreadOnly OR +read_at IS NULL) " +
+            "AND (:sourceKey IS NULL OR +source_key = :sourceKey) AND id > :afterId ORDER BY id LIMIT :limit",
+    )
+    abstract suspend fun selectAllCandidates(until: Instant, unreadOnly: Boolean, sourceKey: String?, afterId: String, limit: Int): List<SavedItemEntity>
+
     // Paged lists
 
     /**
@@ -179,4 +206,31 @@ abstract class SavedItemDao {
     internal abstract fun searchSources(match: String): Flow<List<SearchSourceCount>>
 
     fun observeSearchSources(match: FtsMatch): Flow<List<SearchSourceCount>> = searchSources(match.query)
+
+    // How many items selectAllCandidates walks, one query per filter so that each is answered from an index alone.
+
+    @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until")
+    abstract suspend fun countShelfUntil(until: Instant): Int
+
+    /** All unread items less the few added later: no index has both `read_at` and `added_at`. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND read_at IS NULL) - " +
+            "(SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND +read_at IS NULL AND added_at > :until)",
+    )
+    abstract suspend fun countUnreadUntil(until: Instant): Int
+
+    @Query("SELECT COUNT(*) FROM saved_item WHERE $ON_SHELF AND added_at <= :until AND source_key = :sourceKey")
+    abstract suspend fun countSourceUntil(until: Instant, sourceKey: String): Int
+
+    /**
+     * Items marked read from [from] until before [until] that still are, each once, deleted ones included. Goes by the
+     * operation log because `read_at` also changes when a link is restored or imported. The minutes stop at the largest
+     * Int: a page can claim any length, and Room would cut a larger sum down to a negative number.
+     */
+    @Query(
+        "SELECT COUNT(*) AS items, MIN(COALESCE(SUM(reading_minutes), 0), ${Int.MAX_VALUE}) AS minutes FROM saved_item " +
+            "WHERE read_at IS NOT NULL AND id IN " +
+            "(SELECT item_id FROM operation WHERE type = 'MarkRead' AND created_at >= :from AND created_at < :until)",
+    )
+    abstract suspend fun markedRead(from: Instant, until: Instant): ReadTotals
 }

@@ -73,6 +73,29 @@
     <string name="shelf_no_match_title">Nothing matches</string>
     <string name="shelf_no_match_body">Try another word or tap All to see your whole shelf.</string>
 
+    <!-- Selecting several links on the shelf. The numbers come with a thousands separator. -->
+    <string name="menu_select">Select</string>
+    <string name="selection_leave">Stop selecting</string>
+    <string name="selection_all">Select all</string>
+    <plurals name="selection_count">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
+    <!-- What a screen reader says for a card that is not selected. For one that is, it says so by itself. -->
+    <string name="card_not_selected">Not selected</string>
+    <plurals name="undo_archived_links">
+        <item quantity="one">Archived %1$s link</item>
+        <item quantity="other">Archived %1$s links</item>
+    </plurals>
+    <!-- While thousands of links take longer than a moment. -->
+    <string name="toast_archiving">Archiving…</string>
+    <string name="toast_bringing_back">Bringing them back…</string>
+    <!-- After Undo, when the other links changed in the meantime. %2$s links were archived. -->
+    <plurals name="toast_partly_back">
+        <item quantity="one">%1$s of %2$s link is back</item>
+        <item quantity="other">%1$s of %2$s links are back</item>
+    </plurals>
+
     <!-- Filter chips: "Medium · 6". -->
     <string name="chip_all">All</string>
     <string name="chip_unread">Unread</string>
@@ -152,6 +175,8 @@
     <string name="card_state_pending">Loading details</string>
     <string name="card_state_failed">Couldn’t load details</string>
     <string name="card_more_options">More options</string>
+    <!-- How far the article was read: the last detail of the accessibility label. %1$d percent. -->
+    <string name="card_read_progress">%1$d% read</string>
 
     <!-- Relative time: short on cards, long in accessibility labels. -->
     <string name="time_just_now">just now</string>
@@ -258,6 +283,31 @@
     <string name="streak_day_not_read">%1$s, not read</string>
     <string name="streak_day_today_read">%1$s, today, read</string>
     <string name="streak_day_today_not_read">%1$s, today, not read yet</string>
+    <!-- The app icon's "Read something short" with nothing to read. -->
+    <string name="streak_toast_nothing_unread">Nothing unread on your shelf</string>
+    <!-- Streak sheet, under the week strip: a number over its label. The _a11y texts are what a screen reader says
+         instead; %1$s is the number. -->
+    <plurals name="streak_recap_items">
+        <item quantity="one">item read</item>
+        <item quantity="other">items read</item>
+    </plurals>
+    <plurals name="streak_recap_items_a11y">
+        <item quantity="one">%1$s item read in the last 7 days</item>
+        <item quantity="other">%1$s items read in the last 7 days</item>
+    </plurals>
+    <plurals name="streak_recap_minutes">
+        <item quantity="one">minute read</item>
+        <item quantity="other">minutes read</item>
+    </plurals>
+    <plurals name="streak_recap_minutes_a11y">
+        <item quantity="one">%1$s minute read in the last 7 days</item>
+        <item quantity="other">%1$s minutes read in the last 7 days</item>
+    </plurals>
+    <string name="streak_recap_best">best streak</string>
+    <plurals name="streak_recap_best_a11y">
+        <item quantity="one">Best streak: %1$s day</item>
+        <item quantity="other">Best streak: %1$s days</item>
+    </plurals>
 
     <!-- Celebration -->
     <plurals name="celebration_a11y">
@@ -347,6 +397,28 @@
     <string name="reader_larger">A+</string>
     <string name="reader_smaller_label">Smaller text</string>
     <string name="reader_larger_label">Larger text</string>
+    <!-- The reader's "Text options" sheet: three groups of options. -->
+    <string name="reader_text_options">Text options</string>
+    <string name="reader_font">Font</string>
+    <string name="reader_font_serif">Serif</string>
+    <string name="reader_font_sans">Sans</string>
+    <string name="reader_line_spacing">Line spacing</string>
+    <string name="reader_line_spacing_tight">Tight</string>
+    <string name="reader_line_spacing_normal">Normal</string>
+    <string name="reader_line_spacing_loose">Loose</string>
+    <string name="reader_background">Background</string>
+    <!-- The same background as the rest of the app. -->
+    <string name="reader_background_theme">Theme</string>
+    <string name="reader_background_sepia">Sepia</string>
+    <!-- Reading the article aloud: the button that starts it, the bar with its controls, and why it did not work. -->
+    <string name="reader_listen">Listen</string>
+    <string name="reader_listen_previous">Previous paragraph</string>
+    <string name="reader_listen_pause">Pause</string>
+    <string name="reader_listen_play">Play</string>
+    <string name="reader_listen_next">Next paragraph</string>
+    <string name="reader_listen_stop">Stop listening</string>
+    <string name="reader_listen_no_voice">This device has no voice for this language.</string>
+    <string name="reader_listen_failed">This device can’t read aloud right now.</string>
 
     <!-- Quick-save -->
     <string name="save_title">Tucked into your shelf</string>
@@ -373,7 +445,7 @@
     <string name="settings_mark_read_on_open">Mark read when opened</string>
     <string name="settings_mark_read_on_open_body">Or keep items unread until you mark them</string>
     <string name="settings_reader_default">Open in reader mode</string>
-    <string name="settings_reader_default_body">Clean serif text instead of the full web page</string>
+    <string name="settings_reader_default_body">Clean text instead of the full web page</string>
     <string name="settings_open_links_in">Open links in</string>
     <string name="settings_save_offline">Save articles for offline</string>
     <string name="settings_save_offline_body">Downloads the text of your newest unread links on Wi-Fi</string>

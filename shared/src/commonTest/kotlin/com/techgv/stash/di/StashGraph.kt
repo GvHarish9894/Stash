@@ -30,6 +30,7 @@ import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.platform.NotificationScheduler
 import com.techgv.stash.core.platform.ShareInbox
 import com.techgv.stash.core.platform.ShareSheet
+import com.techgv.stash.core.platform.Speaker
 import com.techgv.stash.core.platform.WidgetPublisher
 import com.techgv.stash.core.testing.FakeA11yPrefs
 import com.techgv.stash.core.testing.FakeNotificationPermission
@@ -45,6 +46,7 @@ import com.techgv.stash.core.testing.FakeWidgetPinner
 import com.techgv.stash.core.testing.FakeNotificationScheduler
 import com.techgv.stash.core.testing.FakeShareInbox
 import com.techgv.stash.core.testing.FakeShareSheet
+import com.techgv.stash.core.testing.FakeSpeaker
 import com.techgv.stash.core.testing.FakeWidgetPublisher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +75,7 @@ val fakeCapabilitiesModule = module {
     single<FilePicker> { FakeFilePicker() }
     single<DriveAccess> { FakeDriveAccess() }
     single { DeviceInfo("test-device", "Test phone", "test") }
+    single<Speaker> { FakeSpeaker() }
     single { AppInfo("test") }
 }
 
@@ -95,8 +98,8 @@ suspend fun assertStashGraphResolves(setUp: KoinApplication.() -> Unit = {}, var
             ShelfTransfer::class, BackupRepository::class, ZoneProvider::class, Clock::class, ReminderTextRenderer::class,
             ShareInbox::class, NotificationScheduler::class, WidgetPublisher::class, BackgroundJobs::class,
             Connectivity::class, BrowserLauncher::class, ShareSheet::class, Clipboard::class, WidgetPinner::class,
-            AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, FilePicker::class, DriveAccess::class,
-            DeviceInfo::class, AppInfo::class,
+            AppIconSwitcher::class, AppLocale::class, A11yPrefs::class, NotificationPermission::class, FilePicker::class, Speaker::class,
+            DriveAccess::class, DeviceInfo::class, AppInfo::class,
         ).forEach { koin.get<Any>(it) }
         koin.get<CoroutineScope>(APPLICATION_SCOPE)
     } finally {

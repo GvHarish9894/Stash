@@ -1,0 +1,11 @@
+# Opens LINK, a stash:// address, as another app would. iOS asks first.
+appId: com.techgv.stash
+---
+- openLink: "${LINK}"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Open"
+          optional: true

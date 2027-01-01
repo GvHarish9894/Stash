@@ -6,9 +6,11 @@ import com.techgv.stash.core.domain.ReaderRepository
 import com.techgv.stash.core.domain.ReaderResult
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.model.ItemId
+import com.techgv.stash.core.model.SpeechResult
 import com.techgv.stash.core.testing.FakeCommandBus
 import com.techgv.stash.core.testing.FakeItemRepository
 import com.techgv.stash.core.testing.FakeReaderRepository
+import com.techgv.stash.core.testing.FakeSpeaker
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -46,8 +48,9 @@ class ReaderFeatureModuleTest {
                 readerFeatureModule,
             )
         }.koin
-        val viewModel = koin.get<ReaderViewModel> { parametersOf(ItemId("a"), true, null) }
-        val carried = koin.get<ReaderViewModel> { parametersOf(ItemId("a"), false, true) }
+        val speak: suspend (String, String) -> SpeechResult = FakeSpeaker()::speak
+        val viewModel = koin.get<ReaderViewModel> { parametersOf(ItemId("a"), true, null, speak) }
+        val carried = koin.get<ReaderViewModel> { parametersOf(ItemId("a"), false, true, speak) }
         dispatcher.scheduler.runCurrent()
         assertEquals("Title a", viewModel.state.value.item?.title)
         assertEquals(ReaderToast.MarkedRead, viewModel.state.value.toast)

@@ -171,7 +171,7 @@ class ArchiveViewModel(
             ItemMenuAction.Restore -> act(id, SwipeOutcome.Restore)
             ItemMenuAction.Delete -> tear(id)
             // Shelf-only rows: the archived menu never offers them.
-            ItemMenuAction.MarkRead, ItemMenuAction.MarkUnread, ItemMenuAction.Archive, ItemMenuAction.Remove -> Unit
+            ItemMenuAction.MarkRead, ItemMenuAction.MarkUnread, ItemMenuAction.Archive, ItemMenuAction.Remove, ItemMenuAction.Select -> Unit
         }
     }
 
