@@ -100,6 +100,8 @@ class WindowLayoutJourneyTest {
             bus.dispatch(Command.OpenItem(id))
         }) {
             waitFor(emptyPane)
+            // The empty pane shows at once; the shelf's rows come later, from the database.
+            waitFor(cardMatcher(id))
             card(id).performClick()
             waitForText(paragraph, substring = true)
             test.onNode(searchPill).assertIsDisplayed()

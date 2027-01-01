@@ -19,6 +19,6 @@ fun Modifier.stashAnimateItem(scope: LazyGridItemScope): Modifier =
                 // Rows below a removed one close the gap with the swipe-out's row collapse (handoff: 260 ms, ease).
                 placementSpec = tween(StashMotion.ROW_COLLAPSE, easing = StashMotion.Ease),
                 fadeOutSpec = StashMotion.exit(StashMotion.ROW_COLLAPSE),
-            )
+            ).then(AnimatedItemBoundary)
         }
     }

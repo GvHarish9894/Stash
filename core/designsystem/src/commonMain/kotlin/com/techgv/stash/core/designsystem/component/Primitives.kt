@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
@@ -234,9 +235,19 @@ fun Modifier.stashAnimateItem(scope: LazyItemScope): Modifier =
                 // Rows below a removed one close the gap with the swipe-out's row collapse (handoff: 260 ms, ease).
                 placementSpec = tween(StashMotion.ROW_COLLAPSE, easing = StashMotion.Ease),
                 fadeOutSpec = StashMotion.exit(StashMotion.ROW_COLLAPSE),
-            )
+            ).then(AnimatedItemBoundary)
         }
     }
+
+/**
+ * Ends both [stashAnimateItem]s: a layout step of its own for the layer `animateItem` places the item in. Without it that
+ * layer lands where the item's own fade (a card's entrance) had its layer, and Compose keeps the alpha last seen there:
+ * a card whose entrance was removed while transparent is drawn, but stays hidden from screen readers.
+ */
+internal val AnimatedItemBoundary: Modifier = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
 
 /** Fades content out over the last [width] at the end edge, e.g. a horizontally scrolling chip row (handoff). */
 fun Modifier.endEdgeFade(width: Dp = 24.dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

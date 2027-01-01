@@ -51,6 +51,8 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -101,8 +103,10 @@ internal class TestData(
             (FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "stash-data-${Random.nextLong().toULong()}.preferences_pb").toString().toPath()
         },
     )
-    val requests = mutableListOf<String>()
-    private val client = createStashHttpClient(MockEngine { request -> requests += request.url.toString(); network(request) })
+    // Concurrent fetches answer on different threads, so the log must not be a plain mutable list.
+    private val requestLog = MutableStateFlow(emptyList<String>())
+    val requests: List<String> get() = requestLog.value
+    private val client = createStashHttpClient(MockEngine { request -> requestLog.update { it + request.url.toString() }; network(request) })
     val scheduler = FakeNotificationScheduler()
     val widget = FakeWidgetPublisher()
     val jobs = FakeBackgroundJobs()

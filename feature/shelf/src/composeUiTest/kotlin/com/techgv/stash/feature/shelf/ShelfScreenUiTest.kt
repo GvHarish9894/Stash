@@ -135,6 +135,7 @@ class ShelfScreenUiTest {
         fontScale: Float = 1f,
         manualClock: Boolean = false,
         reduceMotion: Boolean = true,
+        addLinkUrl: String = "",
         block: ComposeUiTest.(Harness) -> Unit,
     ) = runComposeUiTest {
         val harness = Harness(state)
@@ -150,7 +151,7 @@ class ShelfScreenUiTest {
                     harness.paged = paged
                     Box(if (fontScale > 1f) Modifier.width(390.dp).fillMaxHeight() else Modifier.fillMaxSize()) {
                         ShelfScreen(
-                            harness.state.value, paged, widthClass, { undoTimeout }, {}, { harness.intents += it },
+                            harness.state.value, addLinkUrl, paged, widthClass, { undoTimeout }, {}, { harness.intents += it },
                             selectedItemId = harness.selected, settleItemId = harness.settle,
                         )
                     }
@@ -428,7 +429,8 @@ class ShelfScreenUiTest {
 
     @Test
     fun addLinkSheetSuggestsTheClipboardAndReportsErrors() = shelfTest(
-        state = baseState.copy(addLink = AddLinkState("not a link", ClipboardSuggestion.Visible("https://x.example/y"), AddLinkError.NotALink)),
+        state = baseState.copy(addLink = AddLinkState(ClipboardSuggestion.Visible("https://x.example/y"), AddLinkError.NotALink)),
+        addLinkUrl = "not a link",
     ) { h ->
         onNode(hasPaneTitle("Add a link")).assertExists()
         onNodeWithText("https://x.example/y", useUnmergedTree = true).assertExists()

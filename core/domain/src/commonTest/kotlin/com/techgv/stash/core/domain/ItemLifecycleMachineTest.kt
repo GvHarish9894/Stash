@@ -82,10 +82,13 @@ class ItemLifecycleMachineTest {
     }
 
     @Test
-    fun restoreKeepsTheReadStampSoTheItemReturnsAsItWas() {
-        val restored = ItemLifecycleMachine.transition(archivedRead, OperationType.Restore, now)
-        assertEquals(archivedRead.readAt, restored?.readAt)
-        assertNull(restored?.archivedAt)
+    fun restoreCountsAReadItemAsReadNowAndKeepsAnUnreadOneUnread() {
+        val read = assertNotNull(ItemLifecycleMachine.transition(archivedRead, OperationType.Restore, now))
+        assertEquals(now, read.readAt)
+        assertNull(read.archivedAt)
+        val unread = assertNotNull(ItemLifecycleMachine.transition(archivedUnread, OperationType.Restore, now))
+        assertNull(unread.readAt)
+        assertNull(unread.archivedAt)
     }
 
     @Test

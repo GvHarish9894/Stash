@@ -1,0 +1,29 @@
+# A long address typed into Add link right after a cold start arrives whole, four times in a row, and is saved as typed.
+# Maestro types faster than a person. Version 1.0.0 lost a letter about once in 36 addresses here (iOS simulator), so one
+# pass proves little: AddLinkFlowUiTest is the proof, it makes the loss happen every time. Needs the network.
+appId: com.techgv.stash
+name: add-link-fast-typing
+tags:
+  - followups
+---
+- runFlow: ../helpers/launch.yaml
+- tapOn: "Add link"
+# Not while the sheet slides in: the tap would land where the field was
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "https://"
+- repeat:
+    times: 3
+    commands:
+      - inputText: "en.wikipedia.org/wiki/Bookbinding"
+      - assertVisible: "(URL, )?en\\.wikipedia\\.org/wiki/Bookbinding"
+      - eraseText: 40
+      - assertVisible: "https://"
+- inputText: "en.wikipedia.org/wiki/Bookbinding"
+- assertVisible: "(URL, )?en\\.wikipedia\\.org/wiki/Bookbinding"
+- takeScreenshot: typed
+- tapOn: "Save to shelf"
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000
+- takeScreenshot: saved
