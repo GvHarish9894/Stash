@@ -69,7 +69,7 @@ class StashCommandBusTest {
             listOf(Operation("id-2", ItemId("id-1"), OperationType.Save, OperationPayload.Lifecycle(null, item.lifecycleStamps), FIXTURE_NOW)),
             data.operations(),
         )
-        assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("id-1"))), data.jobs.scheduled)
+        assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("id-1")), BackgroundJob.DownloadArticles), data.jobs.scheduled)
     }
 
     @Test
@@ -320,7 +320,7 @@ class StashCommandBusTest {
         data.settle()
 
         assertEquals(listOf("id-1"), data.itemIds(), "the save committed")
-        assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("id-1"))), data.jobs.scheduled, "and was followed up")
+        assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("id-1")), BackgroundJob.DownloadArticles), data.jobs.scheduled, "and was followed up")
         assertEquals(1, data.scheduler.applyCount)
     }
 
@@ -362,7 +362,7 @@ class StashCommandBusTest {
         assertEquals(FetchStatus.Pending, data.item("old")!!.fetchStatus)
         assertEquals(0, data.database.metadataAttemptDao().failedAttempts("old"))
         assertEquals(listOf(OperationType.Reshare, OperationType.RetryMetadata), data.operations().map { it.type })
-        assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("old"))), data.jobs.scheduled)
+        assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("old")), BackgroundJob.DownloadArticles), data.jobs.scheduled)
     }
 
     @Test

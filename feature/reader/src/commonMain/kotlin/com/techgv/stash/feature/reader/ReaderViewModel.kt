@@ -87,8 +87,26 @@ class ReaderViewModel(
             is ReaderIntent.OpenLink -> browserLink(intent.url)?.let { send(ReaderEffect.OpenInBrowser(it)) }
             is ReaderIntent.Web -> when (val event = intent.event) {
                 is WebEvent.Progress -> mutableState.update { if (it.webFailed) it else it.copy(webProgress = event.fraction) }
-                WebEvent.Failed -> mutableState.update { it.copy(webFailed = true) }
+                WebEvent.Failed -> onWebFailed()
             }
+        }
+    }
+
+    /** The saved copy in reader mode when there is one, otherwise the offline message. */
+    private fun onWebFailed() {
+        mutableState.update { it.copy(findingSavedCopy = true) }
+        viewModelScope.launch {
+            val saved = reader.savedArticle(id)
+            val show = saved != null && state.value.readerMode == false
+            mutableState.update {
+                it.copy(
+                    findingSavedCopy = false,
+                    webFailed = saved == null,
+                    readerMode = if (show) true else it.readerMode,
+                    article = if (show) ArticleState.Ready(saved) else it.article,
+                )
+            }
+            if (show) showToast(ReaderToast.SavedCopy)
         }
     }
 
@@ -149,6 +167,6 @@ internal val ReaderToast.millis: Long
     get() = when (this) {
         ReaderToast.MarkedRead -> 2_200L
         ReaderToast.BackOnUnread -> 1_800L
-        ReaderToast.ReaderUnavailable -> 3_000L
+        ReaderToast.ReaderUnavailable, ReaderToast.SavedCopy -> 3_000L
         ReaderToast.ActionFailed -> 2_200L
     }

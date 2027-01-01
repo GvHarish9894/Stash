@@ -24,12 +24,7 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 
 class StashReaderRepositoryTest {
-    private fun article(words: String) = TestData.html(
-        "<article><h1>Headline</h1>" + List(6) {
-            "<p>$words paragraph $it. It is long enough to read like an article, with sentences, commas and enough words " +
-                "to pass the extractor's threshold, and not like a navigation bar, a footer or other page chrome.</p>"
-        }.joinToString("") + "</article>",
-    )
+    private fun article(words: String) = TestData.articlePage(words)
 
     private val offline: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData = { throw IOException("offline") }
 
@@ -107,6 +102,21 @@ class StashReaderRepositoryTest {
         assertNull(data.database.articleContentDao().get("b"))
         listOf("a", "c", "d").forEach { assertNotNull(data.database.articleContentDao().get(it), it) }
         assertEquals(true, data.strings("SELECT SUM(html_bytes) FROM article_content").single().toLong() <= 10_000)
+    }
+
+    @Test
+    fun theSavedArticleNeedsNoNetworkAndReadingItCountsAsAnOpen() = runTest {
+        val data = TestData(this, network = article("Saved"))
+        data.withItems("a", "b")
+        assertNull(data.reader.savedArticle(ItemId("a")), "nothing saved yet")
+        assertEquals(emptyList(), data.requests, "asking does not fetch")
+        val read = assertIs<ReaderResult.Ready>(data.article("a")).article
+        data.clock.advanceBy(1.minutes)
+
+        assertEquals(read, data.reader.savedArticle(ItemId("a")))
+        assertEquals(1, data.requests.size)
+        assertEquals(FIXTURE_NOW + 1.minutes, data.database.articleContentDao().get("a")?.lastOpenedAt)
+        assertNull(data.reader.savedArticle(ItemId("missing")))
     }
 
     @Test

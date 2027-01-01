@@ -113,6 +113,49 @@ class HousekeepingTest {
     }
 
     @Test
+    fun neverOpenedArticlesAreEvictedFirstAndLeaveAnEmptyRow() = runTest {
+        database.insertItems(listOf(savedItem("opened"), savedItem("saved1"), savedItem("saved2"), savedItem("nothing")))
+        val dao = database.articleContentDao()
+        val neverOpened = Instant.fromEpochMilliseconds(0)
+        suspend fun article(id: String, bytes: Int, openedAt: Instant) =
+            dao.upsert(ArticleContentEntity(id, "x".repeat(bytes), null, bytes, FIXTURE_NOW, 1, bytes.toLong(), openedAt))
+        article("opened", 100, FIXTURE_NOW - 365.days)
+        article("saved1", 100, neverOpened)
+        article("saved2", 100, neverOpened)
+        article("nothing", 0, neverOpened)
+
+        assertEquals(1, dao.evictBeyond(maxBytes = 250))
+        assertEquals(ArticleContentEntity("saved1", "", null, 0, FIXTURE_NOW, 1, 0, neverOpened), dao.get("saved1"), "the earliest saved goes first")
+        assertEquals(100, dao.get("saved2")?.htmlBytes)
+        assertEquals(1, dao.evictBeyond(maxBytes = 150))
+        assertEquals(0, dao.get("saved2")?.htmlBytes)
+        assertEquals(100, dao.get("opened")?.htmlBytes)
+        assertEquals(1, dao.evictBeyond(maxBytes = 0))
+        assertNull(dao.get("opened"), "an opened article leaves no row")
+        assertNotNull(dao.get("nothing"))
+    }
+
+    @Test
+    fun settledIdsAreSavedByThisExtractorOrFoundEmptyLately() = runTest {
+        val ids = listOf("saved", "newer", "older", "empty-lately", "empty-long-ago", "empty-older", "none")
+        database.insertItems(ids.map { savedItem(it) })
+        val dao = database.articleContentDao()
+        suspend fun row(id: String, version: Int, bytes: Int, at: Instant) =
+            dao.upsert(ArticleContentEntity(id, "x".repeat(bytes), null, bytes, at, version, bytes.toLong(), at))
+        row("saved", version = 2, bytes = 9, at = FIXTURE_NOW - 365.days)
+        row("newer", version = 3, bytes = 9, at = FIXTURE_NOW - 365.days)
+        row("older", version = 1, bytes = 9, at = FIXTURE_NOW)
+        row("empty-lately", version = 2, bytes = 0, at = FIXTURE_NOW - 6.days)
+        row("empty-long-ago", version = 2, bytes = 0, at = FIXTURE_NOW - 7.days)
+        row("empty-older", version = 1, bytes = 0, at = FIXTURE_NOW)
+
+        val settled = dao.settledIds(ids, extractorVersion = 2, retryBefore = FIXTURE_NOW - 7.days)
+
+        assertEquals(setOf("saved", "newer", "empty-lately"), settled.toSet())
+        assertEquals(listOf("saved"), dao.settledIds(listOf("saved", "none"), 2, FIXTURE_NOW), "only the ids asked for")
+    }
+
+    @Test
     fun articlesAndAttemptsFollowTheirItemOnPhysicalDelete() = runTest {
         database.insertItems(listOf(savedItem("a")))
         database.articleContentDao().upsert(ArticleContentEntity("a", "<p>hi</p>", "Standfirst", 2, FIXTURE_NOW, 1, 9, FIXTURE_NOW))

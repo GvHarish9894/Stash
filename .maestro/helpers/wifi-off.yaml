@@ -1,0 +1,20 @@
+# Android: turns Wi-Fi off in the system settings, whatever it was. The emulator then has only its metered mobile network.
+appId: com.android.settings
+---
+- launchApp:
+    stopApp: true
+- tapOn: "Network & internet"
+- tapOn: "Internet"
+- assertVisible: "Use Wi.Fi"
+- runFlow:
+    when:
+      visible:
+        id: "com.android.settings:id/switchWidget"
+        checked: true
+    commands:
+      - tapOn: "Use Wi.Fi"
+- extendedWaitUntil:
+    notVisible:
+      id: "com.android.settings:id/switchWidget"
+      checked: true
+    timeout: 5000

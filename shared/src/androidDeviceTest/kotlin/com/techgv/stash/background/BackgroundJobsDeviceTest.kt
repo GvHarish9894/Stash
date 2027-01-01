@@ -13,13 +13,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.techgv.stash.core.data.MetadataFetchOutcome
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.platform.BackgroundJob
+import com.techgv.stash.core.platform.BackgroundJobs
+import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.testing.FakeBackgroundJobs
+import com.techgv.stash.core.testing.FakeConnectivity
 import com.techgv.stash.withStashKoin
 import kotlinx.coroutines.test.runTest
+import org.koin.dsl.module
 import java.util.concurrent.TimeUnit
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class BackgroundJobsDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -67,6 +73,39 @@ class BackgroundJobsDeviceTest {
                 .build()
             assertEquals(ListenableWorker.Result.success(), missingItem.doWork(), "skipped: nothing to fetch")
             assertEquals(ListenableWorker.Result.failure(), TestListenableWorkerBuilder<FetchMetadataWorker>(context).build().doWork())
+        }
+    }
+
+    @Test
+    fun articleDownloadsAreOneKeptJobThatWaitsForAnUnmeteredNetworkAndTheBattery() {
+        jobs.schedule(BackgroundJob.DownloadArticles)
+        val first = unique(WorkManagerBackgroundJobs.DOWNLOAD_ARTICLES).single()
+        jobs.schedule(BackgroundJob.DownloadArticles)
+        val again = unique(WorkManagerBackgroundJobs.DOWNLOAD_ARTICLES).single()
+
+        assertEquals(first.id, again.id, "a burst of saves is one job")
+        assertEquals(NetworkType.UNMETERED, first.constraints.requiredNetworkType)
+        assertTrue(first.constraints.requiresBatteryNotLow())
+        assertEquals(WorkInfo.State.ENQUEUED, again.state)
+    }
+
+    @Test
+    fun theDownloadWorkerFinishesOnAnUnmeteredNetworkAndRetriesOnAMeteredOne() = runTest {
+        withStashKoin { koin ->
+            val connectivity = FakeConnectivity(unmetered = true)
+            koin.loadModules(listOf(module { single<Connectivity> { connectivity } }))
+            suspend fun run() = TestListenableWorkerBuilder<DownloadArticlesWorker>(context).build().doWork()
+            assertEquals(ListenableWorker.Result.success(), run(), "an empty shelf: nothing to download")
+            connectivity.unmetered = false
+            assertEquals(ListenableWorker.Result.retry(), run())
+        }
+    }
+
+    @Test
+    fun dailyMaintenanceLeavesTheDownloadsItCouldNotDoToTheirJob() = runTest {
+        withStashKoin { koin ->
+            TestListenableWorkerBuilder<DailyMaintenanceWorker>(context).build().doWork()
+            assertTrue(BackgroundJob.DownloadArticles in (koin.get<BackgroundJobs>() as FakeBackgroundJobs).scheduled)
         }
     }
 

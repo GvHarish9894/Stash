@@ -100,6 +100,9 @@ sealed interface ReaderResult {
 interface ReaderRepository {
     /** Cached reader text, or fetches, extracts and caches it. */
     suspend fun article(id: ItemId): ReaderResult
+
+    /** The reader text saved on this device, from an earlier open or a download; never uses the network. */
+    suspend fun savedArticle(id: ItemId): ReaderArticle?
 }
 
 interface RecentSearchRepository {

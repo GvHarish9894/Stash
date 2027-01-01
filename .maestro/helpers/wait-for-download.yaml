@@ -1,0 +1,7 @@
+# Nothing on screen says when an article is downloaded, so this waits a fixed 15 seconds.
+appId: com.techgv.stash
+---
+- extendedWaitUntil:
+    visible: "no such text"
+    timeout: 15000
+    optional: true

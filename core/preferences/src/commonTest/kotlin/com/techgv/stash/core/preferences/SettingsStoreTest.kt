@@ -49,6 +49,7 @@ class SettingsStoreTest {
         markReadOnOpen = false,
         readerModeDefault = true,
         openLinksIn = OpenLinksIn.Browser,
+        saveArticlesOffline = false,
         dailyReminder = false,
         reminderTime = ReminderTime.Evening,
         streakSaver = false,

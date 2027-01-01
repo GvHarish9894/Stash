@@ -53,5 +53,6 @@ val dataModule: Module = module {
         StashShelfTransfer(get(), get(), LinkImporter(get(), UuidV7Generator, get(), get()), get(), get(), get(), get(), get(APPLICATION_SCOPE))
     }
     single { MetadataUpdater(get(), get(), get(), get(), get()) }
-    single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { ArticleDownloader(get(), get(), get(), get(), get()) }
+    single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

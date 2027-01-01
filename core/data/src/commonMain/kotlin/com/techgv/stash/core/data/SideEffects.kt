@@ -24,9 +24,10 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * What happens after a write commits: re-plan reminders, republish the widget, schedule metadata fetches. Runs outside
- * every transaction, so nothing here can roll a write back, and each step is isolated from the others. The worker and
- * the midnight republish live in [scope], the application's scope; cancel it before closing the database.
+ * What happens after a write commits: re-plan reminders, republish the widget, schedule metadata fetches and article
+ * downloads. Runs outside every transaction, so nothing here can roll a write back, and each step is isolated from the
+ * others. The worker and the midnight republish live in [scope], the application's scope; cancel it before closing the
+ * database.
  */
 internal class SideEffects(
     scope: CoroutineScope,
@@ -75,11 +76,15 @@ internal class SideEffects(
         isolated { publishWidget() }
     }
 
-    fun fetchMetadataLater(id: ItemId) {
+    fun fetchMetadataLater(id: ItemId) = schedule(BackgroundJob.FetchMetadata(id))
+
+    fun downloadArticlesLater() = schedule(BackgroundJob.DownloadArticles)
+
+    private fun schedule(job: BackgroundJob) {
         try {
-            jobs.schedule(BackgroundJob.FetchMetadata(id))
+            jobs.schedule(job)
         } catch (e: Exception) {
-            // The contract says schedule never throws; if it does, catch-up fetches the pending item anyway.
+            // The contract says schedule never throws; if it does, catch-up does the job's work anyway.
         }
     }
 

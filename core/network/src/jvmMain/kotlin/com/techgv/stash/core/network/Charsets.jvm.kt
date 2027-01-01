@@ -9,4 +9,4 @@ internal actual fun decodeWithCharset(bytes: ByteArray, name: String): String? {
     return runCatching { Charset.forName(name) }.getOrNull()?.let { String(bytes, it) }
 }
 
-internal actual fun isOutOfMemory(error: Throwable): Boolean = error is OutOfMemoryError
+internal actual fun isOutOfMemoryOrStack(error: Throwable): Boolean = error is OutOfMemoryError || error is StackOverflowError

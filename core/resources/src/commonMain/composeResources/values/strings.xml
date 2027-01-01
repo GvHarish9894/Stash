@@ -375,6 +375,8 @@
     <string name="settings_reader_default">Open in reader mode</string>
     <string name="settings_reader_default_body">Clean serif text instead of the full web page</string>
     <string name="settings_open_links_in">Open links in</string>
+    <string name="settings_save_offline">Save articles for offline</string>
+    <string name="settings_save_offline_body">Downloads the text of your newest unread links on Wi-Fi</string>
     <string name="settings_daily_reminder">Daily reminder</string>
     <string name="settings_daily_reminder_body">A nudge with one short read from your shelf</string>
     <string name="settings_remind_me">Remind me</string>

@@ -71,5 +71,5 @@ private fun decodeWithFoundation(bytes: ByteArray, name: String): String? {
     }
 }
 
-// Kotlin/Native aborts the process on out-of-memory; there is nothing to catch.
-internal actual fun isOutOfMemory(error: Throwable): Boolean = false
+// Kotlin/Native ends the process when memory or stack runs out; there is nothing to catch.
+internal actual fun isOutOfMemoryOrStack(error: Throwable): Boolean = false

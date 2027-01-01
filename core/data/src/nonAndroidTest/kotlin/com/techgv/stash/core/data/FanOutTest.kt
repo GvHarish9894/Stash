@@ -131,7 +131,7 @@ class FanOutTest {
             assertEquals(listOf("id-1"), data.itemIds(), "$broken: the save stays")
             if (broken != "scheduler") assertEquals(1, data.scheduler.applyCount, "$broken: reminders still planned")
             if (broken != "widget") assertEquals(1, data.widget.published.size, "$broken: widget still published")
-            if (broken != "jobs") assertEquals(listOf<BackgroundJob>(BackgroundJob.FetchMetadata(ItemId("id-1"))), data.jobs.scheduled)
+            if (broken != "jobs") assertEquals(listOf(BackgroundJob.FetchMetadata(ItemId("id-1")), BackgroundJob.DownloadArticles), data.jobs.scheduled)
 
             data.failing.clear()
             data.bus.dispatch(Command.MarkRead(ItemId("id-1")))

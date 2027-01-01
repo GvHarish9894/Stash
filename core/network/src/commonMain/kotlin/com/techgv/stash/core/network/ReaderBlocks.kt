@@ -26,14 +26,14 @@ object ReaderBlocks {
     /** [parse] with the dispatcher the work runs on; tests pass their own. */
     internal suspend fun parse(extractedHtml: String, dispatcher: CoroutineDispatcher): List<ReaderBlock> = withContext(dispatcher) {
         if (extractedHtml.length > PageLoader.MAX_HTML_BYTES) return@withContext emptyList()
-        // The parser only ever sees scanner output, even for HTML this module wrote itself.
-        val canonical = canonicalHtml(extractedHtml) ?: return@withContext emptyList()
-        if (estimatedElementCount(canonical) > MAX_ELEMENTS) return@withContext emptyList()
         try {
+            // The parser only ever sees scanner output, even for HTML this module wrote itself.
+            val canonical = canonicalHtml(extractedHtml) ?: return@withContext emptyList()
+            if (estimatedElementCount(canonical) > MAX_ELEMENTS) return@withContext emptyList()
             val body = Ksoup.parseBodyFragment(canonical).body()
             BlockCollector(blockHolders(body)).apply { collect(body) }.finish()
         } catch (e: Throwable) {
-            if (e is Exception || isOutOfMemory(e)) emptyList() else throw e
+            if (e is Exception || isOutOfMemoryOrStack(e)) emptyList() else throw e
         }
     }
 }

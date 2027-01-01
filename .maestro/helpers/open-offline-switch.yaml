@@ -1,0 +1,8 @@
+# From the shelf to "Save articles for offline" in Settings → Reading.
+appId: com.techgv.stash
+---
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Downloads the text of your newest unread links on Wi-Fi"
+    direction: DOWN
+- assertVisible: "READING"

@@ -10,6 +10,8 @@ data class UserPreferences(
     val markReadOnOpen: Boolean = true,
     val readerModeDefault: Boolean = false,
     val openLinksIn: OpenLinksIn = OpenLinksIn.InApp,
+    /** Download the text of the newest unread links on an unmetered network, so they open without a connection. */
+    val saveArticlesOffline: Boolean = true,
     val dailyReminder: Boolean = true,
     val reminderTime: ReminderTime = ReminderTime.Morning,
     val streakSaver: Boolean = true,

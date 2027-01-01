@@ -86,7 +86,9 @@ class FakeBackgroundJobs : BackgroundJobs {
     }
 }
 
-/** Set [online] to switch the device's connection. */
-class FakeConnectivity(var online: Boolean = true) : Connectivity {
+/** Set [online] to switch the device's connection, and [unmetered] to put it on Wi-Fi (default: a metered network). */
+class FakeConnectivity(var online: Boolean = true, var unmetered: Boolean = false) : Connectivity {
     override fun isOnline(): Boolean = online
+
+    override fun isUnmetered(): Boolean = online && unmetered
 }

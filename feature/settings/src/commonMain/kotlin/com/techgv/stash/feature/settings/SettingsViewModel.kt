@@ -133,6 +133,7 @@ class SettingsViewModel(
             is SettingsIntent.SetMarkReadOnOpen -> change { it.copy(markReadOnOpen = intent.on) }
             is SettingsIntent.SetReaderModeDefault -> change { it.copy(readerModeDefault = intent.on) }
             is SettingsIntent.SetOpenLinksIn -> change { it.copy(openLinksIn = intent.target) }
+            is SettingsIntent.SetSaveArticlesOffline -> change { it.copy(saveArticlesOffline = intent.on) }
             is SettingsIntent.SetDailyReminder ->
                 if (intent.on) askPermission(ReminderSwitch.DailyReminder) else change { it.copy(dailyReminder = false) }
             is SettingsIntent.SetReminderTime -> change { it.copy(reminderTime = intent.time) }

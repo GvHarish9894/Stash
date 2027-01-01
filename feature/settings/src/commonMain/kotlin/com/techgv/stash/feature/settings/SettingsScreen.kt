@@ -184,6 +184,8 @@ import com.techgv.stash.core.resources.settings_reader_default_body
 import com.techgv.stash.core.resources.settings_reduce_motion
 import com.techgv.stash.core.resources.settings_reduce_motion_body
 import com.techgv.stash.core.resources.settings_remind_me
+import com.techgv.stash.core.resources.settings_save_offline
+import com.techgv.stash.core.resources.settings_save_offline_body
 import com.techgv.stash.core.resources.settings_section_about
 import com.techgv.stash.core.resources.settings_section_account
 import com.techgv.stash.core.resources.settings_section_appearance
@@ -426,6 +428,11 @@ private fun SettingsGroupFor(
                 SettingsRow(str(Res.string.settings_open_links_in)) {
                     SegmentedControl(OpenLinksIn.entries, p.openLinksIn, { str(it.label) }, { onIntent(SettingsIntent.SetOpenLinksIn(it)) })
                 }
+                SettingsDivider()
+                SettingsSwitchRow(
+                    str(Res.string.settings_save_offline), str(Res.string.settings_save_offline_body), p.saveArticlesOffline,
+                    { onIntent(SettingsIntent.SetSaveArticlesOffline(it)) },
+                )
             }
             SettingsSection.Streak -> StreakGroupContent(state, onIntent, previewTimeout)
             SettingsSection.Swipe -> {

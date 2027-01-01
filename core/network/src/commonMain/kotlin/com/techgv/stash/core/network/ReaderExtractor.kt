@@ -90,8 +90,8 @@ object ReaderExtractor {
         try {
             parseGuarded(html, baseUrl)?.let { extract(it) }
         } catch (e: Throwable) {
-            // Ksoup can still fail on a hostile page (or, on the JVM, run out of memory); it has no article to show.
-            if (e is Exception || isOutOfMemory(e)) null else throw e
+            // Ksoup can still fail on a hostile page (or, on the JVM, run out of memory or stack): no article to show.
+            if (e is Exception || isOutOfMemoryOrStack(e)) null else throw e
         }
 
     /** Strips [document] in place. Never throws. */
@@ -99,7 +99,7 @@ object ReaderExtractor {
         try {
             extractOrNull(document)
         } catch (e: Throwable) {
-            if (e is Exception || isOutOfMemory(e)) null else throw e
+            if (e is Exception || isOutOfMemoryOrStack(e)) null else throw e
         }
 
     private fun extractOrNull(document: Document): ExtractedArticle? {
