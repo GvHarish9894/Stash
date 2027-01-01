@@ -1,0 +1,26 @@
+# On iOS there is no backup yet (decision D1): its two rows say "Phase 2" and do nothing.
+appId: com.techgv.stash
+name: ios-drive-backup-phase-2
+tags:
+  - ios
+  - drive-backup
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/open-backup.yaml
+- assertVisible:
+    text: "Phase 2"
+    rightOf: "Sign in with Google"
+- assertVisible:
+    text: "Phase 2"
+    rightOf: "Back up to Google Drive"
+- takeScreenshot: drive-backup-phase-2
+- tapOn: "Sign in with Google"
+- tapOn: "Back up to Google Drive"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible:
+    text: "Phase 2"
+    rightOf: "Back up to Google Drive"
+- assertNotVisible: "Connected as.*"
+- assertNotVisible: "Back up now.*"
+- assertNotVisible: ".*, so nothing is backed up\\."

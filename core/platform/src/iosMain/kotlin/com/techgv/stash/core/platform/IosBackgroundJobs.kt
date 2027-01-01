@@ -32,8 +32,11 @@ class IosBackgroundJobs(private val fetchMetadata: (ItemId) -> Unit, private val
             is BackgroundJob.FetchMetadata -> fetchMetadata(job.itemId)
             BackgroundJob.DownloadArticles -> downloadArticles()
             BackgroundJob.DailyMaintenance -> submitRefreshTask()
+            is BackgroundJob.Backup -> Unit
         }
     }
+
+    override fun cancelBackup() = Unit
 
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
     private fun submitRefreshTask() {

@@ -1,5 +1,6 @@
 package com.techgv.stash.core.data
 
+import com.techgv.stash.core.domain.BackupRepository
 import com.techgv.stash.core.domain.CommandBus
 import com.techgv.stash.core.domain.CommandDecider
 import com.techgv.stash.core.domain.ItemRepository
@@ -32,7 +33,8 @@ val APPLICATION_SCOPE: Qualifier = named("ApplicationScope")
 
 /**
  * The data layer. Requires from the platform and shared modules: `ShareInbox`, `NotificationScheduler`,
- * `WidgetPublisher`, `BackgroundJobs`, `Connectivity`, `ReminderTextRenderer` and the [APPLICATION_SCOPE] scope.
+ * `WidgetPublisher`, `BackgroundJobs`, `Connectivity`, `DriveAccess`, `DeviceInfo`, `ReminderTextRenderer` and the
+ * [APPLICATION_SCOPE] scope.
  */
 val dataModule: Module = module {
     includes(platformDataModule, networkModule)
@@ -54,5 +56,8 @@ val dataModule: Module = module {
     }
     single { MetadataUpdater(get(), get(), get(), get(), get()) }
     single { ArticleDownloader(get(), get(), get(), get(), get()) }
-    single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single<BackupBackend> { DriveBackend(get(), get(), get()) }
+    // The import comes lazily: it asks StashSync to fetch what it brought, and StashSync asks this for overdue backups.
+    single { BackupEngine(get(), inject(), get(), get(), get(), get(), get(), UuidV7Generator, get(), get()) } bind BackupRepository::class
+    single { StashSync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

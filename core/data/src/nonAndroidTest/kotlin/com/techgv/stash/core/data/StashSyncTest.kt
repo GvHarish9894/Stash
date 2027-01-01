@@ -4,7 +4,10 @@ import com.techgv.stash.core.database.ArticleContentEntity
 import com.techgv.stash.core.database.toEntity
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportCheck
+import com.techgv.stash.core.domain.ImportLink
 import com.techgv.stash.core.model.AutoArchivePeriod
+import com.techgv.stash.core.model.BackupProblem
 import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
@@ -17,16 +20,19 @@ import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.savedItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.io.IOException
+import okio.FileSystem
 
 class StashSyncTest {
     private val page = TestData.html("<p>Body</p>", head = "<title>Fetched title</title>")
@@ -351,6 +357,66 @@ class StashSyncTest {
         // The platform runs the job again after its backoff: the item's next attempt.
         assertEquals(MetadataFetchOutcome.RetryLater, data.sync.fetchMetadata(ItemId("p")))
         assertEquals(2, data.database.metadataAttemptDao().failedAttempts("p"))
+    }
+
+    // ---- backups ---------------------------------------------------------------------------------------------------
+
+    @Test
+    fun openingTheAppRunsAnOverdueBackupWithTheDetailsJustFetched() = runTest {
+        val data = TestData(this, network = page)
+        FileSystem.SYSTEM.createDirectory(data.backupDirectory)
+        data.connectivity.unmetered = true
+        data.insert(savedItem("p", addedAt = FIXTURE_NOW - 1.days, fetchStatus = FetchStatus.Pending, title = "https://example.com/p"))
+        data.backups.connect()
+
+        data.sync.onForeground(opened = true)
+
+        val stored = data.cloud.stored.single()
+        val content = data.backups.open(stored.backup) as ImportCheck.Ready
+        assertEquals("Fetched title", (content.content.links.first() as ImportLink.Full).item.title)
+
+        data.sync.onForeground(opened = true)
+        assertEquals(1, data.cloud.stored.size, "not due again today")
+        FileSystem.SYSTEM.deleteRecursively(data.backupDirectory)
+    }
+
+    @Test
+    fun aBackupThatFailsHoldsNothingUpAndTheJobIsToldToTryAgain() = runTest {
+        val data = TestData(this)
+        data.connectivity.unmetered = true
+        data.network = TestData.articlePage("Fine")
+        data.insert(savedItem("a", addedAt = FIXTURE_NOW - 1.days))
+        data.backups.connect()
+        data.cloud.failOn("list", BackupProblem.Offline)
+
+        data.sync.onForeground(opened = true)
+
+        assertEquals(BackupProblem.Offline, data.settings.preferences.first().backup.lastFailure?.problem)
+        assertTrue((data.database.articleContentDao().get("a")?.htmlBytes ?: 0) > 0, "the step after it ran")
+        assertEquals(false, data.sync.backUp())
+    }
+
+    @Test
+    fun aBackupJobTheSystemLostIsPutBackAndNoneIsMadeWhileTheBackupIsOff() = runTest {
+        val data = TestData(this)
+        data.sync.onForeground()
+        assertNull(data.jobs.backup)
+        data.backups.connect()
+        data.jobs.cancelBackup() // The system reset its job store, or a phone transfer copied the settings without the jobs.
+        data.sync.onForeground()
+        assertEquals(BackgroundJob.Backup(wifiOnly = true), data.jobs.backup)
+    }
+
+    @Test
+    fun onlyOpeningTheAppChecksForABackupBesidesItsJob() = runTest {
+        val data = TestData(this)
+        data.connectivity.unmetered = true
+        data.insert(savedItem("a", addedAt = FIXTURE_NOW - 1.days))
+        data.backups.connect()
+        data.cloud.calls.clear()
+        data.sync.onForeground() // the daily maintenance, or a process the system started: the battery may be low
+        data.sync.onImported()
+        assertEquals(emptyList(), data.cloud.calls)
     }
 
     @Test

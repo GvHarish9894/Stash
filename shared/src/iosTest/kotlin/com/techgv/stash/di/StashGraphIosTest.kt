@@ -14,7 +14,7 @@ class StashGraphIosTest {
 
 class RealPlatformModuleTest {
     /**
-     * The fourteen real iOS capabilities. The test runner has no App Group entitlement and no Swift app, so it binds the two
+     * The fifteen real iOS capabilities. The test runner has no App Group entitlement and no Swift app, so it binds the two
      * seams the module leaves for exactly that: [APP_GROUP_DIRECTORY] and [WIDGET_RELOAD].
      */
     @Test

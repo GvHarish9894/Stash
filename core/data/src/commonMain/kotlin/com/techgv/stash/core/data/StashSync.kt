@@ -40,6 +40,7 @@ class StashSync internal constructor(
     private val effects: SideEffects,
     private val jobs: BackgroundJobs,
     private val ticks: LocalTicks,
+    private val backups: BackupEngine,
     private val maxCacheBytes: Long = ARTICLE_CACHE_MAX_BYTES,
 ) {
     private val running = Mutex()
@@ -53,22 +54,25 @@ class StashSync internal constructor(
      * Catches up on everything background work may have missed. Call on launch, on every foreground, and from the
      * `DailyMaintenance` job (and the iOS app refresh task). First the local steps, one call at a time: save shared links
      * waiting in the inbox, apply auto-archive, prune the operation log, trim the article cache, re-plan reminders,
-     * republish the widget, schedule the next `DailyMaintenance`. Then fetch metadata for pending items, least recently
-     * attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
+     * republish the widget, schedule the next `DailyMaintenance` and the `Backup` job the user chose, if the system lost
+     * them. Then fetch metadata for pending items, least recently attempted first. One catch-up fetches at a time: a call that finds another one fetching returns after its local
      * steps, and the fetching one reads the pending list again when its pass ends, skipping the items it already
      * attempted. So a link the later call saved is still fetched, and no item is attempted twice by one catch-up. The
      * call that fetched then downloads articles for reading offline ([downloadArticles]).
+     *
+     * [opened]: the user opened the app. Then a backup that is overdue runs too, with the details just fetched in it. In
+     * the background that is left to the `Backup` job, which waits for the battery and keeps the process alive.
      */
-    suspend fun onForeground() = catchUp(localSteps = true)
+    suspend fun onForeground(opened: Boolean = false) = catchUp(localSteps = true, backUp = opened)
 
     /**
      * After an import: the part of [onForeground] that fetches, so imported links get their details now and not when the
      * app is next opened. The local steps are left out: the import asks for its own refresh, and auto-archive waits for
      * the next foreground, so nothing leaves the shelf right after the user is told it was imported.
      */
-    internal suspend fun onImported() = catchUp(localSteps = false)
+    internal suspend fun onImported() = catchUp(localSteps = false, backUp = false)
 
-    private suspend fun catchUp(localSteps: Boolean) {
+    private suspend fun catchUp(localSteps: Boolean, backUp: Boolean) {
         if (localSteps) running.withLock {
             ticks.poke()
             isolated { saveSharedLinks() }
@@ -86,8 +90,11 @@ class StashSync internal constructor(
                 // Like the worker: an Error from a platform step ends the refresh, not the catch-up.
             }
             isolated { jobs.schedule(BackgroundJob.DailyMaintenance) }
+            isolated { effects.scheduleBackup(settings.preferences.first().backup) }
         }
-        if (fetchPending()) isolated { downloadArticles() }
+        val fetched = fetchPending()
+        if (backUp) isolated { backups.catchUp() }
+        if (fetched) isolated { downloadArticles() }
     }
 
     /** False when another catch-up is fetching: it fetches this call's items too. */
@@ -118,6 +125,9 @@ class StashSync internal constructor(
      * and while the user's switch is on. False when it stopped early or could not start: run it again later.
      */
     suspend fun downloadArticles(): Boolean = downloader.run()
+
+    /** The `Backup` job: backs the shelf up if one is due. False when it failed in a way that may pass: run it again later. */
+    suspend fun backUp(): Boolean = backups.backUpIfDue()
 
     /** Pull to refresh: every failed item goes back to pending with a fresh set of attempts and is fetched now. */
     suspend fun refetchFailedMetadata() {

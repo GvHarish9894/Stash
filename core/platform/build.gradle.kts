@@ -27,6 +27,8 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.appcompat)
             implementation(libs.androidx.browser)
+            // The Drive permission for backups (GoogleDriveAccess).
+            implementation(libs.play.services.auth)
         }
     }
 }

@@ -5,6 +5,7 @@ import com.techgv.stash.core.database.toModel
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.WidgetSnapshotPolicy
 import com.techgv.stash.core.domain.ZoneProvider
+import com.techgv.stash.core.model.BackupPreferences
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.platform.BackgroundJob
 import com.techgv.stash.core.platform.BackgroundJobs
@@ -79,6 +80,17 @@ internal class SideEffects(
     fun fetchMetadataLater(id: ItemId) = schedule(BackgroundJob.FetchMetadata(id))
 
     fun downloadArticlesLater() = schedule(BackgroundJob.DownloadArticles)
+
+    /** Makes the backup job fit the user's choices: there is none while it is off or only by hand. */
+    fun scheduleBackup(backup: BackupPreferences) {
+        if (backup.on && backup.frequency.days != null) schedule(BackgroundJob.Backup(backup.wifiOnly)) else jobs.cancelBackup()
+    }
+
+    /** [scheduleBackup] for a storage just connected: a new job makes its first run now, not at the old one's time. */
+    fun startBackups(backup: BackupPreferences) {
+        jobs.cancelBackup()
+        scheduleBackup(backup)
+    }
 
     private fun schedule(job: BackgroundJob) {
         try {

@@ -34,6 +34,7 @@ data class UserPreferences(
     val readerFont: ReaderFont = ReaderFont.Serif,
     val readerLineSpacing: ReaderLineSpacing = ReaderLineSpacing.Normal,
     val readerBackground: ReaderBackground = ReaderBackground.Theme,
+    val backup: BackupPreferences = BackupPreferences(),
 )
 
 enum class ThemeMode { Auto, Parchment, Night }

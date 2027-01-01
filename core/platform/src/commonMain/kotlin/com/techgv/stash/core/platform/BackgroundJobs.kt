@@ -23,22 +23,32 @@ sealed interface BackgroundJob {
 
     /** Daily maintenance: auto-archive and other housekeeping. */
     data object DailyMaintenance : BackgroundJob
+
+    /**
+     * Looks once a day whether a backup is due (`BackupPolicy` decides, so a weekly one is only checked for), with the
+     * battery not low: on an unmetered network with [wifiOnly], else on any (Android).
+     */
+    data class Backup(val wifiOnly: Boolean) : BackgroundJob
 }
 
 /**
  * Asks the OS to run work later (WorkManager on Android, BGTaskScheduler on iOS).
  *
  * Scheduling a job that is already scheduled KEEPS the existing one (WorkManager `ExistingWorkPolicy.KEEP`): a running
- * fetch is not cancelled and its backoff is not reset. [schedule] never throws.
+ * fetch is not cancelled and its backoff is not reset. Only [BackgroundJob.Backup] takes over the new network choice, and
+ * keeps its time. Neither function throws.
  *
  * iOS has no such jobs: it runs [BackgroundJob.FetchMetadata] and [BackgroundJob.DownloadArticles] at once in the app
  * process, without retry; later attempts come from `StashSync.onForeground()` and the app refresh task
  * ([BackgroundJob.DailyMaintenance]). The data layer enforces the attempt limit, and lets one download run at a time, so
- * a burst of saves still downloads each article once.
+ * a burst of saves still downloads each article once. It has no [BackgroundJob.Backup] yet.
  *
  * Correctness never depends on a job running: the app also does each job's work on foreground, and every job is
  * idempotent.
  */
 interface BackgroundJobs {
     fun schedule(job: BackgroundJob)
+
+    /** No [BackgroundJob.Backup] runs any more until it is scheduled again. */
+    fun cancelBackup()
 }

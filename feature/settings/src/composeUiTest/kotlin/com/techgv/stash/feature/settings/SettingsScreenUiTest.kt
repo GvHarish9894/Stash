@@ -50,6 +50,7 @@ import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
 import com.techgv.stash.core.model.AutoArchivePeriod
+import com.techgv.stash.core.model.BackupAvailability
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ReminderLevel
 import com.techgv.stash.core.model.SwipeAction
@@ -94,6 +95,8 @@ class SettingsScreenUiTest {
                 ) {
                     SettingsScreen(
                         state, { intents += it }, widthClass, canChangeIcon, languageInApp, languageTag, "1.0 (7)", { 12.seconds },
+                        // As on iOS; BackupRowsUiTest covers the backup rows.
+                        backup = BackupState(availability = BackupAvailability.Unsupported), onBackup = {},
                         initialSection = initialSection,
                     )
                 }
