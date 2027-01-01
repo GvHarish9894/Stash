@@ -2,19 +2,25 @@ package com.techgv.stash.core.data
 
 import androidx.room.useWriterConnection
 import app.cash.turbine.test
+import com.techgv.stash.core.database.toEntity
 import com.techgv.stash.core.database.toModel
 import com.techgv.stash.core.domain.Celebration
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.DayMark
 import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ImportLink
 import com.techgv.stash.core.domain.Rejection
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakStatus
+import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.OperationType
 import com.techgv.stash.core.model.StreakDay
 import com.techgv.stash.core.testing.FIXTURE_NOW
+import com.techgv.stash.core.testing.SequenceIdGenerator
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -22,13 +28,17 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 /** Decision D21: MarkRead and OpenItem record the streak day in their own transaction and return the celebration. */
 class StashStreakRepositoryTest {
@@ -215,5 +225,133 @@ class StashStreakRepositoryTest {
             assertEquals(LocalDate(2026, 11, 13), travelled.week.last().date)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    // ---- the recap -----------------------------------------------------------------------------------------------
+
+    /** Saves an item of [minutes] and marks it read at [at]. With powers of two the sum tells which reads counted. */
+    private suspend fun TestData.readAt(at: Instant, minutes: Int?) {
+        val id = "read-$minutes"
+        insert(savedItem(id, addedAt = at - 1.days, readingMinutes = minutes))
+        clock.now = at
+        markRead(id)
+    }
+
+    @Test
+    fun anItemMarkedReadThisWeekCountsOnceWhereverItIsNowWhileItIsMarkedRead() = runTest {
+        val a = ItemId("a")
+        val read = Command.MarkRead(a)
+        val unread = Command.MarkUnread(a)
+        val keepUnread = Command.ChangeSetting { it.copy(markReadOnOpen = false) }
+        val cases = listOf(
+            listOf(read) to 1,
+            listOf(Command.OpenItem(a)) to 1,
+            listOf(keepUnread, Command.OpenItem(a)) to 0,
+            listOf(read, unread) to 0,
+            listOf(read, unread, read, Command.OpenItem(a)) to 1,
+            listOf(read, Command.Archive(a)) to 1,
+            listOf(Command.Archive(a), read, Command.Restore(a)) to 1,
+            listOf(read, Command.Remove(a)) to 1,
+            listOf(read, Command.Archive(a), Command.Delete(a)) to 1,
+            listOf(read, Command.ClearRead) to 1,
+            listOf(Command.Archive(a), Command.Restore(a)) to 0,
+        )
+        cases.forEachIndexed { n, (commands, expected) ->
+            val data = TestData(this)
+            data.insert(savedItem("a", addedAt = FIXTURE_NOW - 5.days, readingMinutes = 7))
+            commands.forEach { assertIs<DispatchResult.Done>(data.bus.dispatch(it), "case $n: $it") }
+            val recap = data.streak.recap()
+            assertEquals(expected to expected * 7, recap.itemsRead to recap.minutesRead, "case $n: $commands")
+        }
+    }
+
+    @Test
+    fun aRestoredLinkAndOneImportedAsReadWereNotReadThisWeek() = runTest {
+        val data = TestData(this)
+        data.insert(savedItem("old", ItemLifecycle.Archived, addedAt = FIXTURE_NOW - 40.days))
+        data.bus.dispatch(Command.Restore(ItemId("old")))
+        LinkImporter(data.database, SequenceIdGenerator("imported"), data.clock, data.zones)
+            .merge(flowOf(ImportLink.Partial("https://example.com/from-pocket", archived = true)))
+
+        assertEquals(listOf(FIXTURE_NOW, FIXTURE_NOW), data.itemIds().map { data.item(it)!!.readAt }, "both got a new read_at")
+        assertEquals(StreakRecap(itemsRead = 0, minutesRead = 0, bestStreak = 0), data.streak.recap())
+    }
+
+    @Test
+    fun itemsOfUnknownLengthCountButAddNoMinutes() = runTest {
+        val data = TestData(this)
+        data.readAt(FIXTURE_NOW, minutes = null)
+        assertEquals(StreakRecap(itemsRead = 1, minutesRead = 0, bestStreak = 1), data.streak.recap())
+        data.readAt(FIXTURE_NOW, minutes = 6)
+        assertEquals(StreakRecap(itemsRead = 2, minutesRead = 6, bestStreak = 1), data.streak.recap())
+    }
+
+    @Test
+    fun aVideoOfAbsurdLengthDoesNotMakeTheMinutesNegative() = runTest {
+        val data = TestData(this)
+        data.readAt(FIXTURE_NOW, minutes = Int.MAX_VALUE) // what the fetcher stores when a page claims an endless video
+        data.readAt(FIXTURE_NOW, minutes = 5)
+        assertEquals(Int.MAX_VALUE, data.streak.recap().minutesRead)
+    }
+
+    @Test
+    fun theWeekIsTheStripsFromTheMidnightBeforeItsOldestDayToTheOneAfterToday() = runTest {
+        val data = TestData(this)
+        data.readAt(Instant.parse("2026-11-05T23:59:59.999Z"), minutes = 1)
+        data.readAt(Instant.parse("2026-11-06T00:00:00Z"), minutes = 2)
+        // Later than now, after the clock was set back: today still counts, tomorrow does not.
+        data.readAt(Instant.parse("2026-11-12T23:59:59.999Z"), minutes = 4)
+        data.readAt(Instant.parse("2026-11-13T00:00:00Z"), minutes = 8)
+
+        data.clock.now = FIXTURE_NOW
+        assertEquals(LocalDate(2026, 11, 6), data.streak.observeStreak().first().week.first().date)
+        assertEquals(2 + 4, data.streak.recap().minutesRead)
+        assertEquals(2, data.streak.recap().itemsRead)
+    }
+
+    @Test
+    fun aWeekWithAClockChangeStillStartsAtMidnight() = runTest {
+        val newYork = TimeZone.of("America/New_York")
+        // The clocks go back on Nov 1 (a week of 169 hours) and forward on Mar 8 (167 hours).
+        for ((oldestDay, today) in listOf(LocalDate(2026, 10, 30) to LocalDate(2026, 11, 5), LocalDate(2026, 3, 6) to LocalDate(2026, 3, 12))) {
+            val data = TestData(this, zone = newYork)
+            val midnight = oldestDay.atStartOfDayIn(newYork)
+            data.readAt(midnight - 1.milliseconds, minutes = 1)
+            data.readAt(midnight, minutes = 2)
+
+            data.clock.now = today.atStartOfDayIn(newYork) + 9.hours
+            assertEquals(2, data.streak.recap().minutesRead, "the week of $today")
+        }
+    }
+
+    @Test
+    fun theWeekMovesWithTheUsersZone() = runTest {
+        val data = TestData(this)
+        data.readAt(Instant.parse("2026-11-06T09:00:00Z"), minutes = 1)
+        data.clock.now = FIXTURE_NOW // Nov 12, 10:00 UTC
+        assertEquals(1, data.streak.recap().itemsRead)
+
+        // UTC+14: already Nov 13, so the week began on Nov 7, 00:00, which is Nov 6, 10:00 UTC.
+        data.zone = TimeZone.of("Pacific/Kiritimati")
+        assertEquals(0, data.streak.recap().itemsRead)
+
+        // UTC-8: Nov 12, 02:00, so the week began on Nov 6, 00:00, which is 08:00 UTC.
+        data.zone = TimeZone.of("America/Los_Angeles")
+        assertEquals(1, data.streak.recap().itemsRead)
+    }
+
+    @Test
+    fun theBestStreakGoesOverEveryStoredDayAndTheEmptyShelfSince() = runTest {
+        val data = TestData(this)
+        data.readAt(FIXTURE_NOW - 4.days, minutes = 1)
+        data.readAt(FIXTURE_NOW - 3.days, minutes = 2) // Nov 9: nothing is unread from here on
+        data.clock.now = FIXTURE_NOW
+        data.open("read-1")
+        assertEquals(3, data.streak.recap().bestStreak, "Nov 10 and 11 are rest days without a row")
+
+        val longAgo = (1..5).map { StreakDay(LocalDate(2021, 2, it), FIXTURE_NOW - 2000.days) }
+        data.database.streakDayDao().upsert(longAgo.map { it.toEntity() })
+        assertEquals(5, data.streak.recap().bestStreak)
+        assertEquals(3, data.streak.observeStreak().first().count, "the current one is as it was")
     }
 }

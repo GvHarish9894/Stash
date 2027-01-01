@@ -61,6 +61,13 @@ class FakeCommandBus(
                 } else {
                     bulk(decider.applyAutoArchive(items.items.value, command.period, now))
                 }
+            is Command.ArchiveSelection -> bulk(decider.archiveSelection(items.items.value, command.selection, now))
+            is Command.UndoBatch -> {
+                // By their place in the log: these ids do not sort like the real ones.
+                val ids = log.map { it.opId }
+                val batch = log.subList(ids.indexOf(command.batch.firstOpId), ids.indexOf(command.batch.lastOpId) + 1)
+                bulk(decider.undoBatch(batch, items.items.value, now))
+            }
             else -> {
                 val decision = decideOne(command, now)
                 if (decision is Decision.Applied) store(decision)
@@ -87,7 +94,8 @@ class FakeCommandBus(
                 val operation = log.find { it.opId == command.opId }
                 decider.undo(operation, operation?.let { find(it.itemId) }, now)
             }
-            is Command.ClearRead, is Command.ApplyAutoArchive, is Command.ChangeSetting -> error("not a single-item command")
+            is Command.ClearRead, is Command.ApplyAutoArchive, is Command.ChangeSetting, is Command.ArchiveSelection, is Command.UndoBatch ->
+                error("not a single-item command")
         }
     }
 

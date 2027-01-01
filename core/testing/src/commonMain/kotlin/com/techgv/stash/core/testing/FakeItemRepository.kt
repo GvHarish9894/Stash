@@ -14,6 +14,7 @@ import com.techgv.stash.core.domain.SearchHit
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
 import com.techgv.stash.core.domain.ShelfRow
+import com.techgv.stash.core.domain.ShelfSelection
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.ItemId
@@ -81,6 +82,9 @@ class FakeItemRepository(
 
     override suspend fun countAutoArchiveDue(period: AutoArchivePeriod): Int =
         items.value.count { AutoArchivePolicy.isDue(it, period, clock.now()) }
+
+    override fun observeSelectedCount(selection: ShelfSelection): Flow<Int> =
+        items.map { list -> list.count(selection::covers) }.distinctUntilChanged()
 
     private companion object {
         const val PAGE_SIZE = 30 // decision D5

@@ -14,6 +14,7 @@ import com.techgv.stash.core.model.FetchStatus
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.OperationType
 import com.techgv.stash.core.model.ReminderLevel
+import com.techgv.stash.core.model.SavedItem
 import com.techgv.stash.core.model.ShelfSort
 import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.SCALE_ITEM_COUNT
@@ -62,7 +63,7 @@ class ScaleTest {
         assertEquals(SCALE_ZEBRACORN_COUNT, items.count { "zebracorn" in it.title })
         val onShelf = items.filter { it.isOnShelf }
         timed("insert $SCALE_ITEM_COUNT items in transactions of 500", bound = 5.minutes) { database.insertItems(items) }
-        seedOtherTables(items.filter { it.fetchStatus == FetchStatus.Pending }.map { it.id.value })
+        seedOtherTables(items)
 
         val chips = timed("chip counts") { chipCounts(dao.observeShelfCounts().first(), dao.observeShelfSources().first()) }
         assertEquals(ShelfQuery.chipCounts(onShelf), chips)
@@ -132,6 +133,12 @@ class ScaleTest {
         }
         assertEquals(read, walked)
 
+        val readThisWeek = items.filterIndexed { n, item -> loggedAt(n) >= FIXTURE_NOW - 7.days && item.readAt != null }
+        assertEquals(
+            ReadTotals(readThisWeek.size, readThisWeek.sumOf { it.readingMinutes ?: 0 }),
+            timed("marked read this week") { dao.markedRead(FIXTURE_NOW - 7.days, FIXTURE_NOW + 1.days) },
+        )
+
         explainEveryQuery(topSource, cutoff, items.first { it.isOnShelf }.toEntity())
 
         // The write path: every index on saved_item is maintained on each update.
@@ -156,14 +163,13 @@ class ScaleTest {
      * What a long-used install holds besides items: two years of streak days, 40 days of operation log (prune drops the
      * oldest 10), a full article cache and attempts for half of the pending items.
      */
-    private suspend fun seedOtherTables(pendingIds: List<String>) {
+    private suspend fun seedOtherTables(items: List<SavedItem>) {
+        val pendingIds = items.filter { it.fetchStatus == FetchStatus.Pending }.map { it.id.value }
         val today = LocalDate(2026, 11, 12)
         database.streakDayDao().upsert(List(730) { StreakDayEntity(today.minus(it, DateTimeUnit.DAY), FIXTURE_NOW - it.days) })
         database.writeTransaction {
             database.operationDao().insert(
-                List(OPERATION_ROWS) { n ->
-                    OperationEntity("op-$n", "item-$n", OperationType.MarkRead, "{}", FIXTURE_NOW - (40.days * n / OPERATION_ROWS))
-                },
+                List(OPERATION_ROWS) { n -> OperationEntity("op-$n", items[n].id.value, OperationType.MarkRead, "{}", loggedAt(n)) },
             )
         }
         val ids = dao.newestUnread(ARTICLE_ROWS).map { it.id }
@@ -178,6 +184,8 @@ class ScaleTest {
             database.recentSearchDao().add(query, FIXTURE_NOW - n.minutes)
         }
     }
+
+    private fun loggedAt(n: Int): Instant = FIXTURE_NOW - (40.days * n / OPERATION_ROWS)
 
     /**
      * Runs every query the app issues once while recording the SQL Room prepares, explains exactly that SQL and times
@@ -219,6 +227,11 @@ class ScaleTest {
             put("auto-archive candidates") { dao.autoArchiveCandidates(cutoff, "", 500) }
             put("auto-archive due count") { dao.countAutoArchiveDue(cutoff) }
             put("clear-read candidates") { dao.clearReadCandidates("", 500) }
+            put("select-all candidates") { dao.selectAllCandidates(FIXTURE_NOW, unreadOnly = true, topSource, "", 500) }
+            put("selected links by id") { dao.getAll(listOf(onShelf.id, "x")) }
+            put("select-all count: All") { dao.countShelfUntil(FIXTURE_NOW) }
+            put("select-all count: Unread") { dao.countUnreadUntil(FIXTURE_NOW) }
+            put("select-all count: Source") { dao.countSourceUntil(FIXTURE_NOW, topSource) }
             put("failed metadata ids (pull to refresh)") { dao.idsWithFetchStatus(FetchStatus.Failed, 200) }
             put("pending metadata ids (catch-up)") { database.metadataAttemptDao().pendingIds(50) }
             put("failed attempts of an item") { database.metadataAttemptDao().failedAttempts(onShelf.id) }
@@ -229,6 +242,8 @@ class ScaleTest {
                 database.appStateDao().observeUnreadZeroSince().first()
             }
             put("operation by id (undo)") { database.operationDao().get("op-1") }
+            put("operations of a batch (undo)") { database.operationDao().batch("op-1", "op-2", FIXTURE_NOW, "op-10", 500) }
+            put("marked read this week (streak sheet)") { dao.markedRead(FIXTURE_NOW - 7.days, FIXTURE_NOW + 1.days) }
             put("prune operations (catch-up)") { database.operationDao().prune(FIXTURE_NOW - 1.days) }
             put("article by item (reader)") { database.articleContentDao().get(onShelf.id) }
             put("saved articles of the newest unread (downloads)") {
@@ -293,8 +308,8 @@ class ScaleTest {
 
         /**
          * Tables a query may read whole: one reminder plan, at most `RecentSearches.MAX` searches, the article cache
-         * (eviction ranks every cached article, bounded by its byte budget) and the operation log (pruning reads 30
-         * days of commands; no query reads it by time otherwise, so it has no index on `created_at`).
+         * (eviction ranks every cached article, bounded by its byte budget) and the operation log (pruning and the
+         * streak sheet read its 30 days of commands once per foreground or opening, so it has no index on `created_at`).
          */
         const val SHELF_INDEX = "index_saved_item_deleted_at_archived_at_added_at_id"
         const val SOURCE_INDEX = "index_saved_item_source_key_deleted_at_archived_at_added_at_id"
@@ -316,8 +331,14 @@ class ScaleTest {
             put("shelf counts", listOf("USING COVERING INDEX $READ_INDEX"))
             put("unread count (every command, streak)", listOf("USING COVERING INDEX $READ_INDEX"))
             put("auto-archive due count", listOf("USING COVERING INDEX $READ_INDEX"))
+            put("select-all count: All", listOf("USING COVERING INDEX $SHELF_INDEX"))
+            put("select-all count: Unread", listOf("USING COVERING INDEX $READ_INDEX", "USING INDEX $SHELF_INDEX (deleted_at=? AND archived_at=? AND added_at>?)"))
+            put("select-all count: Source", listOf("USING COVERING INDEX $SOURCE_INDEX"))
+            put("operations of a batch (undo)", listOf("SEARCH operation USING INDEX sqlite_autoindex_operation_1 (op_id>? AND op_id<?)"))
             put("shortest unread (nudge, reminders)", listOf("USING INDEX $READ_INDEX"))
             put("saved articles of the newest unread (downloads)", listOf("SEARCH article_content USING INDEX"))
+            // The log is read once into a list of ids, each looked up by primary key.
+            put("marked read this week (streak sheet)", listOf("SEARCH saved_item USING INDEX sqlite_autoindex_saved_item_1 (id=?)", "LIST SUBQUERY", "SCAN operation"))
         }
 
         /** Lists the index serves in order: the page and Room's COUNT(*) around it never sort. */

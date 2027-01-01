@@ -105,6 +105,9 @@ internal class Journey(
     var width by mutableStateOf(width)
     var height by mutableStateOf(height)
 
+    /** Whether the window is in front; that of an app that is starting is not yet. */
+    var windowFocused by mutableStateOf(true)
+
     /** A rotation: the window turns to [width] × [height] and the activity is recreated, as on Android. */
     fun rotate(width: Dp, height: Dp) {
         test.runOnIdle {
@@ -224,7 +227,7 @@ internal fun journeyTest(
             val density = LocalDensity.current
             val window = remember(density) {
                 object : WindowInfo {
-                    override val isWindowFocused = true
+                    override val isWindowFocused get() = journey.windowFocused
                     override val containerSize get() = with(density) { IntSize(journey.width.roundToPx(), journey.height.roundToPx()) }
                 }
             }
