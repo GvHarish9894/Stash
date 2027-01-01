@@ -15,6 +15,13 @@ sealed interface ShelfFilter {
     data object All : ShelfFilter
     data object Unread : ShelfFilter
     data class Source(val key: String) : ShelfFilter
+
+    /** Whether [item], one on the shelf, passes this filter. */
+    fun shows(item: SavedItem): Boolean = when (this) {
+        All -> true
+        Unread -> item.lifecycle == ItemLifecycle.Unread
+        is Source -> item.sourceKey == key
+    }
 }
 
 /** What a repository needs to page the shelf; mirrors the user's sort and group settings plus the chip and search text. */
@@ -53,7 +60,14 @@ data class SourceCount(val key: String, val count: Int)
  * Shelf chip counts: All, Unread, the top 12 source chips and, in [more], the other sources with at least 2 items
  * (the "More…" sheet), in the same order.
  */
-data class ChipCounts(val all: Int, val unread: Int, val sources: List<SourceCount>, val more: List<SourceCount> = emptyList())
+data class ChipCounts(val all: Int, val unread: Int, val sources: List<SourceCount>, val more: List<SourceCount> = emptyList()) {
+    /** How many items the shelf shows under [filter]; 0 for a source without a chip or a "More…" entry. */
+    fun count(filter: ShelfFilter): Int = when (filter) {
+        ShelfFilter.All -> all
+        ShelfFilter.Unread -> unread
+        is ShelfFilter.Source -> (sources + more).find { it.key == filter.key }?.count ?: 0
+    }
+}
 
 /** [filter] is the filter actually applied: a source chip that disappeared falls back to All. */
 data class Shelf(val rows: List<ShelfRow>, val chips: ChipCounts, val filter: ShelfFilter)
@@ -90,14 +104,7 @@ object ShelfQuery {
         val chips = chipCounts(onShelf)
         val filter = effectiveFilter(spec.filter, chips)
         val tokens = SearchMatcher.tokens(spec.searchText)
-        val visible = onShelf.filter { item ->
-            val passes = when (filter) {
-                ShelfFilter.All -> true
-                ShelfFilter.Unread -> item.lifecycle == ItemLifecycle.Unread
-                is ShelfFilter.Source -> item.sourceKey == filter.key
-            }
-            passes && (tokens.isEmpty() || hit(item, tokens) != null)
-        }
+        val visible = onShelf.filter { item -> filter.shows(item) && (tokens.isEmpty() || hit(item, tokens) != null) }
         val sorted = visible.sortedWith(comparator(spec.sort, visible.groupingBy { it.sourceKey }.eachCount()))
         val today = now.toLocalDateTime(zone).date
         return Shelf(withHeaders(sorted) { groupLabel(it, spec.sort, spec.group, today, zone) }, chips, filter)

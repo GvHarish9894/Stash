@@ -8,6 +8,8 @@ import com.techgv.stash.core.model.Accent
 @Immutable
 data class StashColors(
     val dark: Boolean,
+    /** The setting behind [primary]. */
+    val accent: Accent,
     val root: Color,
     val bg: Color,
     val surface: Color,
@@ -50,7 +52,7 @@ fun accentColor(accent: Accent, dark: Boolean): Color = Color(
 
 fun stashColors(dark: Boolean, accent: Accent): StashColors = if (dark) {
     StashColors(
-        dark = true,
+        dark = true, accent = accent,
         root = Color(0xFF0E0B08), bg = Color(0xFF1E1812), surface = Color(0xFF2A2219),
         variant = Color(0xFF3D3226), outline = Color(0xFF4A3D2E), inputBorder = Color(0xFF8A7861),
         ink = Color(0xFFEADFC8), inkFaded = Color(0xFFB8A88E),
@@ -62,7 +64,7 @@ fun stashColors(dark: Boolean, accent: Accent): StashColors = if (dark) {
     )
 } else {
     StashColors(
-        dark = false,
+        dark = false, accent = accent,
         root = Color(0xFF2A2219), bg = Color(0xFFF4ECD8), surface = Color(0xFFFAF4E6),
         variant = Color(0xFFE8DCC0), outline = Color(0xFFCBB894), inputBorder = Color(0xFF857158),
         ink = Color(0xFF3B2F23), inkFaded = Color(0xFF6E5D49),
@@ -73,3 +75,12 @@ fun stashColors(dark: Boolean, accent: Accent): StashColors = if (dark) {
         highlight = Color(0x4DB8893B), scrim = Color(0x6B1E1812), shimmer = Color(0x66FAF4E6),
     )
 }
+
+/**
+ * Reader mode's sepia page, the same in both themes: the light tokens on a deeper, warmer paper than Parchment. The
+ * light faded ink, outline and brass would be too weak on it, so they are darker here (`ContrastTest`).
+ */
+fun sepiaColors(accent: Accent): StashColors = stashColors(dark = false, accent).copy(
+    bg = Color(0xFFE8D5AE), surface = Color(0xFFF3E6C8), variant = Color(0xFFDAC496),
+    outline = Color(0xFF8C7346), inkFaded = Color(0xFF594936), brass = Color(0xFF94661A),
+)

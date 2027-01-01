@@ -40,13 +40,19 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -56,11 +62,15 @@ import com.techgv.stash.core.designsystem.component.EmptyIllustration
 import com.techgv.stash.core.designsystem.component.EmptyState
 import com.techgv.stash.core.designsystem.component.OutlineButton
 import com.techgv.stash.core.designsystem.component.PrimaryButton
+import com.techgv.stash.core.designsystem.component.ProvideReaderColors
 import com.techgv.stash.core.designsystem.component.ReaderModeView
 import com.techgv.stash.core.designsystem.component.ReaderTopBar
 import com.techgv.stash.core.designsystem.component.StashIcons
+import com.techgv.stash.core.designsystem.component.TextOptionsSheet
 import com.techgv.stash.core.designsystem.component.Toast
 import com.techgv.stash.core.designsystem.component.Txt
+import com.techgv.stash.core.designsystem.component.WindowSheet
+import com.techgv.stash.core.designsystem.component.coveredByModal
 import com.techgv.stash.core.designsystem.component.enter
 import com.techgv.stash.core.designsystem.component.exit
 import com.techgv.stash.core.designsystem.component.navBarsPad
@@ -95,8 +105,9 @@ import kotlin.math.roundToInt
 typealias WebViewSlot = @Composable (url: String, startAt: Float, onEvent: (WebEvent) -> Unit, modifier: Modifier) -> Unit
 
 /**
- * The reader: [ReaderTopBar], then the web page or reader mode, the offline and missing-item states and the toasts.
- * Fills the space it is given, so it works as a full screen or as the detail pane.
+ * The reader: [ReaderTopBar], then the web page or reader mode with its text options, the offline and missing-item states
+ * and the toasts. Fills the space it is given, so it works as a full screen or as the detail pane; its sheet covers the
+ * window either way.
  */
 @Composable
 fun ReaderScreen(
@@ -111,7 +122,8 @@ fun ReaderScreen(
         if (state.missing) {
             MissingItem(onClose = { onIntent(ReaderIntent.Close) })
         } else {
-            Column(Modifier.fillMaxSize()) {
+            // Under the text options: out of the accessibility tree and keyboard focus; focus returns to their button.
+            Column(Modifier.fillMaxSize().coveredByModal(state.showTextOptions)) {
                 // Opening the reader moves focus to Close (handoff focus order 2).
                 val closeFocus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { closeFocus.requestFocus() }
@@ -134,7 +146,9 @@ fun ReaderScreen(
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     val item = state.item
                     when {
-                        item == null || state.readerMode == null -> Unit
+                        state.readerMode == null -> Unit
+                        // Still being read: in reader mode already the page's own colour, or a sepia page would start dark.
+                        item == null -> if (state.readerMode) ProvideReaderColors(state.background) { Box(Modifier.fillMaxSize().background(Stash.colors.bg)) }
                         state.readerMode -> ReaderModeContent(item, state, onIntent)
                         else -> {
                             val url = httpsUrl(item.url)
@@ -155,25 +169,54 @@ fun ReaderScreen(
                 }
             }
         }
-        ToastHost(state.toast, widthClass)
+        val focus = LocalFocusManager.current
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(state.showTextOptions) {
+            // By touch nothing in the sheet takes focus: selected text would keep it, and its handles would lie over the sheet.
+            if (state.showTextOptions && inputMode.inputMode == InputMode.Touch) focus.clearFocus()
+        }
+        // Above the sheet while it is open, wherever that is drawn: a choice that did not save has to be seen and announced.
+        if (!state.showTextOptions) ToastHost(state.toast, widthClass)
+        WindowSheet(state.showTextOptions) { open ->
+            // Only while the sheet is open: otherwise system back is the web page's or the navigation host's.
+            NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = open) {
+                onIntent(ReaderIntent.CloseTextOptions)
+            }
+            TextOptionsSheet(
+                open,
+                state.font, { onIntent(ReaderIntent.ChooseFont(it)) },
+                state.lineSpacing, { onIntent(ReaderIntent.ChooseLineSpacing(it)) },
+                state.background, { onIntent(ReaderIntent.ChooseBackground(it)) },
+                onDismiss = { onIntent(ReaderIntent.CloseTextOptions) },
+            )
+            if (open) Box(Modifier.fillMaxSize()) { ToastHost(state.toast, widthClass) }
+        }
     }
 }
 
 @Composable
 private fun ReaderModeContent(item: SavedItem, state: ReaderState, onIntent: (ReaderIntent) -> Unit) {
     val onTextStep = { step: Int -> onIntent(ReaderIntent.ChangeTextStep(step)) }
+    val onTextOptions = { onIntent(ReaderIntent.OpenTextOptions) }
     when (val article = state.article) {
-        is ArticleState.Ready -> {
-            val place = rememberTextPlace(state.startAt, lines = state.textStep) { onIntent(ReaderIntent.Scrolled(it)) }
+        is ArticleState.Ready -> ProvideReaderColors(state.background) {
+            val lines = listOf(state.textStep, state.font, state.lineSpacing)
+            val place = rememberTextPlace(state.startAt, lines) { onIntent(ReaderIntent.Scrolled(it)) }
             ReaderModeView(
                 article.article, state.textStep, onTextStep, place.modifier, place.scroll,
                 onLinkClick = { onIntent(ReaderIntent.OpenLink(it)) },
                 image = { ArticleImage(it) },
+                font = state.font, lineSpacing = state.lineSpacing, onTextOptions = onTextOptions,
             )
         }
         ArticleState.Offline -> OfflineMessage({ onIntent(ReaderIntent.RetryArticle) }, onOpenInBrowser = null)
         // No blocks yet: ReaderModeView draws the reader skeleton under the item's own headline.
-        else -> ReaderModeView(ReaderArticle(item.title, item.siteName, item.description, item.readingMinutes, emptyList()), state.textStep, onTextStep)
+        else -> ProvideReaderColors(state.background) {
+            ReaderModeView(
+                ReaderArticle(item.title, item.siteName, item.description, item.readingMinutes, emptyList()), state.textStep, onTextStep,
+                font = state.font, lineSpacing = state.lineSpacing, onTextOptions = onTextOptions,
+            )
+        }
     }
 }
 

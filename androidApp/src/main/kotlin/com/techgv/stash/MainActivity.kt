@@ -35,11 +35,10 @@ class MainActivity : AppCompatActivity() {
         openDeepLink(intent)
     }
 
-    /** `stash://reader/{id}` from a notification or widget row: hands the id to the navigation host. */
+    /** The link of a notification, a widget row, one of the icon's shortcuts or a `stash://` URL, for the navigation host. */
     private fun openDeepLink(intent: Intent) {
-        val itemId = intent.dataString?.let(DeepLinks::itemIdOf) ?: return
-        DeepLinks.open(itemId)
-        // The item id only; never the URL or title.
+        if (!DeepLinks.open(intent.dataString ?: return)) return
+        // The kind of link only; never the URL or title.
         Log.d("Stash", "DeepLinks.pending = ${DeepLinks.pending.value}")
     }
 }

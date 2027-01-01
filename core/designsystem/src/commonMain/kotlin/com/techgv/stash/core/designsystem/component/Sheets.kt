@@ -86,6 +86,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -107,12 +108,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.techgv.stash.core.designsystem.presentation.CardLifecycle
 import com.techgv.stash.core.designsystem.presentation.SavedItemCardUi
+import com.techgv.stash.core.designsystem.presentation.grouped
 import com.techgv.stash.core.designsystem.presentation.label
 import com.techgv.stash.core.designsystem.presentation.weekdayInitial
 import com.techgv.stash.core.designsystem.presentation.weekdayName
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashMotion
 import com.techgv.stash.core.domain.DayMark
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakStatus
 import com.techgv.stash.core.domain.WeekDay
 import com.techgv.stash.core.model.ReminderTime
@@ -135,6 +138,7 @@ import com.techgv.stash.core.resources.menu_mark_unread
 import com.techgv.stash.core.resources.menu_open
 import com.techgv.stash.core.resources.menu_remove
 import com.techgv.stash.core.resources.menu_restore
+import com.techgv.stash.core.resources.menu_select
 import com.techgv.stash.core.resources.menu_share
 import com.techgv.stash.core.resources.sources_sheet_close
 import com.techgv.stash.core.resources.sources_sheet_title
@@ -145,6 +149,12 @@ import com.techgv.stash.core.resources.streak_day_rest
 import com.techgv.stash.core.resources.streak_day_today_not_read
 import com.techgv.stash.core.resources.streak_day_today_read
 import com.techgv.stash.core.resources.streak_read_short
+import com.techgv.stash.core.resources.streak_recap_best
+import com.techgv.stash.core.resources.streak_recap_best_a11y
+import com.techgv.stash.core.resources.streak_recap_items
+import com.techgv.stash.core.resources.streak_recap_items_a11y
+import com.techgv.stash.core.resources.streak_recap_minutes
+import com.techgv.stash.core.resources.streak_recap_minutes_a11y
 import com.techgv.stash.core.resources.streak_reminder
 import com.techgv.stash.core.resources.streak_reminder_off
 import com.techgv.stash.core.resources.streak_reminder_saver
@@ -154,6 +164,8 @@ import com.techgv.stash.core.resources.streak_status_done
 import com.techgv.stash.core.resources.streak_status_not_yet
 import com.techgv.stash.core.resources.streak_status_nothing_unread
 import com.techgv.stash.core.resources.streak_title
+import org.jetbrains.compose.resources.PluralStringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** Bottom sheets are at most this wide on medium and expanded windows, centred (handoff). */
@@ -307,15 +319,19 @@ fun SheetHandle(onClick: () -> Unit, label: String, modifier: Modifier = Modifie
 }
 
 /** Rows of the item options sheet. */
-enum class ItemMenuAction { MarkRead, MarkUnread, Open, Share, CopyLink, Archive, Remove, Restore, Delete }
+enum class ItemMenuAction { MarkRead, MarkUnread, Open, Share, CopyLink, Archive, Remove, Restore, Delete, Select }
 
-/** Handoff sets. Shelf: Mark read/unread, Open, Share, Copy link, Archive, Remove. Archived: Restore, Open, Share, Copy link, Delete forever. */
-fun itemMenuActions(item: SavedItemCardUi): List<ItemMenuAction> = if (item.lifecycle == CardLifecycle.Archived) {
+/**
+ * Handoff sets. Shelf: Mark read/unread, Open, Share, Copy link, Archive, Remove. Archived: Restore, Open, Share, Copy link, Delete forever.
+ * [canSelect] adds Select, before the rows that take the item off the shelf.
+ */
+fun itemMenuActions(item: SavedItemCardUi, canSelect: Boolean = false): List<ItemMenuAction> = if (item.lifecycle == CardLifecycle.Archived) {
     listOf(ItemMenuAction.Restore, ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Delete)
 } else {
-    listOf(
+    listOfNotNull(
         if (item.unread) ItemMenuAction.MarkRead else ItemMenuAction.MarkUnread,
-        ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Archive, ItemMenuAction.Remove,
+        ItemMenuAction.Open, ItemMenuAction.Share, ItemMenuAction.CopyLink, ItemMenuAction.Select.takeIf { canSelect },
+        ItemMenuAction.Archive, ItemMenuAction.Remove,
     )
 }
 
@@ -362,6 +378,7 @@ fun ItemActionSheet(
                 ItemMenuAction.Remove -> StashIcons.trash(1.8f) to Res.string.menu_remove
                 ItemMenuAction.Restore -> StashIcons.restore(1.8f) to Res.string.menu_restore
                 ItemMenuAction.Delete -> StashIcons.trash(1.8f) to Res.string.menu_delete
+                ItemMenuAction.Select -> StashIcons.select() to Res.string.menu_select
             }
             val destructive = action == ItemMenuAction.Remove || action == ItemMenuAction.Delete
             val iconColor = when (action) {
@@ -526,9 +543,10 @@ fun streakStatusText(status: StreakSheetStatus, streak: Int): String = when (sta
 }
 
 /**
- * Streak sheet: 56 dp candle, title, today's status, the 7-day strip, the reminder rule and two 48 dp buttons.
- * [reminderTime] is null when the daily reminder is off. The primary button reads something short while today is
- * open ([NotYet][StreakSheetStatus.NotYet]); it is disabled when [readShortEnabled] is false, and closes the sheet otherwise.
+ * Streak sheet: 56 dp candle, title, today's status, the 7-day strip and its numbers, the reminder rule and two 48 dp
+ * buttons. [recap] is null until the numbers are read, [reminderTime] when the daily reminder is off. The primary button
+ * reads something short while today is open ([NotYet][StreakSheetStatus.NotYet]); it is disabled when [readShortEnabled]
+ * is false, and closes the sheet otherwise.
  */
 @Composable
 fun StreakSheet(
@@ -537,6 +555,7 @@ fun StreakSheet(
     status: StreakStatus,
     sheetStatus: StreakSheetStatus,
     week: List<WeekDay>,
+    recap: StreakRecap?,
     reminderTime: ReminderTime?,
     streakSaver: Boolean,
     onReminders: () -> Unit,
@@ -561,6 +580,7 @@ fun StreakSheet(
         Txt(title, Stash.type.screenTitle, c.ink, Modifier.semantics { heading() }, align = TextAlign.Center)
         Txt(streakStatusText(sheetStatus, streak), Stash.type.callout, c.inkFaded, align = TextAlign.Center)
         WeekStrip(week, Modifier.fillMaxWidth())
+        RecapRow(recap, streak)
         Txt(stringResource(Res.string.streak_rule, reminder), Stash.type.meta, c.inkFaded, align = TextAlign.Center)
         RowOrStack(listOf(1f, 2f), Modifier.fillMaxWidth(), gap = 10.dp) {
             OutlineButton(stringResource(Res.string.streak_reminders), onReminders, height = 48.dp, style = Stash.type.calloutStrong)
@@ -611,5 +631,33 @@ fun WeekStrip(week: List<WeekDay>, modifier: Modifier = Modifier) {
                 ) { if (done) Icon(StashIcons.check(3f), null, Modifier.size(14.dp), tint = c.onPrimary) }
             }
         }
+    }
+}
+
+/**
+ * The items and minutes read in the strip's days and the best streak, side by side. Until [recap] is there the row keeps
+ * its place and shows nothing, so neither the sheet nor a number jumps; then it stays while the sheet slides away.
+ */
+@Composable
+private fun RecapRow(recap: StreakRecap?, streak: Int) {
+    val shown = rememberLast(recap)
+    val items = shown?.itemsRead ?: 0
+    val minutes = shown?.minutesRead ?: 0
+    // The title's streak grows under the leaving sheet when "Read something short" was the day's first read.
+    val best = maxOf(shown?.bestStreak ?: 0, streak)
+    RowOrStack(listOf(1f, 1f, 1f), if (shown == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier, gap = 10.dp) {
+        RecapNumber(items, pluralStringResource(Res.plurals.streak_recap_items, items), Res.plurals.streak_recap_items_a11y)
+        RecapNumber(minutes, pluralStringResource(Res.plurals.streak_recap_minutes, minutes), Res.plurals.streak_recap_minutes_a11y)
+        RecapNumber(best, stringResource(Res.string.streak_recap_best), Res.plurals.streak_recap_best_a11y)
+    }
+}
+
+/** A number over its [label], announced as the [spoken] phrase. */
+@Composable
+private fun RecapNumber(number: Int, label: String, spoken: PluralStringResource) {
+    val description = pluralStringResource(spoken, number, grouped(number))
+    Column(Modifier.clearAndSetSemantics { contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Txt(grouped(number), Stash.type.sheetTitle, Stash.colors.ink)
+        Txt(label, Stash.type.meta, Stash.colors.inkFaded, align = TextAlign.Center)
     }
 }

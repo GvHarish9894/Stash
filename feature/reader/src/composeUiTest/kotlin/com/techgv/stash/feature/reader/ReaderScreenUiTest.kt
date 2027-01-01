@@ -9,8 +9,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -25,17 +32,26 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
@@ -46,12 +62,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.techgv.stash.core.designsystem.WidthClass
+import com.techgv.stash.core.designsystem.component.LocalPaneSheetHost
+import com.techgv.stash.core.designsystem.component.PaneSheetHost
+import com.techgv.stash.core.designsystem.component.coveredByModal
 import com.techgv.stash.core.designsystem.theme.StashTheme
+import com.techgv.stash.core.designsystem.theme.sepiaColors
+import com.techgv.stash.core.designsystem.theme.stashColors
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.ItemLifecycle
 import com.techgv.stash.core.model.ReaderArticle
+import com.techgv.stash.core.model.ReaderBackground
 import com.techgv.stash.core.model.ReaderBlock
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.RichSpan
 import com.techgv.stash.core.model.RichText
 import com.techgv.stash.core.model.TextSize
@@ -77,6 +104,7 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 // Runs on the iOS simulator and as an Android device test, in English.
@@ -92,6 +120,8 @@ private fun readerState(article: ArticleState) = ReaderState(item = readItem, re
 class ReaderScreenUiTest {
     private val intents = mutableListOf<ReaderIntent>()
     private val webUrls = mutableListOf<String>()
+    private val back = DirectNavigationEventInput()
+    private var inputMode: InputModeManager? = null
     private var webStartAt: Float? = null
 
     /** Stands in for the platform web view: records the URL it was given and where the page should open. */
@@ -101,14 +131,32 @@ class ReaderScreenUiTest {
     }
 
     @Composable
-    private fun Screen(state: ReaderState, fontScale: Float = 1f, width: Dp = 390.dp, height: Dp = 844.dp) {
-        StashTheme(ThemeMode.Parchment, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false) {
+    private fun Screen(
+        state: ReaderState,
+        fontScale: Float = 1f,
+        theme: ThemeMode = ThemeMode.Parchment,
+        width: Dp = 390.dp,
+        height: Dp = 844.dp,
+        onIntent: (ReaderIntent) -> Unit = { intents += it },
+    ) {
+        inputMode = LocalInputModeManager.current
+        WithBackAndTheme(theme) {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 Box(Modifier.size(width, height)) {
-                    ReaderScreen(state, WidthClass.Compact, { intents += it }, webView = fakeWebView)
+                    ReaderScreen(state, WidthClass.Compact, onIntent, webView = fakeWebView)
                 }
             }
+        }
+    }
+
+    /** What the app puts around every screen: the theme, and system back ([back]). */
+    @Composable
+    private fun WithBackAndTheme(theme: ThemeMode = ThemeMode.Parchment, content: @Composable () -> Unit) {
+        val owner = rememberNavigationEventDispatcherOwner(parent = null)
+        remember(owner) { owner.navigationEventDispatcher.addInput(back) }
+        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+            StashTheme(theme, Accent.Leather, TextSize.Medium, reduceMotion = true, systemReduceMotion = false, content = content)
         }
     }
 
@@ -351,6 +399,161 @@ class ReaderScreenUiTest {
         )
     }
 
+    // ---- text options ---------------------------------------------------------------------------------------------
+
+    private val paragraph = "A slow reader keeps a shelf of links and returns to them one evening at a time, with a cup of tea."
+    private val longRead = readerState(
+        ArticleState.Ready(ReaderArticle("Title", "example.com", null, 3, List(8) { ReaderBlock.Paragraph(RichText("$it. $paragraph")) })),
+    )
+    private var live by mutableStateOf(longRead)
+
+    /** The reader with working text options: their intents change [live], as the view model does. */
+    private fun ComposeUiTest.showLive(theme: ThemeMode = ThemeMode.Parchment) = setContent {
+        Screen(live, theme = theme) { intent ->
+            intents += intent
+            live = when (intent) {
+                ReaderIntent.OpenTextOptions -> live.copy(textOptionsOpen = true)
+                ReaderIntent.CloseTextOptions -> live.copy(textOptionsOpen = false)
+                is ReaderIntent.ChooseFont -> live.copy(font = intent.font)
+                is ReaderIntent.ChooseLineSpacing -> live.copy(lineSpacing = intent.lineSpacing)
+                is ReaderIntent.ChooseBackground -> live.copy(background = intent.background)
+                else -> live
+            }
+        }
+    }
+
+    private fun ComposeUiTest.pixels(area: Rect): List<Int> {
+        val map = onRoot().captureToImage().toPixelMap()
+        return (area.top.toInt() until area.bottom.toInt()).flatMap { y -> (area.left.toInt() until area.right.toInt()).map { x -> map[x, y].toArgb() } }
+    }
+
+    /** The colour just left of the node, halfway down. */
+    private fun ComposeUiTest.pixelBeside(node: SemanticsNodeInteraction): Int {
+        val bounds = node.fetchSemanticsNode().boundsInRoot
+        val x = bounds.left - 3
+        return pixels(Rect(x, bounds.center.y, x + 1, bounds.center.y + 1)).single()
+    }
+
+    @Test
+    fun everyChoiceShowsInTheSheetAndChangesThePageBehindItAtOnce() = runComposeUiTest {
+        showLive()
+        val first = onNodeWithText("0. $paragraph").fetchSemanticsNode().boundsInRoot
+        val serif = onNodeWithText("0. $paragraph").textLayout().layoutInput.style
+        onNodeWithContentDescription("Text options").performClick()
+        for (option in listOf("Serif", "Normal", "Theme")) onNodeWithText(option).assertIsSelected()
+        for (option in listOf("Sans", "Loose", "Tight", "Sepia")) {
+            val before = pixels(first)
+            onNodeWithText(option).performClick()
+            onNodeWithText(option).assertIsSelected()
+            assertNotEquals(before, pixels(first), "$option changes the page")
+        }
+        assertEquals(
+            listOf(
+                ReaderIntent.OpenTextOptions, ReaderIntent.ChooseFont(ReaderFont.Sans), ReaderIntent.ChooseLineSpacing(ReaderLineSpacing.Loose),
+                ReaderIntent.ChooseLineSpacing(ReaderLineSpacing.Tight), ReaderIntent.ChooseBackground(ReaderBackground.Sepia),
+            ),
+            intents,
+        )
+        onNodeWithContentDescription("Close").performClick()
+        val chosen = onNodeWithText("0. $paragraph").textLayout().layoutInput.style
+        assertNotEquals(serif.fontFamily, chosen.fontFamily)
+        assertTrue(chosen.lineHeight.value < serif.lineHeight.value, "${chosen.lineHeight} is not tighter than ${serif.lineHeight}")
+    }
+
+    @Test
+    fun theHandleTheScrimBackAndEscCloseTheTextOptions() = runComposeUiTest {
+        showLive()
+        runOnIdle { inputMode?.requestInputMode(InputMode.Keyboard) }
+        val waysOut = mapOf<String, () -> Unit>(
+            "handle" to { onNodeWithContentDescription("Close").performClick() },
+            "scrim" to { onRoot().performTouchInput { click(Offset(centerX, height / 4f)) } },
+            "back" to { runOnIdle { back.backCompleted() } },
+            "esc" to { onNode(isFocused()).performKeyInput { pressKey(Key.Escape) } },
+        )
+        for ((name, close) in waysOut) {
+            onNodeWithContentDescription("Text options").performClick()
+            onNodeWithText("Line spacing").assertIsDisplayed()
+            close()
+            waitForIdle()
+            onNodeWithText("Line spacing").assertDoesNotExist()
+            assertEquals(listOf(ReaderIntent.OpenTextOptions, ReaderIntent.CloseTextOptions), intents, name)
+            intents.clear()
+        }
+        // Without the sheet, back is the navigation host's.
+        runOnIdle { back.backCompleted() }
+        assertEquals(emptyList(), intents)
+    }
+
+    @Test
+    fun theTextOptionsCoverTheReaderAndGiveFocusBackToTheirButton() = runComposeUiTest {
+        showLive()
+        runOnIdle { inputMode?.requestInputMode(InputMode.Keyboard) }
+        onNodeWithContentDescription("Text options").requestFocus()
+        onNode(isFocused()).performKeyInput { pressKey(Key.Enter) }
+        onNodeWithContentDescription("Close").assertIsFocused()
+        for (underneath in listOf("Close and return to Stash", "Larger text")) onNodeWithContentDescription(underneath).assertDoesNotExist()
+        onNodeWithText("0. $paragraph").assertDoesNotExist()
+        onNode(isFocused()).performKeyInput { pressKey(Key.Escape) }
+        onNodeWithContentDescription("Text options").assertIsFocused()
+    }
+
+    @Test
+    fun openingTheTextOptionsByTouchDropsTheSelectionSoItsHandlesDoNotLieOverTheSheet() = runComposeUiTest {
+        showLive()
+        runOnIdle { inputMode?.requestInputMode(InputMode.Touch) }
+        onNodeWithText("1. $paragraph").performTouchInput { longClick(center) }
+        waitForIdle()
+        assertEquals(2, onAllNodes(isPopup()).fetchSemanticsNodes().size, "the handles of the selected word")
+        onNodeWithContentDescription("Text options").performClick()
+        onNodeWithText("Line spacing").assertIsDisplayed()
+        assertEquals(0, onAllNodes(isPopup()).fetchSemanticsNodes().size, "handles over the sheet")
+    }
+
+    @Test
+    fun sepiaIsForThePageOnly() = runComposeUiTest {
+        val night = stashColors(dark = true, Accent.Leather)
+        live = longRead.copy(background = ReaderBackground.Sepia)
+        showLive(ThemeMode.Night)
+        assertEquals(sepiaColors(Accent.Leather).bg.toArgb(), pixelBeside(onNodeWithText("0. $paragraph")), "the page")
+        assertEquals(night.primary.toArgb(), pixelBeside(onNodeWithContentDescription("Close and return to Stash")), "the top bar")
+        onNodeWithContentDescription("Text options").performClick()
+        assertEquals(night.surface.toArgb(), pixelBeside(onNodeWithText("Line spacing")), "the sheet")
+        onNodeWithContentDescription("Close").performClick()
+        live = live.copy(article = ArticleState.Loading)
+        assertEquals(sepiaColors(Accent.Leather).bg.toArgb(), pixelBeside(onNodeWithText("MEDIUM.COM", substring = true)), "the skeleton")
+        live = live.copy(article = ArticleState.Offline)
+        assertEquals(night.bg.toArgb(), pixelBeside(onNodeWithText("Retry")), "the offline message")
+    }
+
+    @Test
+    fun aChoiceThatDidNotSaveIsSaidOverTheSheetAlsoWhenTheReaderIsAPane() {
+        val failed = longRead.copy(textOptionsOpen = true, toast = ReaderToast.ActionFailed)
+        val announced = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        runComposeUiTest {
+            show(failed)
+            onNodeWithText("That didn’t save. Try again.").assertIsDisplayed().onParent().assert(announced)
+        }
+        runComposeUiTest {
+            val host = PaneSheetHost()
+            setContent {
+                WithBackAndTheme {
+                    Box(Modifier.size(390.dp, 844.dp)) {
+                        // As the shelf does it: the panes are covered, their sheet is drawn over them.
+                        Box(Modifier.coveredByModal(host.open)) {
+                            CompositionLocalProvider(LocalPaneSheetHost provides host) {
+                                ReaderScreen(failed, WidthClass.Compact, { intents += it }, webView = fakeWebView)
+                            }
+                        }
+                        host.Sheet(host.open)
+                    }
+                }
+            }
+            onNodeWithText("Line spacing").assertIsDisplayed()
+            onNodeWithText("0. $paragraph").assertDoesNotExist()
+            onNodeWithText("That didn’t save. Try again.").assertIsDisplayed().onParent().assert(announced)
+        }
+    }
+
     // ---- the place where the article was left ---------------------------------------------------------------------
 
     private val paragraphs = List(60) { ReaderBlock.Paragraph(RichText("Paragraph $it. " + "A slow reader returns to a page one evening at a time. ".repeat(4))) }
@@ -403,6 +606,22 @@ class ReaderScreenUiTest {
     }
 
     @Test
+    fun aHalfReadSepiaArticleNeverShowsTheNightPageFirst() = androidx.compose.ui.test.v2.runComposeUiTest {
+        mainClock.autoAdvance = false
+        val ready = halfRead().copy(background = ReaderBackground.Sepia)
+        var state by mutableStateOf(ready.copy(item = null, article = ArticleState.Loading))
+        setContent { Screen(state, theme = ThemeMode.Night) }
+        val night = stashColors(dark = true, Accent.Leather).bg.toArgb()
+        val steps = mapOf("the item is being read" to state, "the article is being read" to ready.copy(article = ArticleState.Loading), "the article" to ready)
+        for ((name, step) in steps) {
+            state = step
+            mainClock.advanceTimeByFrame()
+            val size = onRoot().fetchSemanticsNode().size
+            assertFalse(night in pixels(Rect(0f, size.height / 2f, size.width.toFloat(), size.height.toFloat())), name)
+        }
+    }
+
+    @Test
     fun scrollingReportsTheShareOfTheText() = runComposeUiTest {
         show(halfRead())
         waitForIdle()
@@ -423,11 +642,14 @@ class ReaderScreenUiTest {
     @Test
     fun textThatBreaksItsLinesAnewKeepsItsShareAndIsNotTakenForAScroll() = runComposeUiTest {
         var width by mutableStateOf(390.dp)
-        var state by mutableStateOf(halfRead())
+        var state by mutableStateOf(halfRead(paragraphs + paragraphs)) // long enough for a scroll before each change
         setContent { Screen(state, width = width) }
         waitForIdle()
-        // Larger and smaller text, longer and shorter lines, each after the user has scrolled.
-        val changes = listOf({ state = state.copy(textStep = 3) }, { width = 700.dp }, { state = state.copy(textStep = 0) }, { width = 390.dp })
+        // Larger and smaller text, longer and shorter lines, another font and line spacing, each after the user has scrolled.
+        val changes = listOf(
+            { state = state.copy(textStep = 3) }, { width = 700.dp }, { state = state.copy(textStep = 0) }, { width = 390.dp },
+            { state = state.copy(font = ReaderFont.Sans) }, { state = state.copy(lineSpacing = ReaderLineSpacing.Loose) },
+        )
         for ((n, change) in changes.withIndex()) {
             val share = userScrolls()
             val length = scrolled().second

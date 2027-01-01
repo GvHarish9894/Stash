@@ -57,6 +57,9 @@ private object Keys {
     val gestureTipDismissed = booleanPreferencesKey("gesture_tip_dismissed")
     val readerTextStep = intPreferencesKey("reader_text_step")
     val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
+    val readerFont = stringPreferencesKey("reader_font")
+    val readerLineSpacing = stringPreferencesKey("reader_line_spacing")
+    val readerBackground = stringPreferencesKey("reader_background")
 }
 
 /**
@@ -125,6 +128,9 @@ internal fun Preferences.toUserPreferences(): UserPreferences {
         gestureTipDismissed = valueOr(Keys.gestureTipDismissed, default.gestureTipDismissed),
         readerTextStep = valueOr(Keys.readerTextStep, default.readerTextStep).takeIf { it in READER_TEXT_STEPS } ?: default.readerTextStep,
         notificationPermissionAsked = valueOr(Keys.notificationPermissionAsked, default.notificationPermissionAsked),
+        readerFont = enumOr(Keys.readerFont, default.readerFont),
+        readerLineSpacing = enumOr(Keys.readerLineSpacing, default.readerLineSpacing),
+        readerBackground = enumOr(Keys.readerBackground, default.readerBackground),
     )
 }
 
@@ -155,4 +161,7 @@ private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPrefe
     put(Keys.gestureTipDismissed, new.gestureTipDismissed, old.gestureTipDismissed)
     put(Keys.readerTextStep, new.readerTextStep, old.readerTextStep)
     put(Keys.notificationPermissionAsked, new.notificationPermissionAsked, old.notificationPermissionAsked)
+    put(Keys.readerFont, new.readerFont.name, old.readerFont.name)
+    put(Keys.readerLineSpacing, new.readerLineSpacing.name, old.readerLineSpacing.name)
+    put(Keys.readerBackground, new.readerBackground.name, old.readerBackground.name)
 }

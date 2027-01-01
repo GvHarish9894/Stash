@@ -12,6 +12,9 @@ import com.techgv.stash.core.model.AutoArchivePeriod
 import com.techgv.stash.core.model.CardLayout
 import com.techgv.stash.core.model.OpenLinksIn
 import com.techgv.stash.core.model.OperationType
+import com.techgv.stash.core.model.ReaderBackground
+import com.techgv.stash.core.model.ReaderFont
+import com.techgv.stash.core.model.ReaderLineSpacing
 import com.techgv.stash.core.model.ReminderTime
 import com.techgv.stash.core.model.ShelfGrouping
 import com.techgv.stash.core.model.ShelfSort
@@ -95,6 +98,13 @@ import com.techgv.stash.core.resources.month_short_october
 import com.techgv.stash.core.resources.month_short_september
 import com.techgv.stash.core.resources.open_in_app
 import com.techgv.stash.core.resources.open_in_browser
+import com.techgv.stash.core.resources.reader_background_sepia
+import com.techgv.stash.core.resources.reader_background_theme
+import com.techgv.stash.core.resources.reader_font_sans
+import com.techgv.stash.core.resources.reader_font_serif
+import com.techgv.stash.core.resources.reader_line_spacing_loose
+import com.techgv.stash.core.resources.reader_line_spacing_normal
+import com.techgv.stash.core.resources.reader_line_spacing_tight
 import com.techgv.stash.core.resources.reminder_time_evening
 import com.techgv.stash.core.resources.reminder_time_morning
 import com.techgv.stash.core.resources.sort_by_source
@@ -396,4 +406,23 @@ val SwipeAction.label: StringResource
         SwipeAction.Share -> Res.string.swipe_action_share
         SwipeAction.Remove -> Res.string.swipe_action_remove
         SwipeAction.Nothing -> Res.string.swipe_action_nothing
+    }
+
+val ReaderFont.label: StringResource
+    get() = when (this) {
+        ReaderFont.Serif -> Res.string.reader_font_serif
+        ReaderFont.Sans -> Res.string.reader_font_sans
+    }
+
+val ReaderLineSpacing.label: StringResource
+    get() = when (this) {
+        ReaderLineSpacing.Tight -> Res.string.reader_line_spacing_tight
+        ReaderLineSpacing.Normal -> Res.string.reader_line_spacing_normal
+        ReaderLineSpacing.Loose -> Res.string.reader_line_spacing_loose
+    }
+
+val ReaderBackground.label: StringResource
+    get() = when (this) {
+        ReaderBackground.Theme -> Res.string.reader_background_theme
+        ReaderBackground.Sepia -> Res.string.reader_background_sepia
     }
