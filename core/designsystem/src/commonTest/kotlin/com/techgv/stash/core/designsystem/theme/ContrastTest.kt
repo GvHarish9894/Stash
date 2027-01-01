@@ -1,6 +1,7 @@
 package com.techgv.stash.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.techgv.stash.core.model.Accent
 import kotlin.math.max
 import kotlin.math.min
@@ -67,6 +68,20 @@ class ContrastTest {
             )
             for ((name, pair) in text) assertContrast("sepia $accent $name", pair.first, pair.second, 4.5f)
             for ((name, pair) in boundaries) assertContrast("sepia $accent $name", pair.first, pair.second, 3f)
+        }
+    }
+
+    /** The paragraph that is read aloud: its text and links on the tinted field, and the line that marks it on the page. */
+    @Test
+    fun theMarkedParagraphPassesAaOnEveryPageWithEveryAccent() {
+        for (accent in Accent.entries) {
+            for ((page, c) in listOf("light" to stashColors(false, accent), "dark" to stashColors(true, accent), "sepia" to sepiaColors(accent))) {
+                val field = c.tipFill.compositeOver(c.bg)
+                assertContrast("$page $accent text", c.ink, field, 4.5f)
+                assertContrast("$page $accent standfirst and quotes", c.inkFaded, field, 4.5f)
+                assertContrast("$page $accent links", c.primary, field, 4.5f)
+                assertContrast("$page $accent mark", c.primary, c.bg, 3f)
+            }
         }
     }
 }

@@ -18,5 +18,8 @@ kotlin {
         commonTest.dependencies {
             implementation(project(":core:testing"))
         }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.testCore)
+        }
     }
 }

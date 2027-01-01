@@ -23,7 +23,11 @@ sealed interface ArticleState {
 }
 
 /** Short messages at the bottom of the reader. */
-enum class ReaderToast { MarkedRead, BackOnUnread, ReaderUnavailable, SavedCopy, ActionFailed }
+enum class ReaderToast { MarkedRead, BackOnUnread, ReaderUnavailable, SavedCopy, ActionFailed, NoVoice, ListenFailed }
+
+/** "Listen" reads the paragraph [part] (see `SpokenParagraph`), or is [paused] and will start it again. */
+@Immutable
+data class Listening(val part: Int, val paused: Boolean = false)
 
 @Immutable
 data class ReaderState(
@@ -54,6 +58,8 @@ data class ReaderState(
      */
     val startAt: Float = 0f,
     val toast: ReaderToast? = null,
+    /** The article is read aloud; null when it is not. */
+    val listening: Listening? = null,
 ) {
     /** "Mark unread" only makes sense for an item that is read (also when archived). */
     val canMarkUnread: Boolean get() = item?.readAt != null

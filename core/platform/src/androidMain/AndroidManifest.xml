@@ -5,6 +5,13 @@
     <!-- AndroidConnectivity reads the active network. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- AndroidSpeaker's engine is another app, which Android 11+ hides from apps that do not ask for it. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application>
         <!-- Only the app's own alarms reach it (explicit pending intents). -->
         <receiver

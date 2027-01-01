@@ -23,6 +23,7 @@ import com.techgv.stash.core.testing.FakeCommandBus
 import com.techgv.stash.core.testing.FakeItemRepository
 import com.techgv.stash.core.testing.FakeReaderRepository
 import com.techgv.stash.core.testing.FakeSettingsRepository
+import com.techgv.stash.core.testing.FakeSpeaker
 import com.techgv.stash.core.testing.savedItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,7 +71,7 @@ class ReaderViewModelTest {
     ): Fixture {
         val bus = FakeCommandBus(FakeItemRepository(listOfNotNull(item)), FakeSettingsRepository(prefs))
         val reader = FakeReaderRepository(result)
-        return Fixture(ReaderViewModel(id, markedRead, readerMode, bus.items, reader, bus, bus.settings), bus, reader)
+        return Fixture(ReaderViewModel(id, markedRead, readerMode, bus.items, reader, bus, bus.settings, FakeSpeaker()::speak), bus, reader)
     }
 
     private fun test(block: suspend TestScope.() -> Unit) = runTest(dispatcher) { block() }
@@ -321,7 +322,7 @@ class ReaderViewModelTest {
             }
         }
         // The mode is known at once, as after a resize; the font and the page colour are not.
-        val viewModel = ReaderViewModel(id, false, readerMode = true, bus.items, FakeReaderRepository(ReaderResult.Ready(article)), bus, slowSettings)
+        val viewModel = ReaderViewModel(id, false, readerMode = true, bus.items, FakeReaderRepository(ReaderResult.Ready(article)), bus, slowSettings, FakeSpeaker()::speak)
         runCurrent()
         assertNull(viewModel.state.value.readerMode)
         advanceUntilIdle()

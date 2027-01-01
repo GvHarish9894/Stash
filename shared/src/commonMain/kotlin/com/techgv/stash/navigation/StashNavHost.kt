@@ -83,6 +83,7 @@ import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.LanguageSwitching
 import com.techgv.stash.core.platform.NotificationPermission
 import com.techgv.stash.core.platform.ShareSheet
+import com.techgv.stash.core.platform.Speaker
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.feature.archive.ArchiveRoute
 import com.techgv.stash.feature.reader.ReaderOrigin
@@ -167,6 +168,7 @@ internal fun StashNavHost() {
     val notificationPermission = koinInject<NotificationPermission>()
     val widgetPinner = koinInject<WidgetPinner>()
     val filePicker = koinInject<FilePicker>()
+    val speaker = koinInject<Speaker>()
     val appInfo = koinInject<AppInfo>()
     val settings = koinInject<SettingsRepository>()
     val items = koinInject<ItemRepository>()
@@ -372,8 +374,10 @@ internal fun StashNavHost() {
                                     widthClass = widthClass,
                                     onClose = { detailId = null },
                                     onOpenInBrowser = { openInBrowser(it) },
+                                    speak = speaker::speak,
                                     readerMode = detailReaderMode,
                                     onReaderModeChange = { detailReaderMode = it },
+                                    covered = top?.layer() == Layer.Reader,
                                 )
                             }
                         }
@@ -448,6 +452,7 @@ internal fun StashNavHost() {
                                 widthClass = widthClass,
                                 onClose = { close(entry) },
                                 onOpenInBrowser = { openInBrowser(it) },
+                                speak = speaker::speak,
                                 readerMode = route.readerMode,
                                 onReaderModeChange = { entry.savedStateHandle[READER_MODE_KEY] = it },
                             )
