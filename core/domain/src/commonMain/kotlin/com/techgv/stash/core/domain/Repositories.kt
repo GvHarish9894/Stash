@@ -49,6 +49,9 @@ interface ItemRepository {
 
     /** How many items [Command.ApplyAutoArchive] would move now, for the settings confirm. */
     suspend fun countAutoArchiveDue(period: AutoArchivePeriod): Int
+
+    /** How many items [selection] covers, which is how many [Command.ArchiveSelection] would archive now. */
+    fun observeSelectedCount(selection: ShelfSelection): Flow<Int>
 }
 
 /**

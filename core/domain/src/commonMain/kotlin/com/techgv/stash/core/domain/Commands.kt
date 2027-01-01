@@ -52,7 +52,22 @@ sealed interface Command {
 
     /** Archives every read item older than [period]. Confirmed in the UI or run daily, so not undoable. */
     data class ApplyAutoArchive(val period: AutoArchivePeriod) : Command
+
+    /**
+     * Archives what [selection] covers when the command runs, so a link that left the shelf meanwhile is skipped. Undone as
+     * a whole with [UndoBatch] and [DispatchResult.Done.undoBatch].
+     */
+    data class ArchiveSelection(val selection: ShelfSelection) : Command
+
+    /** [Undo] for every operation of [batch]. An item that changed since stays as it is, the others come back. */
+    data class UndoBatch(val batch: OperationBatch) : Command
 }
+
+/**
+ * What one bulk command wrote to the operation log, by its first and last operation. Operation ids rise and one command
+ * writes at a time, so what lies between the two in the log belongs to the same command.
+ */
+data class OperationBatch(val firstOpId: String, val lastOpId: String)
 
 /** The decider's write plan; internal to the data layer's command handler. */
 sealed interface Decision {
@@ -85,7 +100,8 @@ sealed interface DispatchResult {
     /**
      * [affected] is how many items changed (0 for a settings change). [undoOpId] is set when the UI may offer Undo.
      * For a single-item command [itemId] is that item; [reshared] is true when [Command.SaveLink] found an existing item.
-     * [celebration] is set when a [Command.MarkRead] or [Command.OpenItem] was the first read of the day.
+     * [celebration] is set when a [Command.MarkRead] or [Command.OpenItem] was the first read of the day. [undoBatch] is
+     * [undoOpId] for a bulk command.
      */
     data class Done(
         val affected: Int,
@@ -93,6 +109,7 @@ sealed interface DispatchResult {
         val itemId: ItemId? = null,
         val reshared: Boolean = false,
         val celebration: Celebration? = null,
+        val undoBatch: OperationBatch? = null,
     ) : DispatchResult
 
     data class Rejected(val rejection: Rejection) : DispatchResult
@@ -112,14 +129,24 @@ sealed interface DispatchResult {
             }
         }
 
+        /** The [Done.undoBatch] of a bulk command that wrote [first] to [last]; null when its operations cannot be undone. */
+        fun undoBatch(first: Operation, last: Operation): OperationBatch? =
+            OperationBatch(first.opId, last.opId).takeIf { first.type in CommandDecider.UNDOABLE }
+
         /**
-         * The combined result of a chunked bulk command ([CommandDecider.clearRead], [CommandDecider.applyAutoArchive]):
-         * [Done.affected] is the sum over the chunks, with no item id or undo. It is [Rejection.NothingToApply] only when
-         * no chunk applied anything; a chunk's other rejection, if any, is reported instead.
+         * The combined result of a chunked bulk command ([CommandDecider.clearRead], [CommandDecider.applyAutoArchive],
+         * [CommandDecider.archiveSelection], [CommandDecider.undoBatch]): [Done.affected] is the sum over the chunks, with
+         * no item id. It is [Rejection.NothingToApply] only when no chunk applied anything; a chunk's other rejection, if
+         * any, is reported instead.
          */
         fun ofBulk(decisions: List<Decision>): DispatchResult {
             val applied = decisions.filterIsInstance<Decision.Applied>()
-            if (applied.isNotEmpty()) return Done(affected = applied.sumOf { it.items.size })
+            if (applied.isNotEmpty()) {
+                return Done(
+                    affected = applied.sumOf { it.items.size },
+                    undoBatch = undoBatch(applied.first().operations.first(), applied.last().operations.last()),
+                )
+            }
             val rejection = decisions.filterIsInstance<Decision.Rejected>().map { it.rejection }
                 .firstOrNull { it != Rejection.NothingToApply } ?: Rejection.NothingToApply
             return Rejected(rejection)

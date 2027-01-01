@@ -6,10 +6,17 @@ import androidx.paging.PagingDataPresenter
 import androidx.paging.testing.asSnapshot
 import androidx.room.Room
 import com.techgv.stash.core.database.StashDatabase
+import com.techgv.stash.core.domain.Command
+import com.techgv.stash.core.domain.CommandDecider
+import com.techgv.stash.core.domain.DispatchResult
+import com.techgv.stash.core.domain.ShelfFilter
 import com.techgv.stash.core.domain.ShelfQuery
 import com.techgv.stash.core.domain.ShelfQuerySpec
 import com.techgv.stash.core.domain.ShelfRow
+import com.techgv.stash.core.domain.ShelfSelection
+import com.techgv.stash.core.domain.UuidV7Generator
 import com.techgv.stash.core.model.AutoArchivePeriod
+import com.techgv.stash.core.model.SavedItem
 import com.techgv.stash.core.testing.FIXTURE_NOW
 import com.techgv.stash.core.testing.scaleItems
 import kotlin.test.AfterTest
@@ -40,7 +47,7 @@ class StashScaleTest {
     @AfterTest
     fun printReport() = println(report)
 
-    private suspend fun TestScope.scaleData(): TestData {
+    private suspend fun TestScope.scaleData(items: List<SavedItem> = StashScaleTest.items): TestData {
         val database = Room.inMemoryDatabaseBuilder<StashDatabase>().setDriver(driver)
             .setQueryCoroutineContext(StandardTestDispatcher(testScheduler)).build()
         return TestData(this, database).also { data -> items.chunked(500).forEach { data.insert(*it.toTypedArray()) } }
@@ -102,6 +109,33 @@ class StashScaleTest {
         driver.prepared.clear()
         timed("later catch-up: nothing due") { data.sync.onForeground() }
         assertTrue(driver.prepared.none { "+read_at <= ?" in it }, "nothing was due, yet the candidate walk ran")
+        data.close()
+    }
+
+    /** 50,000 links on the shelf, all selected but one, archived and brought back: exact, and what each step costs. */
+    @Test
+    fun theWholeShelfIsSelectedArchivedAndBroughtBack() = runTest(timeout = 10.minutes) {
+        val shelf = items.map { it.copy(archivedAt = null, deletedAt = null) }
+        val data = scaleData(shelf)
+        // With the ids the app uses: the Undo reads a range of them.
+        val bus = StashCommandBus(data.database, data.settings, CommandDecider(UuidV7Generator), data.clock, data.zones, data.effects)
+        suspend fun onShelf() = data.strings("SELECT id FROM saved_item WHERE deleted_at IS NULL AND archived_at IS NULL").toSet()
+        fun allButOne(filter: ShelfFilter) = ShelfSelection(filter, allUntil = FIXTURE_NOW).with(shelf.first().id, false)
+
+        val source = shelf.groupingBy { it.sourceKey }.eachCount().maxBy { it.value }.key
+        for (filter in listOf(ShelfFilter.All, ShelfFilter.Unread, ShelfFilter.Source(source))) {
+            val count = timed("selected of $filter: count") { data.items.observeSelectedCount(allButOne(filter)).first() }
+            assertEquals(shelf.count(allButOne(filter)::covers), count, "$filter")
+        }
+
+        val done = timed("archive ${shelf.size - 1} selected links") { bus.dispatch(Command.ArchiveSelection(allButOne(ShelfFilter.All))) } as DispatchResult.Done
+        assertEquals(shelf.size - 1, done.affected)
+        assertEquals(setOf(shelf.first().id.value), onShelf())
+
+        val back = timed("undo: bring ${done.affected} links back") { bus.dispatch(Command.UndoBatch(done.undoBatch!!)) } as DispatchResult.Done
+        assertEquals(done.affected, back.affected)
+        assertEquals(shelf.size, onShelf().size)
+        for (item in shelf.takeLast(1_000)) assertEquals(item.copy(updatedAt = FIXTURE_NOW), data.item(item.id.value))
         data.close()
     }
 
