@@ -5,6 +5,7 @@ import com.techgv.stash.core.domain.Celebration
 import com.techgv.stash.core.domain.Command
 import com.techgv.stash.core.domain.DayMark
 import com.techgv.stash.core.domain.Rejection
+import com.techgv.stash.core.domain.StreakRecap
 import com.techgv.stash.core.domain.StreakStatus
 import com.techgv.stash.core.model.ItemId
 import com.techgv.stash.core.model.ItemLifecycle
@@ -38,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -107,6 +109,39 @@ class StreakSheetViewModelTest {
     }
 
     @Test
+    fun theNumbersAreReadOnceEachTimeTheSheetOpensAndNeverWhileItIsClosed() = runTest(scheduler) {
+        val sheet = Sheet(this, shelf)
+        val streak = sheet.bus.streak
+        fun show(visible: Boolean) {
+            sheet.vm.onIntent(StreakSheetIntent.SheetVisible(visible))
+            runCurrent()
+        }
+        streak.scriptedRecap = StreakRecap(itemsRead = 1, minutesRead = 20, bestStreak = 1)
+        show(false) // the route says so at launch
+        assertEquals(0, streak.recapCount)
+        assertNull(sheet.vm.state.value.recap)
+
+        show(true)
+        assertEquals(StreakRecap(itemsRead = 1, minutesRead = 20, bestStreak = 1), sheet.vm.state.value.recap)
+        sheet.settings.preferences.value = UserPreferences(streakSaver = false)
+        runCurrent()
+        assertEquals(1, streak.recapCount, "a change under the open sheet reads nothing again")
+
+        show(false)
+        assertNull(sheet.vm.state.value.recap, "the next opening must not start with old numbers")
+        streak.scriptedRecap = StreakRecap(itemsRead = 2, minutesRead = 23, bestStreak = 2)
+        sheet.bus.dispatch(Command.MarkRead(ItemId("short")))
+        sheet.clock.advanceBy(1.days)
+        runCurrent()
+        assertEquals(2, sheet.vm.state.value.streak?.count, "the state is collected all the time")
+        assertEquals(1, streak.recapCount)
+
+        show(true)
+        assertEquals(StreakRecap(itemsRead = 2, minutesRead = 23, bestStreak = 2), sheet.vm.state.value.recap)
+        assertEquals(2, streak.recapCount)
+    }
+
+    @Test
     fun readSomethingShortOpensTheBrowserWhenLinksOpenThereAndToastsTheResult() = runTest(scheduler) {
         val sheet = Sheet(this, shelf, UserPreferences(openLinksIn = OpenLinksIn.Browser))
         sheet.vm.effects.test {
@@ -155,7 +190,7 @@ class StreakSheetViewModelTest {
     }
 
     @Test
-    fun nothingUnreadOpensNothing() = runTest(scheduler) {
+    fun nothingUnreadOpensNothingAndSaysSo() = runTest(scheduler) {
         val sheet = Sheet(this, listOf(savedItem("a", lifecycle = ItemLifecycle.Read)))
         sheet.vm.effects.test {
             sheet.vm.onIntent(StreakSheetIntent.ReadShort)
@@ -163,6 +198,9 @@ class StreakSheetViewModelTest {
             expectNoEvents()
         }
         assertEquals(emptyList<Command>(), sheet.bus.dispatched)
+        assertEquals(StreakToast.NothingUnread, sheet.vm.state.value.toast)
+        advanceTimeBy(StreakSheetViewModel.TOAST_MILLIS + 1)
+        assertNull(sheet.vm.state.value.toast)
     }
 
     @Test

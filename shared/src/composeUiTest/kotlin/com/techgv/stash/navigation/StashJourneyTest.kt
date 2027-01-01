@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -373,6 +374,30 @@ class StashJourneyTest {
     }
 
     @Test
+    fun theStreakSheetCountsTheLinksReadThisWeekEachTimeItOpens() {
+        var second = ItemId("")
+        journeyTest(seed = {
+            // Today's read already happened, so no celebration covers the shelf.
+            bus.dispatch(Command.OpenItem(saveFetched("https://example.org/First-read")))
+            second = saveFetched("https://example.org/Second-read")
+        }) {
+            waitFor(cardMatcher(second))
+            test.onNode(labelled("reading streak")).performClick()
+            waitFor(hasContentDescription("1 item read in the last 7 days"))
+            test.onNodeWithContentDescription("Best streak: 1 day").assertExists()
+            pressBack()
+            waitFor(searchPill)
+
+            openMenu(second)
+            waitForText("Mark as read")
+            test.onNodeWithText("Mark as read").performClick()
+            waitFor(labelled("Read. Second-read."))
+            test.onNode(labelled("reading streak")).performClick()
+            waitFor(hasContentDescription("2 items read in the last 7 days"))
+        }
+    }
+
+    @Test
     fun aThemeAndACardLayoutChosenInSettingsChangeTheShelf() {
         var id = ItemId("")
         journeyTest(seed = { id = saveFetched("https://example.org/Layouts") }) {
@@ -615,7 +640,7 @@ class StashJourneyTest {
         }) {
             waitFor(cardMatcher(id))
             test.onNodeWithContentDescription("Settings").performClick()
-            test.runOnIdle { DeepLinks.open(id.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${id.value}") }
             waitForText("Paragraph 1 of From-a-widget", substring = true)
             assertEquals(null, DeepLinks.pending.value)
             test.onNodeWithContentDescription(readerClose).performClick()
@@ -624,7 +649,7 @@ class StashJourneyTest {
             test.onNode(keepReading).performClick()
             waitFor(searchPill)
 
-            test.runOnIdle { DeepLinks.open("no-such-item") }
+            test.runOnIdle { DeepLinks.open("stash://reader/no-such-item") }
             waitForText("This link is gone")
             pressBack()
             waitFor(searchPill)
@@ -679,7 +704,7 @@ class StashJourneyTest {
             waitFor(cardMatcher(id))
             test.onNodeWithText("Add link").performClick()
             waitForText("Save to shelf")
-            test.runOnIdle { DeepLinks.open(id.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${id.value}") }
             waitForText("Paragraph 1 of Over-a-sheet", substring = true)
 
             // Back closes the reader on top, not the sheet hidden under it.

@@ -1,0 +1,51 @@
+# "Save to Stash" in Apple's Shortcuts app: there without any setup, says so when it gets words instead of a link, and saves
+# a link while Stash is closed. Needs the network.
+#
+# iOS draws the question for the link and "Tucked into your shelf" above every app, where Maestro cannot see them: the flow
+# types blind, taps Done by its place, and looks for the link on the shelf.
+appId: com.techgv.stash
+name: ios-save-to-stash
+tags:
+  - ios
+  - shortcuts
+---
+- runFlow: ../helpers/launch.yaml
+- stopApp
+- launchApp: com.apple.shortcuts
+- tapOn:
+    text: "Continue" # the welcome screen of a new simulator
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: "bookmark"
+    direction: DOWN
+- assertVisible: "Save to Stash"
+- takeScreenshot: shortcuts-app
+- tapOn:
+    id: "bookmark"
+- waitForAnimationToEnd:
+    timeout: 4000
+- inputText: "just words"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "That doesn’t look like a link\\. Try one that starts with https://"
+    timeout: 10000
+- takeScreenshot: save-to-stash-refused
+- tapOn: "OK"
+- tapOn:
+    id: "bookmark"
+- waitForAnimationToEnd:
+    timeout: 4000
+- inputText: "https://en.wikipedia.org/wiki/Bookbinding"
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 6000
+- takeScreenshot: save-to-stash-saved
+- tapOn:
+    point: "50%,19%" # Done
+- launchApp:
+    stopApp: false
+# No step for iOS's notification question: Maestro's driver answers it, and a tap on Allow would then open the card.
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000

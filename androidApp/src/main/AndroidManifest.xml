@@ -19,15 +19,20 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
-            <!-- Notification taps and widget rows; the item id is the only part read. -->
+            <!-- Notification taps, widget rows and other apps. Not BROWSABLE: no web page can open these. The icon's "Short
+                 read" marks an item read, so it has no entry here: only its explicit shortcut starts it. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="stash" android:host="reader" />
+                <data android:scheme="stash" />
+                <data android:host="reader" />
+                <data android:host="add" />
+                <data android:host="search" />
             </intent-filter>
         </activity>
 
-        <!-- Launcher entries, one per app icon; AliasAppIconSwitcher enables exactly one. -->
+        <!-- Launcher entries, one per app icon; AliasAppIconSwitcher enables exactly one. The system reads the icon's
+             shortcuts from the enabled one, so each names them. -->
         <activity-alias
             android:name="com.techgv.stash.LauncherLeather"
             android:enabled="true"
@@ -38,6 +43,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <activity-alias
@@ -50,6 +58,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <activity-alias
@@ -62,6 +73,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <activity-alias
@@ -74,6 +88,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <activity

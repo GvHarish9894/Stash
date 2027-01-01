@@ -49,6 +49,9 @@ interface ItemRepository {
 
     /** How many items [Command.ApplyAutoArchive] would move now, for the settings confirm. */
     suspend fun countAutoArchiveDue(period: AutoArchivePeriod): Int
+
+    /** How many items [selection] covers, which is how many [Command.ArchiveSelection] would archive now. */
+    fun observeSelectedCount(selection: ShelfSelection): Flow<Int>
 }
 
 /**
@@ -81,6 +84,13 @@ interface StreakRepository {
      * [Command.MarkRead] and [Command.OpenItem] (decision D21).
      */
     fun observeStreak(): Flow<StreakState>
+
+    /**
+     * The streak sheet's numbers, read once. The items are those the user marked read in the seven days of the week strip
+     * and that still are: each once, also when archived or removed since. An item of unknown length adds no minutes.
+     * The best streak is [StreakEngine.best].
+     */
+    suspend fun recap(): StreakRecap
 }
 
 interface ReminderRepository {

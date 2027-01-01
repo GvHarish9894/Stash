@@ -40,3 +40,8 @@ tags:
 - assertVisible: "Unread\\. Bookmark - Wikipedia.*"
 - assertVisible: "Unread.*kotlinlang\\.org.*"
 - takeScreenshot: shelf-restored
+# The best streak came along; what was read on the "old phone" is not in this week's numbers.
+- tapOn: "1-day reading streak, today done"
+- assertVisible: "0 items read in the last 7 days"
+- assertVisible: "Best streak: 1 day"
+- tapOn: "Close"
