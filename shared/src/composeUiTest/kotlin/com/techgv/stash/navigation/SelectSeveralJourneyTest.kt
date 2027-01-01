@@ -91,7 +91,7 @@ class SelectSeveralJourneyTest {
 
             // The same when the article comes into the empty pane after selecting started, as from a notification.
             startSelecting(open)
-            test.runOnIdle { DeepLinks.open(other.value) }
+            test.runOnIdle { DeepLinks.open("stash://reader/${other.value}") }
             waitForText("Paragraph 1 of Beside-it", substring = true)
             waitForText("1 selected")
             pressBack()
