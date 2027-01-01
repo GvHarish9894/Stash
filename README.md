@@ -35,6 +35,29 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 - Android tests: `./gradlew :shared:testAndroidHostTest`
 - iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
 
+### Exploratory test of a pull request
+
+Put the label `exploratory-test` on a pull request and push to it. Once the checks pass, two testers try the debug app
+on Android emulators and leave a comment with what they found. They run again on every push while the label is on.
+
+To see the result as a map of the app, run this with the number of the pull request:
+
+```bash
+scripts/testers-dashboard.sh 13
+```
+
+It downloads the newest report (reports are kept for 7 days) and opens the map in your browser. You need the
+[GitHub CLI](https://cli.github.com), signed in with `gh auth login`, and Python 3.9 or later. The first run also downloads the dashboard, which can take a minute.
+Press Ctrl+C to stop it.
+
+- **A card** is a screen of the app. Click it to see its screenshots and what was found there.
+- **A coloured line** is the path of one tester. Click a name at the top left to see only that path.
+- **Bright spots** show where the testers tapped.
+- **Device** at the top shows the screens of one phone only.
+
+Findings can be wrong: look at the screenshot first. The map stays on your computer. If the port is already in use, add
+another one: `scripts/testers-dashboard.sh 13 --port 8800`.
+
 ---
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
