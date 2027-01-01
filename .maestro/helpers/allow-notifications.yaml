@@ -1,0 +1,10 @@
+# iOS asks about notifications the first time the shelf shows an unread link. On Android, Maestro has already granted it.
+appId: com.techgv.stash
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Allow"
+          optional: true

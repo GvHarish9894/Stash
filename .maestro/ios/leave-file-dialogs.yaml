@@ -1,0 +1,60 @@
+# Cancel and a swipe down leave each of Apple's sheets without a word, and both rows work again.
+#
+# A sheet can ignore what comes soon after it opened, so each way out is repeated until Settings is back.
+appId: com.techgv.stash
+name: ios-leave-file-dialogs
+tags:
+  - ios
+  - export-import
+---
+- launchApp
+- runFlow: ../helpers/export-import-rows.yaml
+# The save sheet opens in a folder, where it has no Cancel: "<" at the top left goes to the list of places, and there the
+# ✕ is in the same spot. Maestro cannot see either; tapping "Cancel" by name opens the sheet's menu.
+- tapOn: "Export your shelf.*"
+- runFlow: ../helpers/file-sheet-open.yaml
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          point: "9%,13%"
+      - extendedWaitUntil:
+          visible: "Export your shelf.*"
+          timeout: 4000
+- runFlow: ../helpers/export-import-nothing-said.yaml
+- tapOn: "Export your shelf.*"
+- runFlow: ../helpers/file-sheet-open.yaml
+- retry:
+    maxRetries: 3
+    commands:
+      - swipe:
+          start: "50%,10%"
+          end: "50%,95%"
+          duration: 500
+      - extendedWaitUntil:
+          visible: "Export your shelf.*"
+          timeout: 4000
+- runFlow: ../helpers/export-import-nothing-said.yaml
+- tapOn: "Import from a file.*"
+- runFlow: ../helpers/file-sheet-open.yaml
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible: "Export your shelf.*"
+          timeout: 4000
+- runFlow: ../helpers/export-import-nothing-said.yaml
+- tapOn: "Import from a file.*"
+- runFlow: ../helpers/file-sheet-open.yaml
+- retry:
+    maxRetries: 3
+    commands:
+      - swipe:
+          start: "50%,10%"
+          end: "50%,95%"
+          duration: 500
+      - extendedWaitUntil:
+          visible: "Export your shelf.*"
+          timeout: 4000
+- runFlow: ../helpers/export-import-nothing-said.yaml

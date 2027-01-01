@@ -267,6 +267,14 @@ class LinkCapturePolicyTest {
     }
 
     @Test
+    fun linksInTextComeInOrderCleanedAndOnceEach() {
+        val text = "（https://b.example.com/2?utm_source=x）https://bad.example.com\\@x.com then https://a.example.com/1. " +
+            "Again: HTTPS://B.example.com/2/#top"
+        assertEquals(listOf("https://b.example.com/2", "https://a.example.com/1"), LinkCapturePolicy.linksIn(text))
+        assertEquals(emptyList(), LinkCapturePolicy.linksIn("no link, ftp://example.com"))
+    }
+
+    @Test
     fun normalizationIsIdempotent() {
         for (case in SYNTHETIC_SHARES) {
             val captured = capture(case) as? LinkCapture.Captured ?: continue
@@ -394,5 +402,15 @@ class LinkCapturePolicyTest {
         assertEquals("%zz", percentDecode("%zz"))
         assertEquals("%-1", percentDecode("%-1"))
         assertEquals("a😀 A", percentDecode("a😀+%41"))
+    }
+
+    @Test
+    fun theDedupeKeyFollowsFromTheSavedUrl() {
+        // An export writes only the URL; import derives the key again.
+        for (case in SYNTHETIC_SHARES) {
+            val capture = LinkCapturePolicy.capture(SharedPayload(case.text, case.subject, null, T0)) as? LinkCapture.Captured ?: continue
+            assertEquals(capture.normalizedUrl, LinkCapturePolicy.normalize(capture.url), case.name)
+            assertEquals(capture.copy(title = "Its title"), LinkCapturePolicy.captureUrl(capture.url, "Its title"), case.name)
+        }
     }
 }

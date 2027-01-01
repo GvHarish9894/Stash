@@ -93,10 +93,14 @@ import com.techgv.stash.core.designsystem.component.streakLook
 import com.techgv.stash.core.designsystem.component.streakSheetStatus
 import com.techgv.stash.core.designsystem.component.streakStatusText
 import com.techgv.stash.core.designsystem.component.swipeActionIcon
+import com.techgv.stash.core.designsystem.presentation.RelativeTime
+import com.techgv.stash.core.designsystem.presentation.grouped
 import com.techgv.stash.core.designsystem.presentation.label
 import com.techgv.stash.core.designsystem.presentation.resolve
+import com.techgv.stash.core.designsystem.presentation.short
 import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashMotion
+import com.techgv.stash.core.domain.ImportSource
 import com.techgv.stash.core.model.Accent
 import com.techgv.stash.core.model.AppIcon
 import com.techgv.stash.core.model.AppLanguage
@@ -125,7 +129,6 @@ import com.techgv.stash.core.resources.settings_auto_archive
 import com.techgv.stash.core.resources.settings_auto_archive_body
 import com.techgv.stash.core.resources.settings_auto_archive_confirm
 import com.techgv.stash.core.resources.settings_badge_phase_2
-import com.techgv.stash.core.resources.settings_badge_soon
 import com.techgv.stash.core.resources.settings_card_layout
 import com.techgv.stash.core.resources.settings_card_layout_body
 import com.techgv.stash.core.resources.settings_clear_read
@@ -139,9 +142,25 @@ import com.techgv.stash.core.resources.settings_drive_backup
 import com.techgv.stash.core.resources.settings_drive_backup_body
 import com.techgv.stash.core.resources.settings_export
 import com.techgv.stash.core.resources.settings_export_body
+import com.techgv.stash.core.resources.settings_exporting
 import com.techgv.stash.core.resources.settings_group_by
 import com.techgv.stash.core.resources.settings_group_by_body
 import com.techgv.stash.core.resources.settings_group_by_source_body
+import com.techgv.stash.core.resources.settings_import
+import com.techgv.stash.core.resources.settings_import_action
+import com.techgv.stash.core.resources.settings_import_app_instapaper
+import com.techgv.stash.core.resources.settings_import_app_omnivore
+import com.techgv.stash.core.resources.settings_import_app_pocket
+import com.techgv.stash.core.resources.settings_import_body
+import com.techgv.stash.core.resources.settings_import_confirm
+import com.techgv.stash.core.resources.settings_import_confirm_app
+import com.techgv.stash.core.resources.settings_import_confirm_bookmarks
+import com.techgv.stash.core.resources.settings_import_confirm_dated
+import com.techgv.stash.core.resources.settings_import_detail
+import com.techgv.stash.core.resources.settings_import_labels
+import com.techgv.stash.core.resources.settings_import_reading
+import com.techgv.stash.core.resources.settings_import_skipped
+import com.techgv.stash.core.resources.settings_importing
 import com.techgv.stash.core.resources.settings_language
 import com.techgv.stash.core.resources.settings_language_body
 import com.techgv.stash.core.resources.settings_language_system_body
@@ -198,6 +217,7 @@ import com.techgv.stash.core.resources.settings_widget
 import com.techgv.stash.core.resources.settings_widget_body
 import com.techgv.stash.core.resources.streak_title
 import com.techgv.stash.core.resources.time_9_30_pm
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -497,13 +517,13 @@ private fun SettingsGroupFor(
                     )
                 }
             }
-            // Decision D1: this group stays exactly as it was (same rows, badges and look) and does nothing.
+            // Decision D1: the two "Phase 2" rows stay as they were and do nothing.
             SettingsSection.Account -> {
                 SettingsRow(str(Res.string.settings_sign_in), str(Res.string.settings_sign_in_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
                 SettingsDivider()
                 SettingsRow(str(Res.string.settings_drive_backup), str(Res.string.settings_drive_backup_body)) { Badge(str(Res.string.settings_badge_phase_2), c.brass) }
                 SettingsDivider()
-                SettingsRow(str(Res.string.settings_export), str(Res.string.settings_export_body)) { Badge(str(Res.string.settings_badge_soon), null, c.variant, c.inkFaded) }
+                ShelfFileRows(state, onIntent)
             }
             SettingsSection.Data -> {
                 val confirm = state.clearReadConfirm
@@ -543,6 +563,72 @@ private fun SettingsGroupFor(
         }
     }
 }
+
+/** Export and import. While one runs, its row says so and both ignore taps; a checked file asks in place of the import row. */
+@Composable
+private fun ShelfFileRows(state: SettingsState, onIntent: (SettingsIntent) -> Unit) {
+    val work = state.fileWork
+    // Announces "Exporting…" and "Importing…", which replace the description.
+    val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    SettingsNavRow(
+        str(Res.string.settings_export),
+        str(if (work == ShelfFileWork.Exporting) Res.string.settings_exporting else Res.string.settings_export_body),
+        { onIntent(SettingsIntent.ExportShelf) }, if (work == ShelfFileWork.Exporting) announced else Modifier,
+        enabled = work == null, chevron = false,
+    )
+    SettingsDivider()
+    val confirm = state.importConfirm
+    if (confirm == null) {
+        val importing = work == ShelfFileWork.ReadingImport || work == ShelfFileWork.Importing
+        SettingsNavRow(
+            str(Res.string.settings_import),
+            str(
+                when (work) {
+                    ShelfFileWork.ReadingImport -> Res.string.settings_import_reading
+                    ShelfFileWork.Importing -> Res.string.settings_importing
+                    ShelfFileWork.Exporting, null -> Res.string.settings_import_body
+                },
+            ),
+            { onIntent(SettingsIntent.ImportFile) }, if (importing) announced else Modifier,
+            enabled = work == null, chevron = false,
+        )
+    } else {
+        Box(Modifier.padding(horizontal = Stash.spacing.xxs, vertical = 2.dp)) {
+            InlineConfirm(
+                importQuestion(confirm), importDetail(confirm),
+                str(Res.string.common_cancel), { onIntent(SettingsIntent.CancelImport) },
+                str(Res.string.settings_import_action), { onIntent(SettingsIntent.ConfirmImport) }, Stash.colors.primary, Color.Transparent, bordered = false,
+                focusRequester = remember { FocusRequester() },
+            )
+        }
+    }
+}
+
+/** "Import 1,240 links from this Pocket file?", in the words that fit what wrote the file. */
+@Composable
+private fun importQuestion(confirm: ImportConfirm): String {
+    @Composable
+    fun ask(question: PluralStringResource, vararg about: String) = pluralStringResource(question, confirm.links, grouped(confirm.links), *about)
+    return when (confirm.source) {
+        ImportSource.Stash -> {
+            val date = confirm.exportedOn?.let { RelativeTime.OnDate(it, showYear = true).short().resolve() }
+            if (date == null) ask(Res.plurals.settings_import_confirm) else ask(Res.plurals.settings_import_confirm_dated, date)
+        }
+        ImportSource.Pocket -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_pocket))
+        ImportSource.Instapaper -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_instapaper))
+        ImportSource.Omnivore -> ask(Res.plurals.settings_import_confirm_app, str(Res.string.settings_import_app_omnivore))
+        ImportSource.Bookmarks -> ask(Res.plurals.settings_import_confirm_bookmarks)
+        ImportSource.Text -> ask(Res.plurals.settings_import_confirm)
+    }
+}
+
+/** One line each for what the import leaves out, then the rules that hold for every file. */
+@Composable
+private fun importDetail(confirm: ImportConfirm): String = listOfNotNull(
+    confirm.skipped.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.settings_import_skipped, it, grouped(it)) },
+    confirm.droppedLabels.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.settings_import_labels, it, grouped(it)) },
+    str(Res.string.settings_import_detail),
+).joinToString("\n")
 
 @Composable
 private fun StreakGroupContent(state: SettingsState, onIntent: (SettingsIntent) -> Unit, previewTimeout: () -> Duration) {

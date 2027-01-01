@@ -1,0 +1,42 @@
+# The exported shelf comes back in an app that lost everything. The result message is readable: the notification question
+# waits until the user is back on the shelf. scripts/e2e.sh wipes the app before this flow.
+appId: com.techgv.stash
+name: import-after-wipe
+tags:
+  - android # not iOS: see helpers/pick-file.yaml
+  - export-import
+---
+- launchApp:
+    permissions:
+      notifications: unset # by default Maestro grants it, or answers the question itself
+- extendedWaitUntil:
+    visible: "Your shelf is empty"
+    timeout: 20000
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "stash-.*"
+- extendedWaitUntil:
+    visible: "Import 3 links exported on .*"
+    timeout: 10000
+- takeScreenshot: import-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 3 links"
+    timeout: 10000
+- takeScreenshot: import-message
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 10000
+- tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "1-day reading streak, today done"
+    timeout: 10000
+- assertVisible: "All · 3"
+- assertVisible: "Unread · 2"
+- assertVisible: "Read\\. Reading - Wikipedia.*"
+- assertVisible: "Unread\\. Bookmark - Wikipedia.*"
+- assertVisible: "Unread.*kotlinlang\\.org.*"
+- takeScreenshot: shelf-restored

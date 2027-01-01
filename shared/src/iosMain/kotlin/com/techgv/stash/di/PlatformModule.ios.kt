@@ -12,6 +12,7 @@ import com.techgv.stash.core.platform.BackgroundJobs
 import com.techgv.stash.core.platform.BrowserLauncher
 import com.techgv.stash.core.platform.Clipboard
 import com.techgv.stash.core.platform.Connectivity
+import com.techgv.stash.core.platform.FilePicker
 import com.techgv.stash.core.platform.IosA11yPrefs
 import com.techgv.stash.core.platform.IosAppIconSwitcher
 import com.techgv.stash.core.platform.IosAppLocale
@@ -19,6 +20,7 @@ import com.techgv.stash.core.platform.IosBackgroundJobs
 import com.techgv.stash.core.platform.IosBrowserLauncher
 import com.techgv.stash.core.platform.IosClipboard
 import com.techgv.stash.core.platform.IosConnectivity
+import com.techgv.stash.core.platform.IosFilePicker
 import com.techgv.stash.core.platform.IosNotificationPermission
 import com.techgv.stash.core.platform.IosNotificationScheduler
 import com.techgv.stash.core.platform.IosShareSheet
@@ -78,5 +80,6 @@ actual val platformModule: Module = module {
     single<AppIconSwitcher> { IosAppIconSwitcher() }
     single<AppLocale> { IosAppLocale() }
     single<A11yPrefs> { IosA11yPrefs() }
+    single<FilePicker> { IosFilePicker() }
     single { AppInfo(NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: "") }
 }

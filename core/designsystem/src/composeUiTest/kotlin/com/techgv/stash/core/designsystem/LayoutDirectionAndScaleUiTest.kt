@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -16,10 +19,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeLeft
@@ -40,12 +45,14 @@ import com.techgv.stash.core.designsystem.component.SavedItemCard
 import com.techgv.stash.core.designsystem.component.StreakChip
 import com.techgv.stash.core.designsystem.component.StreakSheet
 import com.techgv.stash.core.designsystem.component.StreakSheetStatus
+import com.techgv.stash.core.designsystem.component.Toast
 import com.techgv.stash.core.designsystem.component.itemMenuActions
 import com.techgv.stash.core.designsystem.presentation.NOW
 import com.techgv.stash.core.designsystem.presentation.gestureTipText
 import com.techgv.stash.core.designsystem.presentation.resolve
 import com.techgv.stash.core.designsystem.presentation.savedItem
 import com.techgv.stash.core.designsystem.presentation.toCardUi
+import com.techgv.stash.core.designsystem.theme.Stash
 import com.techgv.stash.core.designsystem.theme.StashTheme
 import com.techgv.stash.core.domain.DayMark
 import com.techgv.stash.core.domain.StreakStatus
@@ -233,5 +240,19 @@ class LayoutDirectionAndScaleUiTest {
         }
         val actions = onNodeWithTag("item-a").fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
         assertEquals(listOf("Restore to shelf", "Share", "Delete forever", "More options"), actions)
+    }
+
+    @Test
+    fun aLongToastWrapsWithoutLosingACornerOfItsText() {
+        val message = "This file is from a newer version of Stash. Update the app to import it."
+        for (scale in listOf(1f, 2f)) runComposeUiTest {
+            var toast = Color.Unspecified
+            setContent { Themed(fontScale = scale) { toast = Stash.colors.toast; Box(Modifier.size(390.dp, 844.dp)) { Toast(message) } } }
+            val text = onNodeWithText(message, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.deflate(1f)
+            val pixels = onRoot().captureToImage().toPixelMap()
+            for (corner in listOf(text.topLeft, text.topRight, text.bottomLeft, text.bottomRight)) {
+                assertEquals(toast.toArgb(), pixels[corner.x.toInt(), corner.y.toInt()].toArgb(), "scale $scale, text corner $corner")
+            }
+        }
     }
 }

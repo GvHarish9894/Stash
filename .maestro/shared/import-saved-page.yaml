@@ -1,0 +1,30 @@
+# A saved web page: the links people can follow, with their text as titles, and not the addresses of its styles, scripts and
+# pictures. scripts/e2e.sh puts fixtures/saved-page.html where the dialog finds it.
+appId: com.techgv.stash
+name: import-saved-page
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "saved-page"
+- extendedWaitUntil:
+    visible: "Import the 2 links found in this file\\?"
+    timeout: 10000
+- assertVisible: "Links you already have are not added twice\\. This can.t be undone\\."
+- takeScreenshot: saved-page-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 2 links"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 10000
+- assertVisible: "Unread\\..*Bridges & tunnels\\. articles\\.invalid, .*"
+- assertVisible: "Unread\\..*All about salt\\. kitchen\\.invalid, .*"
+- takeScreenshot: saved-page-shelf

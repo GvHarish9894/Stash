@@ -1,0 +1,4 @@
+[
+  {"id":"1","slug":"slow-trains","title":"Slow trains","description":"","author":null,"url":"https://articles.invalid/slow-trains","state":"Active","readingProgress":0,"thumbnail":"","labels":["travel"],"savedAt":"2024-06-11T12:00:00.000Z","updatedAt":"2024-06-11T12:00:00.000Z","publishedAt":null},
+  {"id":"2","slug":"paper-maps","title":"Paper maps","description":"","author":null,"url":"https://articles.invalid/paper-maps","state":"Archived","readingProgress":100,"thumbnail":"","labels":[],"savedAt":"2022-03-17T12:00:00.000Z","updatedAt":"2022-03-18T12:00:00.000Z","publishedAt":null}
+]

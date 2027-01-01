@@ -1,0 +1,15 @@
+# From the shelf to the end of Settings, where the export and import rows are on screen.
+appId: com.techgv.stash
+---
+- tapOn: "Settings"
+- repeat:
+    times: 8
+    while:
+      notVisible: "Source code on GitHub.*"
+    commands:
+      - swipe:
+          start: "50%,80%"
+          end: "50%,20%"
+          duration: 300
+- waitForAnimationToEnd
+- assertVisible: "Import from a file.*"

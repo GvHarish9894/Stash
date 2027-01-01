@@ -32,6 +32,13 @@ fun text(res: StringResource, vararg args: Any): UiText = UiText.Res(res, args.t
 fun plural(res: PluralStringResource, count: Int, vararg args: Any): UiText =
     UiText.Plural(res, count, if (args.isEmpty()) listOf(count) else args.toList())
 
+/**
+ * [count] for a sentence, "1,240".
+ * shortcut: groups with a comma, right for the English strings that use it; make the separator a string when they are
+ * translated.
+ */
+fun grouped(count: Int): String = count.toString().reversed().chunked(3).joinToString(",").reversed()
+
 @Composable
 fun UiText.resolve(): String = when (this) {
     is UiText.Res -> stringResource(res, *args.map { if (it is UiText) it.resolve() else it }.toTypedArray())

@@ -146,14 +146,15 @@ object ReminderPlanner {
         )
 
     /**
-     * [item]'s title for reminder and nudge copy, capped with [capTitle]. A title that is only a link (metadata not
-     * fetched yet, or failed) is replaced by the site name, so the copy never shows a raw URL.
+     * [item]'s title for reminder and nudge copy, capped with [capTitle]. A title that is only a link is replaced by the
+     * site name, so the copy never shows a raw URL.
      */
-    fun copyTitle(item: SavedItem): String {
+    fun copyTitle(item: SavedItem): String = capTitle(if (titleIsLink(item)) item.siteName else item.title)
+
+    /** Whether [item]'s title is only a link: its metadata is not fetched yet, or failed, and it was saved without a title. */
+    fun titleIsLink(item: SavedItem): Boolean {
         val title = item.title.trim()
-        val isLink = title == item.url || title == item.normalizedUrl ||
-            (title.none { it.isWhitespace() } && UrlParts.parse(title) != null)
-        return capTitle(if (isLink) item.siteName else item.title)
+        return title == item.url || title == item.normalizedUrl || (title.none { it.isWhitespace() } && UrlParts.parse(title) != null)
     }
 
     /**

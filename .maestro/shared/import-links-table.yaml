@@ -1,0 +1,30 @@
+# Another app's CSV: only its url and title columns count, not an address in another column, and all links are unread and new.
+# scripts/e2e.sh puts fixtures/links-table.csv where the dialog finds it.
+appId: com.techgv.stash
+name: import-links-table
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "links-table"
+- extendedWaitUntil:
+    visible: "Import the 2 links found in this file\\?"
+    timeout: 10000
+- assertVisible: "1 entry has no usable link and is left out\\..*not added twice.*"
+- takeScreenshot: links-table-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 2 links"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 10000
+- assertVisible: "Unread\\..*Clocks, and who winds them\\. articles\\.invalid, .*"
+- assertVisible: "Unread\\..*https://kitchen\\.invalid/rye\\. .*"
+- takeScreenshot: links-table-shelf

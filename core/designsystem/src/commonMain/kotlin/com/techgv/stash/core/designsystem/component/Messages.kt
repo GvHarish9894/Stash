@@ -65,12 +65,13 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** Dark pill toast, announced politely. */
+/** Dark toast, announced politely: a pill while the text fits one line; a longer one keeps the same corners and wraps. */
 @Composable
 fun Toast(text: String, modifier: Modifier = Modifier, width: Dp = 220.dp) {
     val c = Stash.colors
     Box(
-        modifier.width(width).heightIn(min = 44.dp).clip(CircleShape).background(c.toast).padding(horizontal = Stash.spacing.sm)
+        modifier.width(width).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(c.toast)
+            .padding(horizontal = Stash.spacing.sm, vertical = Stash.spacing.xs)
             .semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center,
     ) { Txt(text, Stash.type.bodySmallStrong, c.onToast, align = TextAlign.Center) }

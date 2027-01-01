@@ -1,0 +1,39 @@
+# "Import from a file" and then FILE, a file's name without its extension (a regex), in the system's dialog.
+#
+# On iOS, Apple's import sheet can stop taking taps on a file while Cancel and Browse still work: seen on one simulator
+# (iPhone 17 Pro, iOS 26.4), also after a restart and with a build that imported fine before. Another simulator then helps
+# (IOS_DEVICE for scripts/e2e.sh).
+appId: com.techgv.stash
+---
+- tapOn: "Import from a file.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible: "Import from a file"
+          timeout: 10000
+      - scrollUntilVisible:
+          element: "${FILE}\\.\\w+"
+          direction: DOWN
+      - tapOn: "${FILE}\\.\\w+"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow: file-sheet-open.yaml
+      # Not from Recents: it also lists files that are gone, under the same name. Browse opens the folder used last or
+      # the list of places; a tap on it while a folder is open leaves that folder.
+      - runFlow:
+          when:
+            notVisible: "On My iPhone"
+          commands:
+            - tapOn: "Browse"
+            - waitForAnimationToEnd
+      - runFlow:
+          when:
+            notVisible: "${FILE}.*, \\w+,.*"
+          commands:
+            - tapOn: "On My iPhone"
+            - waitForAnimationToEnd
+      - tapOn: "${FILE}.*, \\w+,.*"

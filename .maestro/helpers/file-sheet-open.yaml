@@ -1,0 +1,8 @@
+# Waits until Apple's file sheet has settled. A tap in the first second can be ignored, or close the sheet without an answer
+# to Stash. "Cancel" is the first thing Maestro sees of the sheet's top row.
+appId: com.techgv.stash
+---
+- extendedWaitUntil:
+    visible: "Cancel"
+    timeout: 10000
+- waitForAnimationToEnd

@@ -15,6 +15,7 @@ import com.techgv.stash.core.domain.RecentSearchRepository
 import com.techgv.stash.core.domain.ReminderRepository
 import com.techgv.stash.core.domain.ReminderTextRenderer
 import com.techgv.stash.core.domain.SettingsRepository
+import com.techgv.stash.core.domain.ShelfTransfer
 import com.techgv.stash.core.domain.StreakRepository
 import com.techgv.stash.core.domain.ZoneProvider
 import com.techgv.stash.core.network.createStashHttpClient
@@ -78,7 +79,7 @@ class DataModuleTest {
         listOf(
             CommandBus::class, ItemRepository::class, SettingsRepository::class, StreakRepository::class,
             ReminderRepository::class, ReaderRepository::class, RecentSearchRepository::class, StashSync::class,
-            ZoneProvider::class,
+            ShelfTransfer::class, ZoneProvider::class,
         ).forEach { koin.get<Any>(it) }
         assertEquals(Clock.System, koin.get<Clock>())
 

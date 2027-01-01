@@ -1,0 +1,34 @@
+# An Instapaper export: the Archive folder goes to the archive with its date, other folders to the shelf; the question counts
+# the note without a link, and the folder and tags. scripts/e2e.sh puts fixtures/instapaper-export.csv where the dialog finds it.
+appId: com.techgv.stash
+name: import-instapaper
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "instapaper-export"
+- extendedWaitUntil:
+    visible: "Import 3 links from this Instapaper file\\?"
+    timeout: 10000
+- assertVisible: "1 entry has no usable link and is left out\\..*so the 4 in this file are not kept\\..*"
+- takeScreenshot: instapaper-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 3 links"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 10000
+- assertVisible: "Unread\\..*A history of lighthouses\\. articles\\.invalid, Oct 5, 2023.*"
+- assertVisible: "Unread\\..*Plum jam\\. kitchen\\.invalid, Sep 9, 2022.*"
+- takeScreenshot: instapaper-shelf
+- tapOn: "Archive"
+- extendedWaitUntil:
+    visible: "Archived\\. Night ferries\\. .*Archived Aug 21, 2018.*"
+    timeout: 10000

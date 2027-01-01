@@ -1,0 +1,24 @@
+# Exports a small shelf with Apple's save sheet. scripts/e2e.sh removes older exports first: replacing a file of the same
+# name can keep the sheet busy for most of a minute.
+appId: com.techgv.stash
+name: ios-export
+tags:
+  - ios
+  - export-import
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-seed.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- takeScreenshot: export-rows
+- tapOn: "Export your shelf.*"
+- runFlow: ../helpers/file-sheet-open.yaml
+# Maestro cannot see Save. The sheet opens in On My iPhone, with Save at the top right.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          point: "87%,13%"
+      - extendedWaitUntil:
+          visible: "Exported 3 links"
+          timeout: 15000
+- takeScreenshot: exported

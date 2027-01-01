@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
     id("stash.kmp.library")
+    alias(libs.plugins.kotlinSerialization)
 }
 
 // Dependency rule 3: the only module that sees database, network, preferences and platform.
@@ -25,6 +26,8 @@ kotlin {
             implementation(project(":core:network"))
             implementation(project(":core:preferences"))
             api(libs.koin.core)
+            // The export file (StashExportFormat).
+            implementation(libs.kotlinx.serialization.json)
         }
         androidMain.dependencies {
             implementation(libs.koin.android)

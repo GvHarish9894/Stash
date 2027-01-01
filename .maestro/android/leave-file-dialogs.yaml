@@ -1,0 +1,24 @@
+# Back leaves each system dialog without a word, and both rows work again.
+appId: com.techgv.stash
+name: android-leave-file-dialogs
+tags:
+  - android
+  - export-import
+---
+- launchApp
+- runFlow: ../helpers/export-import-rows.yaml
+- repeat:
+    times: 2 # the second time shows that the rows still work
+    commands:
+      - tapOn: "Export your shelf"
+      - extendedWaitUntil:
+          visible: "SAVE|Save"
+          timeout: 10000
+      - back
+      - runFlow: ../helpers/export-import-nothing-said.yaml
+      - tapOn: "Import from a file"
+      - extendedWaitUntil:
+          notVisible: "Import from a file"
+          timeout: 10000
+      - back
+      - runFlow: ../helpers/export-import-nothing-said.yaml

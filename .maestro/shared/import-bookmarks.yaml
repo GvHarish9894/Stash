@@ -1,0 +1,31 @@
+# A browser's bookmark file: the question names it and counts what is left out, and the links keep their titles and dates.
+# scripts/e2e.sh puts fixtures/browser-bookmarks.html where the dialog finds it.
+appId: com.techgv.stash
+name: import-bookmarks
+tags:
+  - import-other-apps
+---
+- runFlow: ../helpers/launch.yaml
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "browser-bookmarks"
+- extendedWaitUntil:
+    visible: "Import 2 links from this bookmarks file\\?"
+    timeout: 10000
+- assertVisible: "1 entry has no usable link and is left out\\..*so the 4 in this file are not kept\\..*"
+- takeScreenshot: bookmarks-question
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 2 links"
+    timeout: 10000
+- takeScreenshot: bookmarks-imported
+- tapOn: "Back to shelf"
+- runFlow: ../helpers/allow-notifications.yaml
+- extendedWaitUntil:
+    visible: "Unread · 2"
+    timeout: 10000
+- assertVisible: "Unread\\..*Tea & biscuits\\. articles\\.invalid, Apr 15, 2022.*"
+- assertVisible: "Unread\\..*Winter soup\\. kitchen\\.invalid, Feb 12, 2019.*"
+- takeScreenshot: bookmarks-shelf

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.techgv.stash.core.domain.SettingsRepository
 import com.techgv.stash.core.model.UserPreferences
@@ -57,6 +58,38 @@ private object Keys {
     val notificationPermissionAsked = booleanPreferencesKey("notification_permission_asked")
 }
 
+/**
+ * What an export leaves out, because it describes the phone and not the reader:
+ * - [Keys.notificationPermissionAsked]: whether THIS install asked for the permission (decision D27);
+ * - [Keys.appIcon]: mirrors the icon the OS shows, which only the icon switcher changes;
+ * - [Keys.language]: the OS owns the app language (decision D25);
+ * - [Keys.widgetSize]: the size last picked for this phone's home screen.
+ */
+private val deviceOnly = setOf<Preferences.Key<*>>(Keys.notificationPermissionAsked, Keys.appIcon, Keys.language, Keys.widgetSize)
+
+private fun UserPreferences.allValues(): MutablePreferences =
+    mutablePreferencesOf().also { it.writeChanges(old = this, new = this, all = true) }
+
+/**
+ * Every setting except the [deviceOnly] ones, by its stored name: a Boolean, an Int or an enum constant's name. Built
+ * from what the store writes, so a setting added later is exported without a change here.
+ */
+fun UserPreferences.toExport(): Map<String, Any> =
+    allValues().asMap().filterKeys { it !in deviceOnly }.mapKeys { (key, _) -> key.name }
+
+/**
+ * These preferences with the [values] of an export ([toExport]) over them. Names this version does not know and
+ * [deviceOnly] ones are ignored; a value it does not know reads as that setting's default.
+ */
+fun UserPreferences.withExport(values: Map<String, Any>): UserPreferences {
+    val merged = allValues()
+    for (key in merged.asMap().keys - deviceOnly) {
+        @Suppress("UNCHECKED_CAST") // Reading back checks each value's type.
+        values[key.name]?.let { merged[key as Preferences.Key<Any>] = it }
+    }
+    return merged.toUserPreferences()
+}
+
 private val READER_TEXT_STEPS = 0..3
 
 // `Preferences.get` casts unchecked, so a value of another type under the key would throw where it is used.
@@ -93,9 +126,9 @@ internal fun Preferences.toUserPreferences(): UserPreferences {
     )
 }
 
-private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPreferences) {
+private fun MutablePreferences.writeChanges(old: UserPreferences, new: UserPreferences, all: Boolean = false) {
     fun <T> put(key: Preferences.Key<T>, value: T, previous: T) {
-        if (value != previous) this[key] = value
+        if (all || value != previous) this[key] = value
     }
     put(Keys.theme, new.theme.name, old.theme.name)
     put(Keys.accent, new.accent.name, old.accent.name)

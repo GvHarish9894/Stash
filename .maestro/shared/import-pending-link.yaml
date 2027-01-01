@@ -1,0 +1,26 @@
+# An imported link that has no details yet gets them right after the import, without closing the app. Needs the network.
+# scripts/e2e.sh puts fixtures/pending-link.json where the dialog finds it.
+appId: com.techgv.stash
+name: import-pending-link
+tags:
+  - android # not iOS: see helpers/pick-file.yaml
+  - export-import
+---
+- launchApp
+- runFlow: ../helpers/export-import-rows.yaml
+- runFlow:
+    file: ../helpers/pick-file.yaml
+    env:
+      FILE: "pending-link"
+- extendedWaitUntil:
+    visible: "Import 1 link exported on .*"
+    timeout: 10000
+- tapOn: "Import"
+- extendedWaitUntil:
+    visible: "Imported 1 link"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- extendedWaitUntil:
+    visible: "Unread\\. Library - Wikipedia.*"
+    timeout: 30000
+- takeScreenshot: pending-link-loaded
