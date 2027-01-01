@@ -47,6 +47,9 @@ data class ShelfState(
     val toast: ShelfToast? = null,
 ) {
     val showGestureTip: Boolean get() = !preferences.gestureTipDismissed
+
+    /** One of the shelf's own sheets is open. On an expanded window it covers the reader pane too. */
+    val sheetOpen: Boolean get() = menuItem != null || moreSourcesOpen || addLink != null
 }
 
 /** The nudge banner: [title] is the shortest unread item's title, already capped. */

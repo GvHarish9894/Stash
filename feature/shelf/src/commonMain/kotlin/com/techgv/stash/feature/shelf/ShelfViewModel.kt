@@ -74,6 +74,10 @@ class ShelfViewModel(
 
     // What this screen owns. Its `filter` is the user's selection; [state] reports the filter actually applied.
     private val local = MutableStateFlow(ShelfState(clock.now(), zones.zone()))
+
+    /** [ShelfState.sheetOpen] right now: [state] follows a moment later. */
+    val sheetOpen: Boolean get() = local.value.sheetOpen
+
     private val timers = mutableMapOf<String, Job>()
 
     /** The torn item whose Remove has not gone out yet: the card's `onTorn` and the fallback timer send it once. */
@@ -182,8 +186,9 @@ class ShelfViewModel(
             }
             is ShelfIntent.DismissUndo -> local.update { if (it.undo?.opId == intent.opId) it.copy(undo = null) else it }
             ShelfIntent.OpenAddLink -> {
-                addLinkUrl = ""
-                local.update { it.copy(addLink = AddLinkState()) }
+                // A link into the app can ask for the sheet while it is open (what the user typed stays) or over another one.
+                if (local.value.addLink == null) addLinkUrl = ""
+                local.update { it.copy(addLink = it.addLink ?: AddLinkState(), menuItem = null, moreSourcesOpen = false) }
                 send(ShelfEffect.PeekClipboard)
             }
             ShelfIntent.CloseAddLink -> local.update { it.copy(addLink = null) }

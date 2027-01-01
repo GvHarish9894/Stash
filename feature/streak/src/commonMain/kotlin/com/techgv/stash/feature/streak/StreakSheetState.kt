@@ -14,10 +14,10 @@ data class StreakSheetState(
     /** Null when the daily reminder is off. */
     val reminderTime: ReminderTime? = null,
     val streakSaver: Boolean = false,
-    /** Shown after "Read something short" opened the browser; it outlives the sheet. */
+    /** Shown after "Read something short" opened the browser or found nothing unread; it outlives the sheet. */
     val toast: StreakToast? = null,
     /** Null while the sheet is closed and until its numbers are read. */
     val recap: StreakRecap? = null,
 )
 
-enum class StreakToast { OpenedInBrowser, BrowserFailed }
+enum class StreakToast { OpenedInBrowser, BrowserFailed, NothingUnread }

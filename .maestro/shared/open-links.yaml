@@ -1,0 +1,56 @@
+# stash://add and stash://search, opened from a cold start and over Settings. One step back from the sheet or the search
+# screen is always the shelf, never Settings.
+appId: com.techgv.stash
+name: open-links
+tags:
+  - shortcuts
+---
+- runFlow: ../helpers/launch.yaml
+- stopApp
+- runFlow:
+    file: ../helpers/open-link.yaml
+    env:
+      LINK: "stash://add"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 20000
+- takeScreenshot: link-add-cold
+- tapOn: "Cancel"
+- assertVisible: "Search your shelf"
+- stopApp
+- runFlow:
+    file: ../helpers/open-link.yaml
+    env:
+      LINK: "stash://search"
+- extendedWaitUntil:
+    visible: "Search looks through titles.*"
+    timeout: 20000
+# No tap on the field: it has the focus
+- inputText: "zzzz"
+- assertVisible: "No matches on your shelf"
+- takeScreenshot: link-search-cold
+- tapOn: "Back to shelf"
+- assertVisible: "Search your shelf"
+- tapOn: "Settings"
+- assertVisible: "APPEARANCE"
+- runFlow:
+    file: ../helpers/open-link.yaml
+    env:
+      LINK: "stash://add"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 10000
+- assertNotVisible: "APPEARANCE"
+- tapOn: "Cancel"
+- assertVisible: "Search your shelf"
+- tapOn: "Settings"
+- assertVisible: "APPEARANCE"
+- runFlow:
+    file: ../helpers/open-link.yaml
+    env:
+      LINK: "stash://search"
+- extendedWaitUntil:
+    visible: "Search looks through titles.*"
+    timeout: 10000
+- tapOn: "Back to shelf"
+- assertVisible: "Search your shelf"

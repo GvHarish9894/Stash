@@ -1,0 +1,71 @@
+# Long-press on the app icon: each shortcut does its part, and they are still there after the app icon is changed in
+# Settings. Needs the network.
+appId: com.techgv.stash
+name: android-icon-shortcuts
+tags:
+  - android
+  - shortcuts
+---
+- runFlow: ../helpers/launch.yaml
+# With nothing on the shelf
+- runFlow: ../helpers/icon-shortcuts.yaml
+- takeScreenshot: icon-shortcuts
+- tapOn:
+    text: "Short read"
+    waitToSettleTimeoutMs: 100 # the message is gone after 2 seconds
+- extendedWaitUntil:
+    visible: "Nothing unread on your shelf"
+    timeout: 10000
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Add link"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 10000
+# Not while the sheet slides in: the tap would land where the field was
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "https://"
+- inputText: "en.wikipedia.org/wiki/Bookbinding"
+- tapOn: "Save to shelf"
+- extendedWaitUntil:
+    visible: "Unread\\. Bookbinding.*"
+    timeout: 30000
+# From a closed app
+- stopApp
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn:
+    text: "Search"
+    below: "Add link"
+- extendedWaitUntil:
+    visible: "Search looks through titles.*"
+    timeout: 20000
+# No tap on the field: it has the focus
+- inputText: "bookb"
+- assertVisible: "1 result for “bookb”"
+- runFlow: ../helpers/icon-shortcuts.yaml
+- tapOn: "Short read"
+- extendedWaitUntil:
+    visible: "Close and return to Stash"
+    timeout: 20000
+- takeScreenshot: shortcut-short-read
+- tapOn: "Close and return to Stash"
+- runFlow: ../helpers/dismiss-celebration.yaml
+- assertVisible: "Read\\. Bookbinding.*"
+# Another of the app's four icons: the launcher then starts another entry of the app
+- runFlow: ../helpers/app-icon-setting.yaml
+- tapOn: "Ink"
+- assertVisible: "App icon changed to Ink"
+- runFlow: ../helpers/icon-shortcuts.yaml
+- takeScreenshot: icon-shortcuts-after-icon-change
+- tapOn: "Add link"
+- extendedWaitUntil:
+    visible: "Save to shelf"
+    timeout: 20000
+- tapOn: "Cancel"
+# The icon outlives a wipe of the app's data, so the first one is put back
+- runFlow: ../helpers/app-icon-setting.yaml
+- tapOn:
+    text: "Leather"
+    below: "App icon"
+- assertVisible: "App icon changed to Leather"
+- pressKey: Home

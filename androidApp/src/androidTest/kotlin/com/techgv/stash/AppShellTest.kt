@@ -15,17 +15,25 @@ import android.os.ParcelFileDescriptor
 import com.techgv.stash.core.platform.ClipboardLink
 import com.techgv.stash.core.platform.WidgetPinner
 import com.techgv.stash.core.model.WidgetSize
+import com.techgv.stash.navigation.DeepLink
 import com.techgv.stash.navigation.DeepLinks
 import com.techgv.stash.widget.openAppIntent
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.net.Uri
 import com.techgv.stash.core.platform.ForegroundActivity
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -63,6 +71,53 @@ class AppShellTest {
         } finally {
             restoreLeather()
         }
+    }
+
+    @Test
+    fun theIconKeepsItsShortcutsWhicheverAppIconIsChosen() = runBlocking {
+        val shortcuts = context.getSystemService(ShortcutManager::class.java)
+        try {
+            (AppIcon.entries + AppIcon.Leather).forEach { icon ->
+                val alias = icons.alias(icon)
+                val declared = context.packageManager.getActivityInfo(alias, PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS)
+                assertEquals(R.xml.shortcuts, declared.metaData?.getInt("android.app.shortcuts"), icon.name)
+
+                assertTrue(icons.set(icon), icon.name)
+                icons.applyPending()
+                // The system reads them from the newly enabled alias a moment later.
+                val shown = assertNotNull(
+                    waitFor { shortcuts.manifestShortcuts.takeIf { list -> list.isNotEmpty() && list.all { it.activity == alias } } }, icon.name,
+                )
+                assertEquals(listOf("add", "search", "read_short"), shown.sortedBy { it.rank }.map { it.id }, icon.name)
+            }
+        } finally {
+            restoreLeather()
+        }
+    }
+
+    @Test
+    fun eachShortcutStartsMainActivityWithALinkTheAppKnows() {
+        val links = context.getSystemService(ShortcutManager::class.java).manifestShortcuts.associate { shortcut ->
+            val intent = assertNotNull(shortcut.intent, shortcut.id)
+            assertEquals(ComponentName(context, MainActivity::class.java), intent.component, shortcut.id)
+            assertTrue(DeepLinks.open(assertNotNull(intent.dataString)), shortcut.id)
+            shortcut.id to assertNotNull(DeepLinks.pending.value).also(DeepLinks::consumed)
+        }
+        assertIs<DeepLink.Add>(links["add"])
+        assertIs<DeepLink.Search>(links["search"])
+        assertIs<DeepLink.ReadShort>(links["read_short"])
+    }
+
+    @Test
+    fun otherAppsCanOpenTheLinksButNoWebPageCanAndNothingOpensReadSomethingShort() {
+        fun opens(url: String, category: String) = context.packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(category), 0).map { it.activityInfo.name }
+        for (url in listOf("stash://reader/some-id", "stash://add", "stash://search")) {
+            assertEquals(listOf(MainActivity::class.java.name), opens(url, Intent.CATEGORY_DEFAULT), url)
+            // What a browser adds to a link on a page.
+            assertEquals(emptyList(), opens(url, Intent.CATEGORY_BROWSABLE), url)
+        }
+        for (url in listOf("stash-shortcut://read-short", "stash://read-short")) assertEquals(emptyList(), opens(url, Intent.CATEGORY_DEFAULT), url)
     }
 
     @Test
@@ -170,32 +225,45 @@ class AppShellTest {
         return read()
     }
 
+    /** Runs [block] with the item ids of the reader links the app is handed meanwhile, also those its screen opens at once. */
+    private fun watchingLinks(block: (handed: List<String>) -> Unit) {
+        val handed = CopyOnWriteArrayList<String>()
+        // Unconfined: told in the call that hands the link over.
+        val watch = CoroutineScope(Dispatchers.Unconfined).launch {
+            DeepLinks.pending.collect { link -> if (link is DeepLink.Reader) handed += link.itemId }
+        }
+        try {
+            block(handed)
+        } finally {
+            watch.cancel()
+            DeepLinks.pending.value?.let(DeepLinks::consumed)
+        }
+    }
+
     @Test
-    fun aDeepLinkOpensOnceAndNotAgainWhenTheActivityIsRecreated() {
+    fun aDeepLinkOpensOnceAndNotAgainWhenTheActivityIsRecreated() = watchingLinks { handed ->
         val link = Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/recreate-test")).setClass(context, MainActivity::class.java)
         ActivityScenario.launch<MainActivity>(link).use { scenario ->
-            assertEquals("recreate-test", DeepLinks.pending.value)
-            DeepLinks.consumed("recreate-test")
+            assertEquals(listOf("recreate-test"), handed)
             scenario.recreate()
-            assertNull(DeepLinks.pending.value, "a rotation must not reopen the reader")
+            assertEquals(listOf("recreate-test"), handed, "a rotation must not reopen the reader")
             // A link arriving while the activity is on top goes through onNewIntent (singleTop).
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/second")).setPackage(context.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
-            assertEquals("second", waitFor { DeepLinks.pending.value })
-            DeepLinks.consumed("second")
+            waitFor { handed.takeIf { it.size > 1 } }
+            assertEquals(listOf("recreate-test", "second"), handed)
         }
     }
 
     @Test
-    fun aDeepLinkIsNotOpenedAgainWhenItsTaskIsReopenedFromRecents() {
-        assertNull(DeepLinks.pending.value, "precondition")
+    fun aDeepLinkIsNotOpenedAgainWhenItsTaskIsReopenedFromRecents() = watchingLinks { handed ->
         // Recents restarts a task whose activity is gone with the intent that first started it, flagged as from history.
         val fromRecents = Intent(Intent.ACTION_VIEW, Uri.parse("stash://reader/recents-test")).setClass(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         ActivityScenario.launch<MainActivity>(fromRecents).use {
-            assertNull(DeepLinks.pending.value, "the reader must not reopen")
+            assertEquals(emptyList(), handed, "the reader must not reopen")
         }
     }
 

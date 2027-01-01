@@ -518,6 +518,30 @@ class ShelfViewModelTest {
     }
 
     @Test
+    fun askingForAddLinkWhileItIsOpenKeepsTheTypedTextAndLooksAtTheClipboardAgain() = shelfTest { shelf ->
+        shelf.send(ShelfIntent.OpenAddLink)
+        shelf.send(ShelfIntent.AddLinkUrlChanged("not a link"))
+        shelf.send(ShelfIntent.SaveLink)
+        val open = shelf.state.addLink
+        assertEquals(AddLinkState(error = AddLinkError.NotALink), open)
+
+        shelf.send(ShelfIntent.OpenAddLink)
+        assertEquals("not a link", shelf.vm.addLinkUrl)
+        assertEquals(open, shelf.state.addLink)
+        assertEquals(ShelfEffect.PeekClipboard, shelf.effects.last(), "a link copied since is offered")
+    }
+
+    @Test
+    fun addLinkReplacesAnotherOpenSheet() = shelfTest { shelf ->
+        shelf.send(ShelfIntent.OpenMenu(ItemId("a")))
+        shelf.send(ShelfIntent.OpenMoreSources)
+        shelf.send(ShelfIntent.OpenAddLink)
+        assertNotNull(shelf.state.addLink)
+        assertNull(shelf.state.menuItem, "else the first Back would close the menu underneath")
+        assertFalse(shelf.state.moreSourcesOpen)
+    }
+
+    @Test
     fun useOnAClipboardWithoutALinkFillsTheFieldAndShowsTheError() = shelfTest { shelf ->
         shelf.send(ShelfIntent.OpenAddLink)
         shelf.send(ShelfIntent.ClipboardPeeked(ClipboardSuggestion.Hidden))
